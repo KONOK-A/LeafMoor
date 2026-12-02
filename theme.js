@@ -9,6 +9,7 @@
     askFolderOnBatch: true,    // 一键收藏所有标签前，先弹窗选项目
     askFolderOnSingle: false,  // 收藏当前这一篇前，是否先弹窗选项目（默认关；主动打开才先选项目）
     askFolderOnSingleOptIn: false, // 迁移标记：旧版默认 true 不算用户主动开启
+    autoCleanEnabled: false,
     autoCleanDays: 30          // 标为已读后多少天自动清除（30–180 天）
     ,language: "zh-CN"         // zh-CN | en
   };
@@ -33,8 +34,10 @@
     return merged;
   }
 
+  // 连续调整设置时按顺序读写，避免开启清理时覆盖刚修改的天数。
+  let pendingWrite = Promise.resolve();
   function set(patch) {
-    return get().then((current) =>
+    const write = pendingWrite.then(get).then((current) =>
       chrome.storage.local.set({
         [KEY]: {
           ...current,
@@ -43,6 +46,8 @@
         }
       })
     );
+    pendingWrite = write.catch(() => {});
+    return write;
   }
 
   function watch(callback) {

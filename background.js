@@ -287,8 +287,7 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 // ── 自动清除过期的「已读」收藏 ────────────────────────────────
-// 从「标为已读的那一天」起算，超过设定天数（默认 30 天，30–180 天可调）就自动删掉，
-// 免得读完的东西一直堆在收藏库里。
+// 默认关闭。开启后，从「标为已读的那一天」起算，超过设定天数就自动删掉。
 const CLEAN_ALARM = "laterOnAutoClean";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLEAN_MIN_DAYS = 30;
@@ -315,8 +314,10 @@ async function purgeExpiredItems() {
 async function purgeExpiredItemsNow() {
   try {
     const stored = await chrome.storage.local.get([STORAGE_KEY, ORDER_KEY, SETTINGS_KEY, COVERS_KEY]);
+    const settings = stored[SETTINGS_KEY];
+    if (settings?.autoCleanEnabled !== true) return 0;
     const items = stored[STORAGE_KEY] || [];
-    const days = normalizeCleanDays((stored[SETTINGS_KEY] || {}).autoCleanDays);
+    const days = normalizeCleanDays(settings.autoCleanDays);
     const cutoff = Date.now() - days * DAY_MS;
     // 没有 doneAt 的（本版本之前就标成已读的老收藏）一律不动，避免升级后误删一片。
     const expiredIds = new Set(
@@ -353,7 +354,7 @@ if (chrome.alarms) {
 }
 // 扩展启动 / service worker 每次被唤醒时也顺手扫一遍。
 purgeExpiredItems().catch(() => {});
-// 设置里把天数调小了立即生效（不用等下一次定时）。
+// 开启自动清除或调整天数后立即生效（不用等下一次定时）。
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === "local" && changes[SETTINGS_KEY]) purgeExpiredItems().catch(() => {});
   if (area === "local" && changes[SETTINGS_KEY]) resetActionAppearance().catch(() => {});

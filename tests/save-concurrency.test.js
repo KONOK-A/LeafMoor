@@ -83,6 +83,7 @@ function gateExtraction() {
   for (const prefix of ['b', 'c']) assert(store.laterOnItems.findIndex(it => it.title === prefix+'1') < store.laterOnItems.findIndex(it => it.title === prefix+'2'), '批次内标签顺序保持');
 
   // 清理与保存共享后台写队列，期限规则保持原样。
+  store.laterOnSettings.autoCleanEnabled = true;
   store.laterOnItems = [{ ...page('expired'), id: 'expired', status: 'done', doneAt: Date.now() - 31 * 86400000 }];
   const originalGet = local.get;
   let releasePurge, purgeEntered;

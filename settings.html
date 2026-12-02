@@ -79,7 +79,11 @@
             <label class="switch"><input type="checkbox" data-setting="askFolderOnBatch" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="autoClean">已读网页自动清除</strong><span data-i18n="autoCleanHint">标记为已读后多少天自动删除（从标为已读那天算起），最短 30 天、最长 180 天，默认 30 天</span></div>
+            <div class="setting-label"><strong data-i18n="autoClean">已读网页自动清除</strong><span id="autoCleanHint" data-i18n="autoCleanHint">默认关闭。开启后会清除已读时间超过设定天数的网页。</span></div>
+            <label class="switch"><input type="checkbox" data-setting="autoCleanEnabled" data-i18n-aria-label="autoClean" aria-label="已读网页自动清除" aria-describedby="autoCleanHint" /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label"><strong data-i18n="autoCleanDaysLabel">已读网页自动清除天数</strong><span data-i18n="autoCleanDaysHint">从标为已读当天起算，默认 30 天，可设为 30–180 天。</span></div>
             <div class="setting-days">
               <input class="setting-number" type="number" min="30" max="180" step="1" data-setting="autoCleanDays" data-i18n-aria-label="autoCleanDaysLabel" aria-label="已读网页自动清除天数" />
               <span data-i18n="unitDays">天</span>

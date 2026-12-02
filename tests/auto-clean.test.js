@@ -1,4 +1,4 @@
-// 验证「已读收藏自动清除」：标为已读超过设定天数（默认 30，范围 30–180）就自动删除。
+// 验证「已读收藏自动清除」：默认关闭，开启后才会按设定天数自动删除。
 // 用 vm 把真实 background.js 加载进 mock 了 chrome 的沙箱，通过 storage.onChanged 触发清除，
 // 测的就是上线那份代码本身。
 const fs = require("fs");
@@ -82,9 +82,23 @@ async function run() {
   check("监听了设置变化（改天数立即生效）", typeof listeners.onStorageChanged === "function");
   check("监听了定时任务触发", typeof listeners.onAlarm === "function");
 
-  console.log("\n── ② 默认 30 天：过期的删、没到期的留 ──");
+  for (const [label, settings] of [
+    ["没有设置时保留过期已读", undefined],
+    ["旧版仅保存了清理天数时保留过期已读", { autoCleanDays: 90 }],
+    ["关闭自动清理后保留过期已读", { autoCleanEnabled: false, autoCleanDays: 30 }]
+  ]) {
+    if (settings === undefined) delete store.laterOnSettings;
+    else store.laterOnSettings = settings;
+    store.laterOnItems = [item("kept", { status: "done", doneAt: ago(200) })];
+    await purge();
+    listeners.onAlarm({ name: "laterOnAutoClean" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    check(label, store.laterOnItems[0]?.id === "kept");
+  }
+
+  console.log("\n── ② 开启并使用默认 30 天：过期的删、没到期的留 ──");
   {
-    store.laterOnSettings = { autoCleanDays: 30 };
+    store.laterOnSettings = { autoCleanEnabled: true };
     store.laterOnItems = [
       item("old", { status: "done", doneAt: ago(31) }),
       item("fresh", { status: "done", doneAt: ago(29) }),
@@ -101,7 +115,7 @@ async function run() {
 
   console.log("\n── ③ 自定义顺序里的 id 也要跟着去掉 ──");
   {
-    store.laterOnSettings = { autoCleanDays: 30 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
     store.laterOnItems = [item("a", { status: "done", doneAt: ago(60) }), item("b", { status: "done", doneAt: ago(1) })];
     store.laterOnOrder = { all: ["a", "b"], p1: ["b", "a"] };
     await purge();
@@ -111,7 +125,7 @@ async function run() {
 
   console.log("\n── ④ 天数可调（最长 180 天）──");
   {
-    store.laterOnSettings = { autoCleanDays: 180 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 180 };
     store.laterOnItems = [item("mid", { status: "done", doneAt: ago(100) }), item("veryold", { status: "done", doneAt: ago(200) })];
     await purge();
     const ids = store.laterOnItems.map((it) => it.id).join(",");
@@ -122,7 +136,7 @@ async function run() {
   console.log("\n── ⑤ 越界的天数会被夹回 30–180 ──");
   {
     // 填 10 天（低于下限）：夹回 30 天，所以 20 天的已读不该被删。
-    store.laterOnSettings = { autoCleanDays: 10 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 10 };
     store.laterOnItems = [item("y", { status: "done", doneAt: ago(20) }), item("z", { status: "done", doneAt: ago(40) })];
     await purge();
     const ids = store.laterOnItems.map((it) => it.id).join(",");
@@ -130,24 +144,17 @@ async function run() {
     check("40 天的照常清除", !ids.includes("z"), ids);
 
     // 填 999 天（高于上限）：夹回 180 天，所以 200 天的仍然该删。
-    store.laterOnSettings = { autoCleanDays: 999 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 999 };
     store.laterOnItems = [item("w1", { status: "done", doneAt: ago(200) }), item("w2", { status: "done", doneAt: ago(150) })];
     await purge();
     const ids2 = store.laterOnItems.map((it) => it.id).join(",");
     check("高于 180 天按 180 天算（200 天的清除）", !ids2.includes("w1"), ids2);
     check("150 天的保留", ids2.includes("w2"), ids2);
-
-    // 没设过这个值（老用户）→ 用默认 30 天。
-    store.laterOnSettings = {};
-    store.laterOnItems = [item("d1", { status: "done", doneAt: ago(35) }), item("d2", { status: "done", doneAt: ago(5) })];
-    await purge();
-    const ids3 = store.laterOnItems.map((it) => it.id).join(",");
-    check("没设过天数时用默认 30 天", !ids3.includes("d1") && ids3.includes("d2"), ids3);
   }
 
   console.log("\n── ⑥ 老数据保护：没有标记时间的一律不动 ──");
   {
-    store.laterOnSettings = { autoCleanDays: 30 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
     store.laterOnItems = [
       item("legacy1", { status: "done", doneAt: null, savedAt: ago(500) }),   // 新字段但没有时间
       { id: "legacy2", title: "legacy2", read: true, savedAt: ago(500) }       // 1.40 之前只有 read 布尔
@@ -160,7 +167,7 @@ async function run() {
 
   console.log("\n── ⑦ 归档已读资料遵循相同清理期限 ──");
   {
-    store.laterOnSettings = { autoCleanDays: 30 };
+    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
     store.laterOnProjects = [{ id: "archived", name: "归档项目", archived: true }];
     store.laterOnItems = [
       item("archived-old", { projectId: "archived", status: "done", doneAt: ago(31) }),

@@ -197,6 +197,39 @@ function makeChrome(window, store, extra = {}) {
   console.log("\n── 第 5 步：代码里不再有关掉标签页的旧逻辑 ──");
   check("设置页不再 chrome.tabs.remove 自己", !/tabs\.remove/.test(settingsSource));
 
+  console.log("\n── 第 6 步：设置已读网页自动清理 ──");
+  {
+    const dom = new JSDOM(settingsHtml, {
+      runScripts: "outside-only", url: "chrome-extension://lateron/settings.html"
+    });
+    const { window } = dom;
+    const store = { laterOnSettings: { autoCleanDays: 90 } };
+    window.chrome = makeChrome(window, store);
+    window.eval(themeSource);
+    window.eval(settingsSource);
+    await tick();
+
+    const toggle = window.document.querySelector('input[type="checkbox"][data-setting="autoCleanEnabled"]');
+    const days = window.document.querySelector('[data-setting="autoCleanDays"]');
+    check("已有清理天数的用户升级后，开关默认关闭", toggle?.checked === false);
+    check("显示先前保存的天数", days?.value === "90");
+    days.value = "120";
+    days.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await tick();
+    check("关闭时也能调整清理天数", store.laterOnSettings.autoCleanDays === 120);
+    if (toggle) {
+      days.value = "150";
+      days.dispatchEvent(new window.Event("change", { bubbles: true }));
+      toggle.click();
+      await tick();
+      check("调整天数后立即开启，按最新天数清理", store.laterOnSettings.autoCleanEnabled === true && store.laterOnSettings.autoCleanDays === 150);
+      toggle.click();
+      await tick();
+      check("手动关闭并保留清理天数", store.laterOnSettings.autoCleanEnabled === false && store.laterOnSettings.autoCleanDays === 150);
+    }
+    dom.window.close();
+  }
+
   console.log(`\n${failures === 0 ? "全部通过" : "存在失败"}：${failures === 0 ? "没有失败项" : failures + " 项失败"}`);
   process.exit(failures === 0 ? 0 : 1);
 })();
