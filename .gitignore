@@ -1,6 +1,19 @@
+# 系统生成的文件
 .DS_Store
+Thumbs.db
+[Dd]esktop.ini
+
+# 本地开发工具与依赖
 .workbuddy/
+/.serena/
+node_modules/
+__pycache__/
+
+# 发布包与测试脚本生成的预览
 dist/
 tests/board-preview.html
 tests/dialog-preview.html
 tests/picker-preview.html
+
+# 下载到仓库根目录的个人收藏备份（含浏览器自动编号的副本）
+/lateron-backup-????-??-??*.json
