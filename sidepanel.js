@@ -359,8 +359,7 @@ async function init() {
   syncFilterButtons();
   const paintStart2 = nowMs();
   render();
-  const revealProject = savedProjectScrollLeft === null;
-  renderProjectFilters({ scrollLeft: savedProjectScrollLeft ?? 0, revealActive: revealProject });
+  renderProjectFilters({ scrollLeft: savedProjectScrollLeft ?? 0, revealActive: savedProjectScrollLeft === null });
   // 没用上缓存时，这一次才是「第一屏」，它才是用户真正等的那一刻。
   if (!cacheHit) seg.paint = Math.round(nowMs() - paintStart2);
   // 把这次打开的分段耗时记下来并（慢的时候）直接显示在界面上。
@@ -373,7 +372,7 @@ async function init() {
   applyCurrentAndLocate();
   // 顶部「当前网页」那一栏不再拖住打开流程：它要唤醒后台抓页面信息，
   // 冷启动可能几秒，让它在后台自己补，列表早就画完了。
-  loadCurrentPage({ revealProject });
+  loadCurrentPage();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -476,7 +475,9 @@ function withTimeout(promise, ms, fallback) {
   });
 }
 
-async function loadCurrentPage({ revealProject = true, tabId } = {}) {
+async function loadCurrentPage({ tabId, activated = false } = {}) {
+  // 启动时由 init 在项目和收藏就绪后查询当前标签，避免用不完整的快照定位。
+  if (!sidePanelReady) return;
   const generation = ++nextLoadGeneration;
   try {
     const windowId = await windowIdReady;
@@ -495,7 +496,9 @@ async function loadCurrentPage({ revealProject = true, tabId } = {}) {
     if (currentPreview?.tabId !== tab.id || currentPreview.url !== tab.url) {
       resetCurrentPage();
       currentPreview = { tabId: tab.id, url: tab.url, request: null, applied: false };
-      applyCurrentPage({ ...fallback, url: tab.url }, generation, { revealProject });
+      applyCurrentPage({ ...fallback, url: tab.url }, generation);
+    } else if (activated) {
+      syncCurrentTabItem(tab.url);
     }
     // 加载完成之前先用标签页提供的信息。完成事件会补齐预览。
     if (tab.status === "loading" || (tab.pendingUrl && tab.pendingUrl !== tab.url)) return;
@@ -537,7 +540,7 @@ function applyCurrentPage(result, generation, options) {
 
 chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   const panelWindowId = await windowIdReady;
-  if (panelWindowId == null || windowId === panelWindowId) loadCurrentPage({ tabId });
+  if (panelWindowId == null || windowId === panelWindowId) loadCurrentPage({ tabId, activated: true });
 });
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   const loading = changeInfo.status === "loading";
@@ -583,7 +586,7 @@ function fallbackMetadata(tab) {
 }
 
 // 当前标签页和收藏条目使用与保存相同的网址匹配规则。
-function syncCurrentTabItem(url, { followProject = true, revealProject = true } = {}) {
+function syncCurrentTabItem(url, { followProject = true } = {}) {
   const normalize = globalThis.LaterOnUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
   const normalized = normalize(url);
   const matched = normalized
@@ -599,12 +602,15 @@ function syncCurrentTabItem(url, { followProject = true, revealProject = true } 
     // 切换到另一个已收藏标签页时，目标文章可能属于另一个项目。
     // 必须先切换项目再定位，否则它会被旧项目的筛选挡住，卡片根本不在 DOM 里。
     const targetProject = normalizeProject(matched.projectId || "unfiled");
-    if (followProject && targetProject !== activeProject) {
-      activeProject = targetProject;
-      renderProjectFilters({ revealActive: revealProject });
-      render();
-      // 与全屏界面共享当前项目；侧栏跟随标签页后，下次打开也继续停在这里。
-      chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
+    if (followProject) {
+      if (targetProject !== activeProject) {
+        activeProject = targetProject;
+        renderProjectFilters();
+        render();
+        chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
+      }
+      // 即使项目没变，恢复的横向位置或上一次手动拖动也可能把它留在屏幕外。
+      nextFrame(ensureActiveProjectVisible);
     }
     // render() 之后由 applyCurrentAndLocate 负责高亮与定位；
     // 项目没变时则直接复用已经画好的卡片。
@@ -1229,6 +1235,7 @@ function ensureActiveProjectVisible() {
   if (!active || !container.clientWidth) return;
   const viewport = container.getBoundingClientRect();
   const button = active.getBoundingClientRect();
+  if (button.left >= viewport.left && button.right <= viewport.left + container.clientWidth) return;
   const gap = 8;
   const left = viewport.left + gap;
   const right = viewport.left + container.clientWidth - gap;

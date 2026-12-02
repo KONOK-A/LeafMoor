@@ -82,6 +82,8 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
     : Promise.resolve(store);
   getPromise.catch(() => {}); // 加载在首帧后开始，提前处理模拟失败的 Promise。
   const changeListeners = [];
+  let activeTab = { id: 1, windowId: 7, active: true, url: "https://current.com" };
+  let onActivated;
 
   window.chrome = {
     storage: {
@@ -103,9 +105,9 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
       onChanged: { addListener: (fn) => changeListeners.push(fn) }
     },
     tabs: {
-      query: () => Promise.resolve([{ id: 1, windowId: 7, active: true, url: "https://current.com" }]),
+      query: () => Promise.resolve([activeTab]),
       update: () => Promise.resolve({}),
-      onActivated: { addListener() {} },
+      onActivated: { addListener(fn) { onActivated = fn; } },
       onUpdated: { addListener() {} }
     },
     windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
@@ -135,6 +137,10 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
     errors,
     releaseGet: () => releaseGet && releaseGet(store),
     callOrder,
+    switchTab(id, url) {
+      activeTab = { id, windowId: 7, active: true, url };
+      onActivated({ tabId: id, windowId: 7 });
+    },
     itemOf: (id) => document.querySelector(`.item[data-id="${id}"]`),
     coverSrc: (id) => document.querySelector(`.item[data-id="${id}"] .thumb img.thumb-img`)?.getAttribute("src") || ""
   };
@@ -442,7 +448,10 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
 
   console.log("\n── ⑬ 重新打开侧栏时恢复项目栏的横向位置 ──");
   const projectStore = {
-    laterOnItems: [makeItem({ id: "current-tab", url: "https://current.com", projectId: "p-1" })],
+    laterOnItems: [
+      makeItem({ id: "current-tab", url: "https://current.com", projectId: "p-1" }),
+      makeItem({ id: "next-tab", url: "https://current.com/next", projectId: "p-1" })
+    ],
     laterOnProjects: Array.from({ length: 8 }, (_, i) => ({ id: `p-${i}`, name: `项目 ${i}` })),
     laterOnActiveProject: "p-1"
   };
@@ -454,7 +463,20 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
       clientWidth: { value: 320 },
       scrollWidth: { get: () => strip.children.length * 100 }
     });
-    return { ...env, strip };
+    const prototype = env.window.HTMLButtonElement.prototype;
+    const originalRect = prototype.getBoundingClientRect;
+    prototype.getBoundingClientRect = function () {
+      if (this.parentNode !== strip) return originalRect.call(this);
+      const left = Array.prototype.indexOf.call(strip.children, this) * 100 - strip.scrollLeft;
+      return { left, right: left + 100, width: 100 };
+    };
+    const activeInView = () => {
+      const active = strip.querySelector(".project-filter.active");
+      const rect = active?.getBoundingClientRect();
+      return active?.querySelector(".project-name").textContent === "项目 1"
+        && rect.left >= 0 && rect.right <= strip.clientWidth;
+    };
+    return { ...env, strip, activeInView };
   }
   const beforeClose = bootProjectStrip();
   await tick(120);
@@ -468,13 +490,37 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
 
   projectStore.laterOnActiveProject = "unfiled";
   const reopened = bootProjectStrip();
+  reopened.switchTab(1, "https://current.com"); // 浏览器也可能在收藏载入前通知标签已激活。
   await tick(120);
-  check("重新打开并同步当前标签页后，保留上次滚动位置", reopened.strip.scrollLeft === 420);
+  check("重新打开收藏页，项目在记忆位置外时滚到可见", reopened.activeInView(), String(reopened.strip.scrollLeft));
   check("仍按当前标签页选中项目", projectStore.laterOnActiveProject === "p-1");
+  reopened.strip.scrollLeft = 420;
   await reopened.window.chrome.storage.local.set({ laterOnItems: [...projectStore.laterOnItems, makeItem({ id: "new" })] });
   await tick(60);
   check("收藏计数刷新后保留横向位置", reopened.strip.scrollLeft === 420);
+  reopened.switchTab(2, "https://current.com/next");
+  await tick(100);
+  check("切换到同项目的另一篇时，高亮卡片和可见项目同步",
+    reopened.itemOf("next-tab")?.classList.contains("is-current") && reopened.activeInView());
+  reopened.strip.querySelector("button").click();
+  await tick(50);
+  reopened.switchTab(2, "https://current.com/next");
+  await tick(100);
+  check("再次激活已有预览的标签时仍跟随当前网页", reopened.activeInView() && projectStore.laterOnActiveProject === "p-1");
   reopened.window.close();
+
+  projectStore.laterOnPanelProjectScrollLeft = 200;
+  const visible = bootProjectStrip();
+  await tick(120);
+  check("当前项目在记忆位置内时保留原偏移", visible.activeInView() && visible.strip.scrollLeft === 200);
+  visible.window.close();
+
+  projectStore.laterOnPanelProjectScrollLeft = 420;
+  projectStore.laterOnItems = [];
+  const unsaved = bootProjectStrip();
+  await tick(120);
+  check("未收藏的当前页保留上次浏览项目的位置", unsaved.strip.scrollLeft === 420);
+  unsaved.window.close();
 
   console.log(`\n${failures === 0 ? "🎉 全部通过" : `❌ 有 ${failures} 项没通过`}`);
   process.exit(failures ? 1 : 0);
