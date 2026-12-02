@@ -35,8 +35,9 @@ main { padding:14px 13px 30px; }
 .filter { border:0; border-radius:99px; padding:5px 9px; background:transparent; color:var(--chip-text); font-size:10px; }
 .filter.active { background:var(--btn-soft); color:var(--ink); font-weight:700; }
 #itemCount { color:var(--subtle); font-size:10px; }
-.project-filters { display:flex; gap:5px; overflow-x:auto; margin:0 -13px 10px; padding:0 13px 3px; scrollbar-width:none; }
+.project-filters { display:flex; gap:5px; overflow-x:auto; margin:0 -13px 10px; padding:0 13px 3px; scrollbar-width:none; user-select:none; }
 .project-filters::-webkit-scrollbar { display:none; }
+.project-filters.is-dragging, .project-filters.is-dragging .project-filter { cursor:grabbing; }
 .project-filter { flex:0 0 auto; display:flex; align-items:center; gap:5px; max-width:150px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; background:var(--card); color:var(--chip-text); font-size:9.5px; white-space:nowrap; }
 .project-filter:hover { border-color:var(--subtle); color:var(--ink); }
 .project-filter.active { border-color:var(--active-bg); background:var(--active-bg); color:var(--active-text); }

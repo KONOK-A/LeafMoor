@@ -1,6 +1,7 @@
 const STORAGE_KEY = "laterOnItems";
 const PROJECTS_KEY = "laterOnProjects";
 const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
+const PROJECT_SCROLL_KEY = "laterOnPanelProjectScrollLeft";
 const SETTINGS_KEY = "laterOnSettings";
 const tr = (key, vars) => window.LaterOnI18n?.t(key, vars) || key;
 // 与全屏界面共享的「当前正在读哪篇」标记（详见 library.js 的注释）。
@@ -47,6 +48,7 @@ let currentItem = null;
 let filter = DEFAULT_FILTER;
 let query = "";
 let activeProject = "unfiled";
+let savedProjectScrollLeft;
 let autoMarkRead = true;   // 点开文章是否自动标记为「在读」（与设置页同步）
 let sortMode = "newest";   // 全屏那边的排序方式（只有 custom 会影响这里的先后顺序）
 let orders = {};           // 用户拖出来的自定义顺序（与全屏共享：{ 范围: [收藏 id] }）
@@ -120,6 +122,7 @@ const empty = document.querySelector("#emptyState");
 const template = document.querySelector("#itemTemplate");
 const saveButton = document.querySelector("#saveCurrent");
 const status = document.querySelector("#status");
+const projectFilters = document.querySelector("#projectFilters");
 
 // 先让浏览器完成一帧绘制骨架屏，再启动数据读取和真实列表渲染。
 // 如果这里直接同步 init()，首屏缓存很快时骨架会在第一次 paint 前就被移除，
@@ -293,7 +296,7 @@ async function init() {
   // 封面（COVERS_KEY）故意不在这批里：它可能比整个列表还大，
   // 排在首屏之后单独读，列表才能最快出来。
   const storedPromise = chrome.storage.local
-    .get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
+    .get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
     .catch((error) => ({ __laterOnLoadError: String(error?.message || error || "读取失败") }));
 
   // ② 读「秒开缓存」并立刻画第一屏：上一回的列表快照就在本页 localStorage 里，
@@ -342,6 +345,8 @@ async function init() {
   archivedProjectIds = new Set((stored[PROJECTS_KEY] || []).filter((project) => project.archived).map((project) => project.id));
   projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
   activeProject = normalizeProject(stored[ACTIVE_PROJECT_KEY]);
+  const scrollLeft = stored[PROJECT_SCROLL_KEY];
+  savedProjectScrollLeft = Number.isFinite(scrollLeft) && scrollLeft >= 0 ? scrollLeft : null;
   currentItemId = stored[CURRENT_ITEM_KEY] || null;
   autoMarkRead = (stored[SETTINGS_KEY] || {}).autoMarkRead !== false;
   sortMode = (stored[SETTINGS_KEY] || {}).defaultSort || "newest";
@@ -351,7 +356,8 @@ async function init() {
   syncFilterButtons();
   const paintStart2 = nowMs();
   render();
-  renderProjectFilters();
+  const revealProject = savedProjectScrollLeft === null;
+  renderProjectFilters({ scrollLeft: savedProjectScrollLeft ?? 0, revealActive: revealProject });
   // 没用上缓存时，这一次才是「第一屏」，它才是用户真正等的那一刻。
   if (!cacheHit) seg.paint = Math.round(nowMs() - paintStart2);
   // 把这次打开的分段耗时记下来并（慢的时候）直接显示在界面上。
@@ -364,7 +370,7 @@ async function init() {
   applyCurrentAndLocate();
   // 顶部「当前网页」那一栏不再拖住打开流程：它要唤醒后台抓页面信息，
   // 冷启动可能几秒，让它在后台自己补，列表早就画完了。
-  loadCurrentPage();
+  loadCurrentPage({ revealProject });
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -382,14 +388,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[PROJECTS_KEY]) {
     archivedProjectIds = new Set((changes[PROJECTS_KEY].newValue || []).filter((project) => project.archived).map((project) => project.id));
     projects = (changes[PROJECTS_KEY].newValue || []).filter((project) => !project.archived);
-    if (activeProject !== "unfiled" && !projects.some((project) => project.id === activeProject)) activeProject = "unfiled";
+    const projectRemoved = activeProject !== "unfiled" && !projects.some((project) => project.id === activeProject);
+    if (projectRemoved) activeProject = "unfiled";
     render();
-    renderProjectFilters();
+    renderProjectFilters({ revealActive: projectRemoved });
   }
   if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
-    activeProject = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
-    renderProjectFilters();
-    render();
+    const next = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
+    if (next !== activeProject) {
+      activeProject = next;
+      renderProjectFilters({ revealActive: true });
+      render();
+    }
   }
   if (area === "local" && changes[SETTINGS_KEY]) {
     const s = changes[SETTINGS_KEY].newValue || {};
@@ -465,7 +475,7 @@ function withTimeout(promise, ms, fallback) {
   });
 }
 
-async function loadCurrentPage() {
+async function loadCurrentPage({ revealProject = true } = {}) {
   const generation = ++loadGeneration;
   resetCurrentPage();
   try {
@@ -479,7 +489,7 @@ async function loadCurrentPage() {
     }
     const fallback = fallbackMetadata(tab);
     // 第一段：立刻显示，按钮放开，不等后台。
-    applyCurrentPage({ ...fallback, url: tab.url }, generation);
+    applyCurrentPage({ ...fallback, url: tab.url }, generation, { revealProject });
     // 第二段：抓取交给后台，和「一键收藏」「弹窗」共用同一份逻辑。
     const response = await withTimeout(
       chrome.runtime.sendMessage({ type: "EXTRACT_METADATA", tabId: tab.id }).catch(() => null),
@@ -547,7 +557,7 @@ function fallbackMetadata(tab) {
 
 // 当前标签页和收藏条目用同一套网址归一化规则比较：忽略 www、末尾斜杠、追踪参数和 hash，
 // 避免同一篇文章因为分享链接参数不同而匹配不上。
-function syncCurrentTabItem(url, { followProject = true } = {}) {
+function syncCurrentTabItem(url, { followProject = true, revealProject = true } = {}) {
   const normalize = globalThis.LaterOnUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
   const normalized = normalize(url);
   const matched = normalized
@@ -565,7 +575,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
     const targetProject = normalizeProject(matched.projectId || "unfiled");
     if (followProject && targetProject !== activeProject) {
       activeProject = targetProject;
-      renderProjectFilters();
+      renderProjectFilters({ revealActive: revealProject });
       render();
       // 与全屏界面共享当前项目；侧栏跟随标签页后，下次打开也继续停在这里。
       chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
@@ -1137,14 +1147,14 @@ function saveLocateDiag(record) {
   } catch {}
 }
 
-function renderProjectFilters() {
+function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealActive = false } = {}) {
   const counts = new Map();
   let unfiled = 0;
   for (const item of items) {
     if (item.projectId) counts.set(item.projectId, (counts.get(item.projectId) || 0) + 1);
     else unfiled += 1;
   }
-  const container = document.querySelector("#projectFilters");
+  const container = projectFilters;
   container.replaceChildren();
   // 侧栏只保留「等待整理 + 具体项目」：它陪伴当前阅读范围，不承担全库总览。
   // 「等待整理」和普通项目走完全相同的点击、存储与跨视图同步逻辑。
@@ -1163,19 +1173,20 @@ function renderProjectFilters() {
     button.append(name, count);
     button.addEventListener("click", () => {
       activeProject = normalizeProject(choice.id);
-      renderProjectFilters();
+      renderProjectFilters({ revealActive: true });
       render();
       chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject });
     });
     container.append(button);
   });
-  // 等本轮布局完成，只移动横向项目栏，保留正在阅读的网页滚动位置。
-  nextFrame(ensureActiveProjectVisible);
+  // 更新计数与项目按钮时保留横向位置，只有切换项目才定位选中的按钮。
+  container.scrollLeft = scrollLeft;
+  if (revealActive) nextFrame(ensureActiveProjectVisible);
 }
 
 function ensureActiveProjectVisible() {
-  const container = document.querySelector("#projectFilters");
-  const active = container?.querySelector(".project-filter.active");
+  const container = projectFilters;
+  const active = container.querySelector(".project-filter.active");
   if (!active || !container.clientWidth) return;
   const viewport = container.getBoundingClientRect();
   const button = active.getBoundingClientRect();
@@ -1192,6 +1203,81 @@ function ensureActiveProjectVisible() {
     ));
   }
 }
+
+// 鼠标停在项目栏内时，上下滚轮用来横向浏览项目；到达两端后继续滚动收藏列表。
+projectFilters.addEventListener("wheel", (event) => {
+  if (!event.cancelable || event.ctrlKey || event.shiftKey) return;
+  const { deltaMode, deltaX, deltaY } = event;
+  if (deltaX || !deltaY) return;
+
+  const container = event.currentTarget;
+  const { clientWidth, scrollWidth, scrollLeft } = container;
+  if (scrollWidth <= clientWidth) return;
+
+  let distance = deltaY;
+  if (deltaMode === WheelEvent.DOM_DELTA_LINE) distance *= 16;
+  else if (deltaMode === WheelEvent.DOM_DELTA_PAGE) distance *= clientWidth;
+  const next = Math.max(0, Math.min(scrollWidth - clientWidth, scrollLeft + distance));
+  if (next === scrollLeft) return;
+
+  event.preventDefault();
+  container.scrollLeft = next;
+}, { passive: false });
+
+let projectDrag = null;
+projectFilters.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "mouse" || event.button !== 0 || projectFilters.scrollWidth <= projectFilters.clientWidth) return;
+  projectDrag = { pointerId: event.pointerId, lastX: event.clientX, started: false };
+});
+
+projectFilters.addEventListener("pointermove", (event) => {
+  if (projectDrag?.pointerId !== event.pointerId) return;
+  if (!(event.buttons & 1)) {
+    endProjectDrag(event);
+    return;
+  }
+  const distance = projectDrag.lastX - event.clientX;
+  if (!projectDrag.started) {
+    if (Math.abs(distance) < 6) return;
+    // 过阈值才捕获指针，让拖动结束时的点击落在项目栏上。
+    projectFilters.setPointerCapture(event.pointerId);
+    projectDrag.started = true;
+    projectFilters.classList.add("is-dragging");
+  }
+  projectFilters.scrollLeft += distance;
+  projectDrag.lastX = event.clientX;
+});
+
+function endProjectDrag(event) {
+  if (projectDrag?.pointerId !== event.pointerId) return;
+  const { started } = projectDrag;
+  projectDrag = null;
+  projectFilters.classList.remove("is-dragging");
+  if (started) saveProjectScrollPosition();
+}
+
+for (const type of ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"]) {
+  projectFilters.addEventListener(type, endProjectDrag);
+}
+
+function saveProjectScrollPosition() {
+  // 项目还没加载时，不能把临时空栏的位置写回。
+  if (savedProjectScrollLeft === undefined || !projectFilters.clientWidth) return;
+  const { scrollLeft } = projectFilters;
+  if (scrollLeft === savedProjectScrollLeft) return;
+  savedProjectScrollLeft = scrollLeft;
+  chrome.storage.local.set({ [PROJECT_SCROLL_KEY]: scrollLeft }).catch(() => {
+    if (savedProjectScrollLeft === scrollLeft) savedProjectScrollLeft = null;
+  });
+}
+
+projectFilters.addEventListener("scrollend", () => {
+  if (!projectDrag?.started) saveProjectScrollPosition();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saveProjectScrollPosition();
+});
+window.addEventListener("pagehide", saveProjectScrollPosition);
 
 function normalizeProject(projectId) {
   if (projectId === "unfiled") return "unfiled";

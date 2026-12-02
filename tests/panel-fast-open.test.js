@@ -436,6 +436,42 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
   check("失败不会把快照覆盖成空数组",
     JSON.parse(envError.window.localStorage.getItem("laterOnPanelCache") || "[]").some((item) => item.id === "still-here"));
 
+  console.log("\n── ⑬ 重新打开侧栏时恢复项目栏的横向位置 ──");
+  const projectStore = {
+    laterOnItems: [makeItem({ id: "current-tab", url: "https://current.com", projectId: "p-1" })],
+    laterOnProjects: Array.from({ length: 8 }, (_, i) => ({ id: `p-${i}`, name: `项目 ${i}` })),
+    laterOnActiveProject: "p-1"
+  };
+  function bootProjectStrip() {
+    const env = boot({ store: projectStore });
+    const strip = env.document.querySelector("#projectFilters");
+    // jsdom 无真实布局，为项目栏提供窄于内容的宽度。
+    Object.defineProperties(strip, {
+      clientWidth: { value: 320 },
+      scrollWidth: { get: () => strip.children.length * 100 }
+    });
+    return { ...env, strip };
+  }
+  const beforeClose = bootProjectStrip();
+  await tick(120);
+  beforeClose.strip.scrollLeft = 380;
+  beforeClose.strip.dispatchEvent(new beforeClose.window.Event("scrollend"));
+  check("横向滚动结束时保存位置", projectStore.laterOnPanelProjectScrollLeft === 380);
+  beforeClose.strip.scrollLeft = 420;
+  beforeClose.window.dispatchEvent(new beforeClose.window.Event("pagehide"));
+  check("立即关闭侧栏时也保存最后的位置", projectStore.laterOnPanelProjectScrollLeft === 420);
+  beforeClose.window.close();
+
+  projectStore.laterOnActiveProject = "unfiled";
+  const reopened = bootProjectStrip();
+  await tick(120);
+  check("重新打开并同步当前标签页后，保留上次滚动位置", reopened.strip.scrollLeft === 420);
+  check("仍按当前标签页选中项目", projectStore.laterOnActiveProject === "p-1");
+  await reopened.window.chrome.storage.local.set({ laterOnItems: [...projectStore.laterOnItems, makeItem({ id: "new" })] });
+  await tick(60);
+  check("收藏计数刷新后保留横向位置", reopened.strip.scrollLeft === 420);
+  reopened.window.close();
+
   console.log(`\n${failures === 0 ? "🎉 全部通过" : `❌ 有 ${failures} 项没通过`}`);
   process.exit(failures ? 1 : 0);
 })().catch((error) => {
