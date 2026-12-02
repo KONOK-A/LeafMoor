@@ -30,6 +30,21 @@
     return isWebUrl(value) || isRasterData(value) ? value : "";
   }
 
+  function restoreTabs(tabs) {
+    return (Array.isArray(tabs) ? tabs : [])
+      .filter((tab) => isRecord(tab) && isWebUrl(tab.url))
+      .map((tab) => ({ url: tab.url, title: stringValue(tab.title) || tab.url }));
+  }
+
+  function packSourceId(item) {
+    return validId(item.packSourceId) ? item.packSourceId : item.id;
+  }
+
+  function packKey(item, tabs) {
+    // 保留同一备份的身份，同时区分 ID 撞车但标签列表不同的包。
+    return JSON.stringify([packSourceId(item), ...tabs.map((tab) => new URL(tab.url).href)]);
+  }
+
   function countIds(records) {
     const counts = new Map();
     for (const record of records) {
@@ -41,7 +56,7 @@
   function validBackup(value) {
     return isRecord(value) && Array.isArray(value.items) &&
       (value.type === undefined || value.type === "lateron-backup") &&
-      (value.version === undefined || [1, 2, 3].includes(value.version)) &&
+      (value.version === undefined || [1, 2, 3, 4].includes(value.version)) &&
       (value.projects === undefined || Array.isArray(value.projects)) &&
       ["covers", "order", "positions"].every((key) => value[key] === undefined || isRecord(value[key]));
   }
@@ -69,8 +84,10 @@
     return { projects, restored };
   }
 
-  function restoreItem(source, id, projectId, incomingCovers, covers) {
-    const status = statuses.has(source.status) ? source.status : (source.read === true ? "done" : "unread");
+  function restoreItem(source, id, projectId, incomingCovers, covers, tabs) {
+    const readStatus = statuses.has(source.status) ? source.status : (source.read === true ? "done" : "unread");
+    const status = tabs ? "unread" : readStatus;
+    const sourceId = tabs && packSourceId(source);
     let image = safeImage(source.image);
     const uploaded = source.image === `local://${source.id}` ? incomingCovers[source.id] : image;
     if (isRasterData(uploaded)) {
@@ -79,8 +96,10 @@
     }
     return {
       id,
-      url: source.url,
-      title: stringValue(source.title) || source.url,
+      ...(tabs ? { kind: "tabs", tabs } : {}),
+      ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),
+      url: tabs ? "" : source.url,
+      title: stringValue(source.title) || (tabs ? tabs[0].title : source.url),
       description: stringValue(source.description),
       source: stringValue(source.source),
       favicon: safeImage(source.favicon),
@@ -132,7 +151,10 @@
     const localItems = stored[keys.items] || [];
     const localProjects = stored[keys.projects] || [];
     const { projects, restored } = restoreProjects(backup.projects || [], localProjects);
-    const urls = new Set(localItems.map((item) => LaterOnUrl.normalize(item.url)));
+    const pages = localItems.filter((item) => item.kind !== "tabs");
+    const urls = new Set(pages.map((item) => LaterOnUrl.normalize(item.url)));
+    const packs = new Set(localItems.filter((item) => item.kind === "tabs")
+      .map((item) => packKey(item, restoreTabs(item.tabs))));
     const localOrder = stored[keys.order] || {};
     const incomingIds = countIds(backup.items);
     const covers = { ...(stored[keys.covers] || {}) };
@@ -148,16 +170,18 @@
     const summary = { added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0 };
 
     for (const item of backup.items) {
-      if (incomingIds.get(item?.id) !== 1 || !isWebUrl(item.url)) {
+      const tabs = item?.kind === "tabs" ? restoreTabs(item.tabs) : null;
+      if (incomingIds.get(item?.id) !== 1 || (tabs ? !tabs.length : !isWebUrl(item.url))) {
         summary.skipped += 1;
         continue;
       }
-      const url = LaterOnUrl.normalize(item.url);
-      if (urls.has(url)) {
+      const seen = tabs ? packs : urls;
+      const key = tabs ? packKey(item, tabs) : LaterOnUrl.normalize(item.url);
+      if (seen.has(key)) {
         summary.duplicates += 1;
         continue;
       }
-      urls.add(url);
+      seen.add(key);
       summary.added += 1;
       const collision = usedIds.has(item.id);
       if (collision) summary.remapped += 1;
@@ -170,9 +194,9 @@
       }
       usedIds.add(id);
       const projectId = projects.has(item.projectId) ? item.projectId : null;
-      importedById.set(item.id, restoreItem(item, id, projectId, backup.covers || {}, covers));
+      importedById.set(item.id, restoreItem(item, id, projectId, backup.covers || {}, covers, tabs));
       const y = backup.positions?.[item.id];
-      if (Number.isFinite(y) && y >= 0) positions[id] = y;
+      if (!tabs && Number.isFinite(y) && y >= 0) positions[id] = y;
     }
 
     if (!commit || (!summary.added && !summary.projects)) return { summary };

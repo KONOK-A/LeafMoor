@@ -333,6 +333,17 @@ select:hover { border-color: var(--card-line); }
 /* 箭头版封面源图自带一圈圆角；放大到卡片边缘外，由 .cover 的裁切只留下卡片这一层圆角。 */
 .cover-placeholder .cover-logo { width: 100%; height: 100%; transform: scale(1.12); }
 .card:hover .cover-placeholder .cover-logo { transform: scale(1.12); }
+.tab-pack-cover { position: relative; aspect-ratio: 1.62; background: var(--accent-soft); color: var(--accent); }
+.tab-pack-cover::before, .tab-pack-cover::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 42px; height: 31px;
+  border: 2px solid currentColor; border-radius: 6px; background: var(--card);
+}
+.tab-pack-cover::before { transform: translate(-65%, -66%); }
+.tab-pack-cover::after { transform: translate(-35%, -34%); background: linear-gradient(currentColor 0 0) 0 7px / 100% 2px no-repeat var(--card); }
+.grid:not(.selecting) .card.is-tab-pack { cursor: default; }
+.card.is-tab-pack .source-row { grid-template-columns: minmax(0,1fr) auto auto; }
+.card.is-tab-pack .description { display: none; }
+.card.is-tab-pack .cover { display: none; }
 .card-body { padding: 15px 15px 13px; }
 .source-row { display: grid; grid-template-columns: 17px minmax(0,1fr) auto auto; align-items: center; column-gap: 5px; min-width: 0; width: 100%; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .favicon { width: 17px; height: 17px; border-radius: 50%; background: var(--cover-bg); object-fit: cover; }
@@ -345,6 +356,10 @@ footer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-it
 .read-toggle { border: 0; border-radius: 99px; padding: 6px 11px; background: var(--btn-soft); color: var(--chip-text); font-size: 10.5px; font-weight: 600; transition: background .15s, color .15s; }
 /* 鼠标放到按钮上：整颗变主题色高亮（侧栏那颗同款按钮也是这个效果）。 */
 .read-toggle:hover, .read-toggle:focus-visible { background: var(--accent); color: #fff; }
+.restore-tab-pack { border: 0; border-radius: 99px; padding: 6px 9px; background: var(--accent-soft); color: var(--ink); font-size: 10.5px; font-weight: 700; }
+.restore-tab-pack:hover, .restore-tab-pack:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.view-tab-pack { border: 0; padding: 3px 0; background: transparent; color: var(--chip-text); font-size: 11px; font-weight: 650; }
+.view-tab-pack:hover, .view-tab-pack:focus-visible { text-decoration: underline; }
 /* 卡片上的「所属项目」下拉：控件本身看着小巧（和以前一样），
    但原生弹出菜单的字号跟随控件 font-size，所以反过来操作——
    font-size 用 12.5px（弹出菜单就是大字），再整体 scale(.76) 缩回原来的视觉大小；
@@ -596,6 +611,7 @@ footer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-it
   transition: background .15s, transform .12s, filter .15s;
 }
 .bulk-actions button:hover { background: rgba(255,255,255,.24); }
+.bulk-actions button[hidden] { display: none; }
 .bulk-actions button:active { transform: scale(.96); }
 .bulk-actions button.primary { background: var(--accent); color: #fff; box-shadow: 0 6px 16px -6px rgba(255,80,50,.7); }
 .bulk-actions button.primary:hover { filter: brightness(1.07); }

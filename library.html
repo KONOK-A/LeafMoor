@@ -10,6 +10,7 @@
     <link rel="icon" href="icon128.png" type="image/png" />
     <link rel="stylesheet" href="theme-vars.css" />
     <link rel="stylesheet" href="dialog.css" />
+    <link rel="stylesheet" href="tab-pack-preview.css" />
     <link rel="stylesheet" href="onboarding.css" />
     <link rel="stylesheet" href="library.css" />
     <script src="theme.js"></script>
@@ -29,7 +30,7 @@
         </nav>
         <label class="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
-          <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索网页" autocomplete="off" />
+          <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
           <kbd>⌘ K</kbd>
         </label>
       </header>
@@ -141,6 +142,7 @@
           <div class="cover">
             <div class="cover-placeholder"><img class="cover-logo" src="article-cover-placeholder.png" alt="" /></div>
           </div>
+          <div class="tab-pack-cover" hidden aria-hidden="true"></div>
         </a>
         <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
           <svg viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4"/></svg>
@@ -149,8 +151,10 @@
           <div class="source-row"><img class="favicon" alt="" referrerpolicy="no-referrer" /><span class="source-name"></span><span class="dot">·</span><time></time></div>
           <a class="title-link" target="_blank" rel="noreferrer"><h2></h2></a>
           <p class="description"></p>
+          <button class="view-tab-pack" type="button" aria-haspopup="dialog" hidden></button>
           <footer>
             <button class="read-toggle" data-i18n-title="readStateAria" title="切换阅读状态"></button>
+            <button class="restore-tab-pack" type="button" hidden></button>
             <select class="project-select" data-i18n-aria-label="projectMembership" aria-label="所属项目"></select>
             <button class="delete" data-i18n-title="deleteSave" data-i18n-aria-label="deleteSave" title="删除网页" aria-label="删除网页">
               <svg viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m3 0-1 13H7L6 7"/></svg>
@@ -183,6 +187,7 @@
         <button id="bulkRead" type="button" data-i18n="markDone">标完成</button>
         <button id="bulkUnread" type="button" data-i18n="markUnread">标未读</button>
         <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow">在新窗口打开</button>
+        <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
         <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移动到项目" aria-haspopup="dialog">
           <span data-i18n="moveTo">移动到…</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
@@ -194,6 +199,7 @@
     <div id="toast" class="toast" role="status"></div>
     <script src="url-utils.js"></script>
     <script src="tab-navigation.js"></script>
+    <script src="tab-pack-preview.js"></script>
     <script src="library.js"></script>
   </body>
 </html>

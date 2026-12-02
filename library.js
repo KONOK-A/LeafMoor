@@ -58,6 +58,7 @@ let dragPreview = null;
 let drag = null;
 let dragHomeFrame = null;   // 原位置留下的那个空虚线框（绝对定位浮层，不占格子）
 let selectMode = false;
+let restoringTabPacks = false;
 const selectedIds = new Set();
 let visibleItems = [];
 let visibleItemIds = new Set();
@@ -123,6 +124,24 @@ function itemIsArchived(item) {
   return !!projectFor(item.projectId)?.archived;
 }
 
+function isTabPack(item) {
+  return item.kind === "tabs";
+}
+
+function tabPackTabs(item) {
+  return Array.isArray(item.tabs) ? item.tabs : [];
+}
+
+function collectionCounts(list) {
+  let packs = 0;
+  let unfinished = 0;
+  for (const item of list) {
+    if (isTabPack(item)) packs += 1;
+    else if (item.status !== "done") unfinished += 1;
+  }
+  return { count: list.length - packs, packs, unfinished };
+}
+
 function syncDocumentTitle() {
   let pageName = "";
   if (pageTitleMode === "home") {
@@ -156,7 +175,7 @@ function normalizeItems(list) {
   // 没有这个时间，这里补成「现在」，从今天开始计 30 天，不会一升级就全被清掉。
   return (list || []).map((it) => {
     if (!it) return it;
-    const status = it.status || (it.read ? "done" : "unread");
+    const status = isTabPack(it) ? "unread" : it.status || (it.read ? "done" : "unread");
     const doneAt = status === "done" ? (Number(it.doneAt) || Date.now()) : null;
     return { ...it, status, doneAt };
   });
@@ -423,9 +442,13 @@ grid.addEventListener("click", (event) => {
     toggleSelect(item.id, card);
     return;
   }
-  if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
-  else if (event.target.closest(".delete")) deleteItem(item.id);
+  if (event.target.closest(".delete")) deleteItem(item.id);
   else if (event.target.closest(".edit")) editItem(item);
+  else if (isTabPack(item)) {
+    const preview = event.target.closest(".view-tab-pack");
+    if (preview) window.LaterOnTabPackPreview.open(item, preview);
+    else if (event.target.closest(".restore-tab-pack")) restoreTabPacks([item]);
+  } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
   else if (event.target.closest(".title-link, .cover-link")) openItem(event, item);
   // 来源、摘要和卡片留白也是用户自然会点的区域。卡片本身又能拖拽，
   // 如果这些位置只显示操作光标却没有反应，就会形成误导性死区。
@@ -820,6 +843,7 @@ async function saveSortSetting() {
   if (!response?.ok) showToast(tr("operationFailed"));
 }
 document.addEventListener("keydown", (event) => {
+  if (document.querySelector(".tab-pack-preview[open]")) return;
   if (event.key === "Escape") {
     if (folderMenu) { closeFolderMenu(); return; }
     if (renamingId) { stopRename(); return; }
@@ -866,7 +890,7 @@ function scopeOrder(scopedItems) {
 function customOrderComparator(scopedItems) {
   if (sort !== "custom") {
     return (a, b) => sort === "oldest" ? a.savedAt - b.savedAt
-      : sort === "source" ? a.source.localeCompare(b.source)
+      : sort === "source" ? (a.source ?? "").localeCompare(b.source ?? "")
       : b.savedAt - a.savedAt;
   }
   const rank = new Map(scopeOrder(scopedItems).map((id, index) => [id, index]));
@@ -898,15 +922,19 @@ function renderCardsView() {
   const visible = scopedItems.filter((item) => {
     // 「未读」= 还没读完（未读 + 在读）；「已读」= 手动标完成的那批。
     // 这样点开文章（自动进「在读」）不会让它从「未读」里消失——没读完就还算没读。
-    return matchesReadFilter(item)
-      && (!query || `${item.title} ${item.description} ${item.source} ${item.url}`.toLowerCase().includes(query));
+    if (!matchesReadFilter(item)) return false;
+    if (!query) return true;
+    const text = [item.title, item.description, item.source, item.url].join(" ");
+    if (text.toLowerCase().includes(query)) return true;
+    return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
   visible.sort(customOrderComparator(scopedItems));
   // 计数要说清是「在哪找的」：搜索时报命中数，并写明是在全部收藏里找的
   // ——否则人在某个项目里会以为顶上那个数字还是这个项目的。
-  countText.textContent = query
-    ? tr("searchCount", { count: visible.length, unfinished: visible.filter((item) => item.status !== "done").length })
-    : tr("scopedCount", { count: scopedItems.length, unfinished: scopedItems.filter((item) => item.status !== "done").length });
+  const counts = collectionCounts(query ? visible : scopedItems);
+  const countKey = query ? (counts.packs ? "searchWithTabPacks" : "searchCount")
+    : (counts.packs ? "scopedCountWithTabPacks" : "scopedCount");
+  countText.textContent = tr(countKey, counts);
 
   // 增量更新：只增删/重排发生变化的卡片，保留已有 DOM（不丢滚动、不重建监听）。
   visibleItems = visible;
@@ -1009,11 +1037,10 @@ function renderBoards() {
   applyCurrentHighlight();
 
   const groups = boardGroups();
-  const total = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const unfinished = groups.reduce((sum, group) => sum + group.items.filter((item) => item.status !== "done").length, 0);
+  const { count: total, packs, unfinished } = collectionCounts(groups.flatMap((group) => group.items));
   // 「全部项目」是项目总览，不把未归类收藏伪装成一个项目统计；
   // 待整理数量只在左侧待整理入口显示。
-  countText.textContent = tr("boardCount", { groups: groups.length, total, unfinished });
+  countText.textContent = tr(packs ? "boardCountWithTabPacks" : "boardCount", { groups: groups.length, total, packs, unfinished });
 
   boardGrid.replaceChildren();
   for (const group of groups) boardGrid.append(createBoardCard(group));
@@ -1161,12 +1188,16 @@ function boardNote(group) {
 
 function boardMeta(group) {
   const list = group.own || group.items;
-  const count = list.length;
-  if (!count) return tr("emptyCollection");
-  const unread = list.filter((item) => item.status !== "done").length;
+  if (!list.length) return tr("emptyCollection");
+  const { count, packs, unfinished } = collectionCounts(list);
   const english = document.documentElement.lang === "en";
-  return unread ? (english ? `${count} saves · ${unread} ${tr("notFinished")}` : `${count} 篇 · ${unread} ${tr("notFinished")}`)
-    : (english ? `${count} saves · ${tr("allRead")}` : `${count} 篇 · ${tr("allRead")}`);
+  const parts = [];
+  if (count) {
+    parts.push(english ? `${count} saves` : `${count} 篇`);
+    parts.push(unfinished ? `${unfinished} ${tr("notFinished")}` : tr("allRead"));
+  }
+  if (packs) parts.push(tr("tabPacksCount", { n: packs }));
+  return parts.join(" · ");
 }
 
 boardGrid.addEventListener("click", (event) => {
@@ -1343,7 +1374,8 @@ function nextCoverFallback(currentSrc) {
 
 // 把「正在读」那篇标出来（全屏与侧栏都会用到这个共享标记）。
 function applyCurrentHighlight() {
-  const card = cardMap.get(currentItemId) || null;
+  const candidate = cardMap.get(currentItemId);
+  const card = candidate?.classList.contains("is-tab-pack") ? null : candidate || null;
   if (card === highlightedCard) return;
   highlightedCard?.classList.remove("is-current");
   if (card) {
@@ -1403,30 +1435,12 @@ function applyCover(card, item) {
 function createCard(item) {
   const fragment = template.content.cloneNode(true);
   const card = fragment.querySelector(".card");
-  const coverLink = fragment.querySelector(".cover-link");
-  const titleLink = fragment.querySelector(".title-link");
   const favicon = fragment.querySelector(".favicon");
-  const readToggle = fragment.querySelector(".read-toggle");
-  const projectSelect = fragment.querySelector(".project-select");
   card.dataset.id = item.id;
   card.draggable = true;
-  // 导入文件属于不可信输入。修饰键点击会绕过 openItem() 的 JS 校验、直接走 href，
-  // 因此 DOM 本身也只能放 http/https，不能把 javascript: 等协议留给浏览器执行。
-  coverLink.href = titleLink.href = safeTarget(item.url) || "#";
-  setText(fragment.querySelector(".title-link h2"), item.title);
-  setText(fragment.querySelector(".description"), IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
-  fragment.querySelector(".source-name").textContent = item.source;
   fragment.querySelector("time").textContent = formatTime(item.savedAt);
-  favicon.src = item.favicon;
   favicon.addEventListener("error", () => { favicon.style.visibility = "hidden"; });
-  applyCover(card, item);
-  card.classList.toggle("is-read", item.status === "done");
-  card.classList.toggle("is-reading", item.status === "reading");
-  readToggle.textContent = readToggleLabel(item.status);
-  readToggle.setAttribute("aria-label", readToggleLabel(item.status));
-  showCardProject(projectSelect, item.projectId);
-  card.querySelector(".select-check").setAttribute("aria-label", tr("selectItem"));
-  syncCardSelection(card);
+  updateCard(card, item);
   return card;
 }
 
@@ -1451,23 +1465,52 @@ function fillNativeProjectSelect(select) {
 }
 
 function updateCard(card, item) {
-  card.classList.toggle("is-read", item.status === "done");
-  card.classList.toggle("is-reading", item.status === "reading");
+  const pack = isTabPack(item);
+  card.classList.toggle("is-read", !pack && item.status === "done");
+  card.classList.toggle("is-reading", !pack && item.status === "reading");
+  card.querySelector(".select-check").setAttribute("aria-label", tr(pack ? "selectTabPack" : "selectItem"));
   const readToggle = card.querySelector(".read-toggle");
-  if (readToggle) {
-    readToggle.textContent = readToggleLabel(item.status);
+  const favicon = card.querySelector(".favicon");
+  if (pack || card.classList.contains("is-tab-pack")) {
+    card.classList.toggle("is-tab-pack", pack);
+    card.querySelector(".tab-pack-cover").hidden = !pack;
+    const restore = card.querySelector(".restore-tab-pack");
+    const preview = card.querySelector(".view-tab-pack");
+    restore.hidden = !pack;
+    preview.hidden = !pack;
+    if (pack) {
+      setText(restore, tr("restoreTabPack"));
+      setText(preview, tr("viewTabPack"));
+    }
+    const edit = card.querySelector(".edit");
+    edit.title = tr(pack ? "renameTabPack" : "editItemAria");
+    edit.setAttribute("aria-label", edit.title);
+    const remove = card.querySelector(".delete");
+    remove.title = tr(pack ? "deleteTabPack" : "deleteSave");
+    remove.setAttribute("aria-label", remove.title);
+    readToggle.hidden = pack;
+    favicon.hidden = pack;
+  }
+  if (!pack) {
+    setText(readToggle, readToggleLabel(item.status));
     readToggle.setAttribute("aria-label", readToggleLabel(item.status));
   }
   // 标题和摘要也能同步跟上：卡片是复用的 DOM（只在第一次出现时新建），
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
-  setText(card.querySelector(".title-link h2"), item.title);
-  setText(card.querySelector(".description"), IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
-  const target = safeTarget(item.url) || "#";
-  const titleLink = card.querySelector(".title-link");
-  const coverLink = card.querySelector(".cover-link");
-  if (titleLink?.getAttribute("href") !== target) titleLink.href = target;
-  if (coverLink?.getAttribute("href") !== target) coverLink.href = target;
-  applyCover(card, item);
+  setText(card.querySelector(".title-link h2"), item.title || (pack ? tr("tabPack") : ""));
+  setText(card.querySelector(".description"), pack ? "" : IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
+  setText(card.querySelector(".source-name"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
+  if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
+    favicon.style.visibility = "";
+    favicon.src = item.favicon;
+  }
+  // 修饰键直接走 href，因此链接本身也只能放 http/https。
+  const target = pack ? "" : safeTarget(item.url) || "#";
+  for (const link of card.querySelectorAll(".title-link, .cover-link")) {
+    if (!target) link.removeAttribute("href");
+    else if (link.getAttribute("href") !== target) link.href = target;
+  }
+  if (!pack) applyCover(card, item);
   const projectSelect = card.querySelector(".project-select");
   if (projectSelect.dataset.projectId !== (item.projectId || "") || document.activeElement !== projectSelect || pickerReady()) {
     showCardProject(projectSelect, item.projectId);
@@ -1490,41 +1533,42 @@ const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
 // 改过的会被标记为 titleEdited / descriptionEdited，
 // 之后再次收藏同一网址时，后台不会再拿自动抓取的结果覆盖掉用户手写的版本。
 async function editItem(item) {
-  const originalCover = resolveImage(item);
+  const pack = isTabPack(item);
+  const originalCover = pack ? "" : resolveImage(item);
+  const fields = [{ name: "title", label: tr("title"), value: item.title, maxLength: 200 }];
+  if (!pack) fields.push({
+    name: "description",
+    label: tr("summary"),
+    value: IS_EMPTY_SUMMARY.test(item.description) ? "" : item.description,
+    placeholder: tr("summaryPlaceholder"),
+    multiline: true,
+    maxLength: 500
+  });
   const result = await LaterOnDialog.prompt({
-    title: tr("editItem"),
-    message: IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
+    title: tr(pack ? "renameTabPack" : "editItem"),
+    message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除，显示回 Logo 占位。
-    cover: { name: "cover", label: tr("cover"), value: originalCover },
-    fields: [
-      { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
-      {
-        name: "description",
-        label: tr("summary"),
-        value: IS_EMPTY_SUMMARY.test(item.description) ? "" : item.description,
-        placeholder: tr("summaryPlaceholder"),
-        multiline: true,
-        maxLength: 500
-      }
-    ],
+    cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
+    fields,
     confirmText: tr("save")
   });
   if (!result?.ok) return;
 
   const values = result.values || {};
   const patch = {};
-  const nextTitle = (values.title ?? item.title).trim();
-  const nextDescription = (values.description ?? item.description).trim();
+  const nextTitle = (values.title ?? item.title ?? "").trim();
   if (nextTitle && nextTitle !== item.title) {
     patch.title = nextTitle;
     patch.titleEdited = true;
   }
-  const finalDescription = nextDescription || NO_SUMMARY;
-  if (finalDescription !== item.description) {
-    patch.description = finalDescription;
-    patch.descriptionEdited = true;
+  if (!pack) {
+    const finalDescription = (values.description ?? item.description ?? "").trim() || NO_SUMMARY;
+    if (finalDescription !== item.description) {
+      patch.description = finalDescription;
+      patch.descriptionEdited = true;
+    }
   }
-  const cover = typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
+  const cover = !pack && typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
   if (!Object.keys(patch).length && cover === undefined) { showToast(tr("noChanges")); return; }
   if (!await commitItemMutation("update", [item.id], patch, cover)) return;
   showToast(tr("changesSaved"));
@@ -1579,7 +1623,7 @@ function renderProjects() {
   if (inbox) {
     inbox.classList.toggle("has-items", unfiled > 0);
     inbox.querySelector(".inbox-hint").textContent = unfiled
-      ? tr("inboxPending", { n: unfiled })
+      ? tr(grouped.get("").some(isTabPack) ? "inboxItemsPending" : "inboxPending", { n: unfiled })
       : tr("noInbox");
   }
   document.querySelectorAll(".project-nav").forEach((button) => button.classList.toggle("active", button.dataset.project === activeProject));
@@ -1976,12 +2020,13 @@ async function toggleProjectArchive(id) {
 async function deleteProject(id) {
   const project = projects.find((entry) => entry.id === id);
   if (!project) return;
-  const affected = items.filter((item) => item.projectId === id).length;
+  const inProject = items.filter((item) => item.projectId === id);
+  const hasPacks = inProject.some(isTabPack);
   const confirmed = await LaterOnDialog.confirm({
     tone: "danger",
     title: tr("deleteProjectTitle", { name: project.name }),
-    message: affected
-      ? tr("deleteProjectItems", { n: affected })
+    message: inProject.length
+      ? tr(hasPacks ? "deleteProjectSaves" : "deleteProjectItems", { n: inProject.length })
       : tr("deleteEmptyProject"),
     confirmText: tr("deleteProject")
   });
@@ -1997,7 +2042,8 @@ async function deleteProject(id) {
   }
   if (activeProject === id) selectProject("all");
   else { renderProjects(); render(); }
-  showToast(tr(result.affected ? "projectDeletedWithItems" : "projectDeleted", { name: project.name, n: result.affected }));
+  const message = result.affected ? (hasPacks ? "projectDeletedWithSaves" : "projectDeletedWithItems") : "projectDeleted";
+  showToast(tr(message, { name: project.name, n: result.affected }));
 }
 
 function openFolderMenu(projectId, x, y) {
@@ -2035,13 +2081,14 @@ function openItemMenu(itemId, x, y) {
   closeFolderMenu();
   const item = items.find((entry) => entry.id === itemId);
   if (!item) return;
+  const pack = isTabPack(item);
   const card = cardMap.get(itemId) || grid.querySelector(`.card[data-id="${cssEscape(itemId)}"]`);
   const menu = document.createElement("div");
   menu.className = "folder-menu";
   menu.setAttribute("role", "menu");
   const title = document.createElement("p");
   title.className = "folder-menu-title";
-  const heading = (item.title || "").trim() || item.source || tr("itemFallback");
+  const heading = (item.title || "").trim() || item.source || tr(pack ? "tabPack" : "itemFallback");
   title.textContent = heading.length > 20 ? `${heading.slice(0, 20)}…` : heading;
   title.title = heading;   // 标题被截短了，悬停能看到全名
   const picked = selectMode && selectedIds.has(item.id);
@@ -2049,8 +2096,9 @@ function openItemMenu(itemId, x, y) {
   // 「标为已读」和「移动到项目」在卡片上本来就有明显的按钮，不重复占用右键菜单。
   menu.append(
     title,
-    menuItem(tr("itemOpen"), "open", () => openItemInNewTab(item)),
-    menuItem(tr("itemEdit"), "pencil", () => editItem(item)),
+    pack ? menuItem(tr("restoreTabPack"), "open", () => restoreTabPacks([item]))
+      : menuItem(tr("itemOpen"), "open", () => openItemInNewTab(item)),
+    menuItem(tr(pack ? "renameTabPack" : "itemEdit"), "pencil", () => editItem(item)),
     menuItem(picked ? tr("itemDeselect") : tr("itemSelect"), picked ? "deselect" : "multi", () => startMultiSelect(item.id, card, !picked)),
     menuItem(tr("delete"), "trash", () => deleteItem(item.id), true)
   );
@@ -2198,6 +2246,35 @@ async function resolveWindowId() {
   return libraryWindowId;
 }
 
+async function restoreTabPacks(packs) {
+  if (restoringTabPacks) return false;
+  restoringTabPacks = true;
+  try {
+    const windowId = await resolveWindowId();
+    if (!Number.isInteger(windowId)) throw new Error("No window available");
+    const total = { opened: 0, skipped: 0, failed: 0 };
+    let restored = false;
+    for (const item of packs) {
+      const result = await chrome.runtime.sendMessage({ type: "RESTORE_TAB_PACK", id: item.id, windowId }).catch(() => null);
+      if (result?.ok) {
+        total.opened += result.opened;
+        total.skipped += result.skipped;
+        total.failed += result.failed;
+        restored = true;
+      } else {
+        total.failed += tabPackTabs(item).length;
+      }
+    }
+    showToast(restored ? tr("restoreTabPackResult", total) : tr("restoreTabPackFailed"), 3200);
+    return restored && total.failed === 0;
+  } catch {
+    showToast(tr("restoreTabPackFailed"), 3200);
+    return false;
+  } finally {
+    restoringTabPacks = false;
+  }
+}
+
 // 打开浏览器侧栏。必须在用户点击的手势里调用，所以放在流程最前面。
 async function openSidePanel(windowId) {
   if (typeof chrome.sidePanel?.open !== "function") return false;
@@ -2289,6 +2366,7 @@ function openCardProjectPicker(item, select) {
     language: document.documentElement.lang,
     folders: projectPickerFolders(),
     selected: item.projectId || "",
+    titleText: isTabPack(item) ? tr("pickerMoveTabPackTitle") : undefined,
     // 新建项目走后台的 CREATE_PROJECT（和网页浮层同一份逻辑），项目会写进存储、
     // 本页的 storage.onChanged 跟着刷新侧栏——这里不用再手动同步。
     // onCreateProject 按约定返回「项目对象 {id,name}」（不是后台那层 {ok,project} 包装）。
@@ -2310,7 +2388,8 @@ async function deleteItem(id) {
   const target = items.find((entry) => entry.id === id);
   if (!target) return;
   // 删除是没法撤销的，删之前一定问一句。标题可能很长，截断免得把弹窗撑成一整段。
-  const raw = (target.title || "").trim() || tr("itemFallback");
+  const pack = isTabPack(target);
+  const raw = (target.title || "").trim() || tr(pack ? "tabPack" : "itemFallback");
   const title = raw.length > 26 ? `${raw.slice(0, 26)}…` : raw;
   const confirmed = await LaterOnDialog.confirm({
     tone: "danger",
@@ -2320,7 +2399,7 @@ async function deleteItem(id) {
   });
   if (!confirmed) return;
   const result = await commitItemMutation("delete", [id]);
-  if (result) showToast(tr("itemDeleted"));
+  if (result) showToast(tr(pack ? "tabPackDeleted" : "itemDeleted"));
 }
 
 // ── 批量操作 ─────────────────────────────────────────────
@@ -2371,18 +2450,28 @@ function syncCardSelection(card) {
 
 function updateSelectionUI() {
   const count = selectedIds.size;
+  const selection = count ? selectedItemsInViewOrder() : [];
+  const hasPacks = selection.some(isTabPack);
   const countEl = document.querySelector("#bulkCount");
-  if (countEl) countEl.textContent = tr("selectCount", { count });
+  if (countEl) countEl.textContent = tr(hasPacks ? "selectCountWithPacks" : "selectCount", { count });
   const allBtn = document.querySelector("#bulkSelectAll");
   if (allBtn) {
     allBtn.disabled = visibleItems.length === 0;
     allBtn.textContent = count > 0 && count === visibleItems.length ? tr("deselectAll") : tr("selectAll");
   }
+  const hasPages = selection.some((item) => !isTabPack(item));
+  const openWindow = document.querySelector("#bulkOpenWindow");
+  openWindow.hidden = hasPacks && !hasPages;
+  openWindow.textContent = tr(hasPacks ? "bulkOpenSelectedPages" : "openInNewWindow");
+  document.querySelector("#bulkRestorePacks").hidden = !hasPacks;
+  document.querySelector("#bulkRead").hidden = hasPacks && !hasPages;
+  document.querySelector("#bulkUnread").hidden = hasPacks && !hasPages;
 }
 
 async function bulkUpdate(patch) {
-  if (!selectedIds.size) return;
-  if (await commitItemMutation("update", new Set(selectedIds), patch)) finishBulk();
+  const pages = selectedItemsInViewOrder().filter((item) => !isTabPack(item));
+  if (!pages.length) return;
+  if (await commitItemMutation("update", pages.map((item) => item.id), patch)) finishBulkItems(pages);
 }
 
 function openBulkProjectPicker() {
@@ -2390,6 +2479,7 @@ function openBulkProjectPicker() {
   const anchor = document.querySelector("#bulkProject");
   if (!anchor) return;
   const picked = selectedItemsInViewOrder();
+  const hasPacks = picked.some(isTabPack);
   const ids = picked.map((item) => item.id);
   const selectedProjects = new Set(picked.map((item) => item.projectId || ""));
   window.openFolderPicker({
@@ -2398,13 +2488,13 @@ function openBulkProjectPicker() {
     language: document.documentElement.lang,
     folders: projectPickerFolders(),
     selected: selectedProjects.size === 1 ? [...selectedProjects][0] : "",
-    titleText: tr("bulkMoveTitle", { n: ids.length }),
+    titleText: tr(hasPacks ? "bulkMoveItemsTitle" : "bulkMoveTitle", { n: ids.length }),
     onCreateProject: createProjectFromPicker,
     onPick: async (projectId, name) => {
       const result = await commitItemMutation("update", ids, { projectId: projectId || null });
       if (!result) return;
       finishBulk();
-      showToast(tr("bulkMoved", { n: result.affected, name: name || tr("inbox") }));
+      showToast(tr(hasPacks ? "bulkItemsMoved" : "bulkMoved", { n: result.affected, name: name || tr("inbox") }));
     }
   });
 }
@@ -2414,17 +2504,18 @@ async function bulkDelete() {
   // 固定确认框所对应的网页，确认期间的选择变化不能改写删除目标。
   const ids = new Set(selectedIds);
   const count = ids.size;
+  const hasPacks = selectedItemsInViewOrder().some(isTabPack);
   const confirmed = await LaterOnDialog.confirm({
     tone: "danger",
-    title: tr("bulkDeleteTitle", { n: count }),
+    title: tr(hasPacks ? "bulkDeleteItemsTitle" : "bulkDeleteTitle", { n: count }),
     message: tr("cannotUndo"),
-    confirmText: tr("bulkDeleteButton", { n: count })
+    confirmText: tr(hasPacks ? "bulkDeleteItemsButton" : "bulkDeleteButton", { n: count })
   });
   if (!confirmed) return;
   const result = await commitItemMutation("delete", ids);
   if (!result) return;
   finishBulk();
-  showToast(tr("bulkDeleted", { n: result.affected }));
+  showToast(tr(hasPacks ? "bulkItemsDeleted" : "bulkDeleted", { n: result.affected }));
 }
 
 function selectedItemsInViewOrder() {
@@ -2433,7 +2524,7 @@ function selectedItemsInViewOrder() {
 
 async function bulkOpenInNewWindow() {
   if (!selectedIds.size) return;
-  const selected = selectedItemsInViewOrder();
+  const selected = selectedItemsInViewOrder().filter((item) => !isTabPack(item));
   const targets = selected.map((item) => safeTarget(item.url)).filter(Boolean);
   if (!targets.length) { showToast(tr("noValidPages")); return; }
 
@@ -2441,10 +2532,24 @@ async function bulkOpenInNewWindow() {
   try {
     const created = await chrome.windows.create({ url: targets, focused: true, type: "normal" });
     if (created?.id == null) throw new Error("No window was created");
-    finishBulk();
+    finishBulkItems(selected);
     showToast(tr("openedNewWindow", { n: targets.length }));
   } catch {
     showToast(tr("newWindowOpenFailed"));
+  }
+}
+
+async function bulkRestoreTabPacks() {
+  const packs = selectedItemsInViewOrder().filter(isTabPack);
+  if (packs.length && await restoreTabPacks(packs)) finishBulkItems(packs);
+}
+
+function finishBulkItems(processed) {
+  for (const item of processed) selectedIds.delete(item.id);
+  if (!selectedIds.size) finishBulk();
+  else {
+    cardMap.forEach(syncCardSelection);
+    updateSelectionUI();
   }
 }
 
@@ -2464,6 +2569,7 @@ document.querySelector("#bulkSelectAll")?.addEventListener("click", () => {
 document.querySelector("#bulkRead")?.addEventListener("click", () => bulkUpdate({ status: "done" }));
 document.querySelector("#bulkUnread")?.addEventListener("click", () => bulkUpdate({ status: "unread" }));
 document.querySelector("#bulkOpenWindow")?.addEventListener("click", bulkOpenInNewWindow);
+document.querySelector("#bulkRestorePacks")?.addEventListener("click", bulkRestoreTabPacks);
 document.querySelector("#bulkProject")?.addEventListener("click", openBulkProjectPicker);
 document.querySelector("#bulkDelete")?.addEventListener("click", bulkDelete);
 document.querySelector("#bulkDone")?.addEventListener("click", () => setSelectMode(false));

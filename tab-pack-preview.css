@@ -1,0 +1,20 @@
+dialog.tab-pack-preview {
+  width: min(30rem, calc(100% - 28px));
+  max-height: 85vh;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+  background: var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.tab-pack-preview::backdrop { background: rgb(0 0 0 / 30%); }
+.tab-pack-preview h2 { margin: 0; font-size: 1.15rem; }
+.tab-pack-preview p { margin: 4px 0 12px; color: var(--muted); }
+.tab-pack-preview ol { max-height: 48vh; overflow-y: auto; padding: 0 0 0 2rem; margin: 0 0 12px; }
+.tab-pack-preview li { padding: 7px 4px; }
+.tab-pack-preview a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.tab-pack-preview small { display: block; margin-top: 2px; color: var(--muted); }
+.tab-pack-preview button { float: right; border: 0; padding: 7px 14px; border-radius: 8px; background: var(--btn-soft); color: var(--ink); font: inherit; cursor: pointer; }

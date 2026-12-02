@@ -156,11 +156,12 @@ async function init() {
       const data = await chrome.storage.local.get([
         "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
       ]);
+      const items = data.laterOnItems || [];
       const payload = {
         type: "lateron-backup",
-        version: 3,
+        version: items.some((item) => item?.kind === "tabs") ? 4 : 3,
         exportedAt: Date.now(),
-        items: data.laterOnItems || [],
+        items,
         projects: data.laterOnProjects || [],
         covers: data.laterOnCovers || {},
         order: data.laterOnOrder || {},

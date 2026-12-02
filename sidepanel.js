@@ -82,6 +82,7 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
 const nowMs = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
 let searchTimer = null;
 let itemContextMenu = null;
+let restoringTabPack = false;
 // 侧栏卡片拖拽：只在拖动开始时记录一次布局，过程中用 transform 预览位置，
 // 不反复挪 DOM，避免卡片在鼠标下方来回跳动。
 let cardDrag = null;
@@ -92,6 +93,14 @@ let suppressCardClickUntil = 0;
 // 「在读」由点开文章自动进入——这样「点过但没读完」不再被算作已读。
 function nextStatus(status) {
   return status === "done" ? "unread" : "done";
+}
+
+function isTabPack(item) {
+  return item.kind === "tabs";
+}
+
+function tabPackTabs(item) {
+  return Array.isArray(item.tabs) ? item.tabs : [];
 }
 // 标记按钮上的文字：已完成时提示「标为未读」，其余提示「标为已读」。
 function readToggleLabel(status) {
@@ -590,7 +599,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   const normalize = globalThis.LaterOnUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
   const normalized = normalize(url);
   const matched = normalized
-    ? items.find((item) => normalize(item.url) === normalized)
+    ? items.find((item) => !isTabPack(item) && normalize(item.url) === normalized)
     : null;
   const nextId = matched?.id || null;
   const previousId = currentItemId;
@@ -687,13 +696,43 @@ list.addEventListener("click", (event) => {
   if (!item) return;
   if (event.target.closest(".delete")) deleteItem(item.id);
   else if (event.target.closest(".edit")) editItem(item);
-  else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
+  else if (isTabPack(item)) {
+    const preview = event.target.closest(".view-tab-pack");
+    if (preview) window.LaterOnTabPackPreview.open(item, preview);
+    else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
+  } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
   else if (event.target.closest(".open-item")) {
     // 这是一个真实链接：⌘/Ctrl/Shift 点击交还给浏览器，保留标准的新标签页/新窗口行为。
     // 普通左键也不会覆盖当前网页：LaterOn 先复用已打开标签，否则新建前台标签页。
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     openItem(item);
+  }
+});
+
+function refreshTabPackProject(event) {
+  const select = event.target.closest(".tab-pack-project");
+  if (!select) return;
+  const item = items.find((entry) => entry.id === select.closest(".item").dataset.id);
+  if (item && isTabPack(item)) showTabPackProject(select, item.projectId, event.type === "focusin");
+}
+
+list.addEventListener("focusin", refreshTabPackProject);
+list.addEventListener("focusout", refreshTabPackProject);
+
+list.addEventListener("change", async (event) => {
+  const select = event.target.closest(".tab-pack-project");
+  if (!select) return;
+  const item = items.find((entry) => entry.id === select.closest(".item").dataset.id);
+  if (!item || !isTabPack(item)) return;
+  const projectId = select.value || null;
+  if (projectId === (item.projectId || null)) return;
+  const name = select.selectedOptions[0]?.textContent;
+  if (await updateItem(item.id, { projectId })) {
+    status.textContent = projectId ? tr("movedTo", { name }) : tr("movedToInbox");
+  } else {
+    const latest = items.find((entry) => entry.id === item.id);
+    if (latest) showTabPackProject(select, latest.projectId, select === document.activeElement);
   }
 });
 
@@ -896,11 +935,11 @@ async function commitSidepanelCardOrder(dropIndex) {
 }
 
 list.addEventListener("contextmenu", (event) => {
-  const link = event.target.closest(".open-item");
+  const link = event.target.closest(".open-item, .restore-tab-pack");
   const article = link?.closest(".item");
   if (!article) return;
   const item = items.find((entry) => entry.id === article.dataset.id);
-  if (!item || !safeTarget(item.url)) return;
+  if (!item || (!isTabPack(item) && !safeTarget(item.url))) return;
   // 侧栏卡片的封面和文字都属于同一个网页入口。用自己的菜单取代浏览器针对
   // “选中文字 / 单独图片”的菜单，避免出现复制图片、查询文字等无关动作。
   event.preventDefault();
@@ -915,12 +954,15 @@ function closeItemContextMenu() {
 
 function showItemContextMenu(item, x, y) {
   closeItemContextMenu();
+  const pack = isTabPack(item);
   const menu = document.createElement("div");
   menu.className = "folder-menu";
   menu.setAttribute("role", "menu");
   menu.append(
-    sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
-    sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
+    pack ? sidepanelMenuItem(tr("restoreTabPack"), "open", () => restoreTabPack(item))
+      : sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
+    pack ? sidepanelMenuItem(tr("renameTabPack"), "pencil", () => editItem(item))
+      : sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
     sidepanelMenuItem(tr("delete"), "trash", () => deleteItem(item.id), true)
   );
   document.body.append(menu);
@@ -1013,8 +1055,11 @@ function render() {
       || (activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject);
     // 「未读」= 还没读完（未读 + 在读）；「已读」= 手动标完成的那批。
     const matchesFilter = filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
-    return matchesProject && matchesFilter && (!query ||
-      `${item.title} ${item.description} ${item.source} ${item.url}`.toLowerCase().includes(query));
+    if (!matchesProject || !matchesFilter) return false;
+    if (!query) return true;
+    const text = [item.title, item.description, item.source, item.url].join(" ");
+    if (text.toLowerCase().includes(query)) return true;
+    return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
   // 全屏那边选了「自定义顺序」并拖过卡片 —— 侧栏用同一份顺序，两边看到的先后一致。
   if (sortMode === "custom") {
@@ -1034,7 +1079,10 @@ function render() {
   }
   const token = ++renderToken;
   renderComplete = false;   // 这一轮还没画完，先别拿半张列表的坐标去做定位
-  document.querySelector("#itemCount").textContent = tr("cardCount", { n: visible.length });
+  const packs = visible.filter(isTabPack).length;
+  document.querySelector("#itemCount").textContent = packs
+    ? tr("sideCountWithTabPacks", { pages: visible.length - packs, packs })
+    : tr("cardCount", { n: visible.length });
 
   // 已经不在列表里的卡片先撤掉（删掉的收藏要立刻从界面消失）。
   const visibleIds = new Set(visible.map((item) => item.id));
@@ -1059,7 +1107,7 @@ function renderSlice(visible, start, token) {
     if (!article) { article = createItem(item); itemMap.set(item.id, article); }
     else updateItemCard(article, item);
     article.dataset.currentLabel = tr("currentReading");
-    article.classList.toggle("is-current", item.id === currentItemId);
+    article.classList.toggle("is-current", !isTabPack(item) && item.id === currentItemId);
     if (list.children[index] !== article) list.insertBefore(article, list.children[index] || null);
   }
   if (end < visible.length) {
@@ -1089,7 +1137,7 @@ function applyCurrentAndLocate() {
   clearTimeout(locateTimer);
   for (const [id, article] of itemMap) {
     article.dataset.currentLabel = tr("currentReading");
-    article.classList.toggle("is-current", id === currentItemId);
+    article.classList.toggle("is-current", id === currentItemId && !article.classList.contains("is-tab-pack"));
   }
   pendingLocate = Boolean(currentItemId);
   if (!pendingLocate) return;
@@ -1102,6 +1150,10 @@ function locateCurrent(attempt = 0) {
   if (!article) {
     // 列表都画完了还没有它 → 被筛选条件挡在外面（比如筛「已读」但它还没读完），这次不定位。
     if (renderComplete) { pendingLocate = false; saveLocateDiag({ found: false, attempts: attempt }); }
+    return;
+  }
+  if (article.classList.contains("is-tab-pack")) {
+    pendingLocate = false;
     return;
   }
   // 已经在视野里先别乱跳，但不立刻宣布完成：侧栏刚展开、
@@ -1329,7 +1381,7 @@ function normalizeProject(projectId) {
 function normalizeItems(list) {
   return (list || []).map((it) => {
     if (!it) return it;
-    const status = it.status || (it.read ? "done" : "unread");
+    const status = isTabPack(it) ? "unread" : it.status || (it.read ? "done" : "unread");
     return { ...it, status, doneAt: status === "done" ? Number(it.doneAt) || null : null };
   });
 }
@@ -1420,43 +1472,76 @@ function createItem(item) {
   const article = fragment.querySelector(".item");
   article.dataset.id = item.id;
   article.draggable = true;
-  const openLink = fragment.querySelector(".open-item");
-  openLink.href = safeTarget(item.url) || "#";
-  fragment.querySelector("h2").textContent = item.title;
-  setText(fragment.querySelector(".description"), item.description);
-  fragment.querySelector(".source").textContent = item.source;
   fragment.querySelector("time").textContent = formatTime(item.savedAt);
   const favicon = fragment.querySelector(".meta img");
-  favicon.src = item.favicon;
   favicon.addEventListener("error", () => { favicon.style.visibility = "hidden"; });
-  applyThumb(article, item);
-  article.classList.toggle("is-read", item.status === "done");
-  article.classList.toggle("is-reading", item.status === "reading");
-  const readToggle = article.querySelector(".read-toggle");
-  if (readToggle) {
-    readToggle.classList.toggle("is-on", item.status === "done");
-    setText(readToggle, readToggleLabel(item.status));
-    readToggle.setAttribute("aria-label", readToggleLabel(item.status));
-    readToggle.title = readToggleLabel(item.status);
-  }
+  updateItemCard(article, item);
   return article;
 }
 
+function showTabPackProject(select, projectId, expanded) {
+  const inbox = { id: "", name: tr("inbox") };
+  const current = projects.find(({ id }) => id === projectId) || inbox;
+  const choices = expanded ? [inbox, ...projects] : [current];
+  if (select.options.length !== choices.length || choices.some(({ id }, index) => select.options[index].value !== id)) {
+    select.replaceChildren(...choices.map(({ name, id }) => new Option(name, id)));
+  } else {
+    choices.forEach(({ name }, index) => setText(select.options[index], name));
+  }
+  if (select.value !== current.id) select.value = current.id;
+}
+
 function updateItemCard(article, item) {
-  article.classList.toggle("is-read", item.status === "done");
-  article.classList.toggle("is-reading", item.status === "reading");
+  const pack = isTabPack(item);
+  const wasPack = article.classList.contains("is-tab-pack");
+  article.classList.toggle("is-read", !pack && item.status === "done");
+  article.classList.toggle("is-reading", !pack && item.status === "reading");
   const readToggle = article.querySelector(".read-toggle");
-  if (readToggle) {
+  const favicon = article.querySelector(".meta img");
+  if (pack || wasPack) {
+    article.classList.toggle("is-tab-pack", pack);
+    article.querySelector(".tab-pack-thumb").hidden = !pack;
+    article.querySelector(".tab-pack-actions").hidden = !pack;
+    const edit = article.querySelector(".edit");
+    edit.title = tr(pack ? "renameTabPack" : "editItemAria");
+    edit.setAttribute("aria-label", edit.title);
+    const remove = article.querySelector(".delete");
+    remove.title = tr(pack ? "deleteTabPack" : "deleteSave");
+    remove.setAttribute("aria-label", remove.title);
+    readToggle.hidden = pack;
+    favicon.hidden = pack;
+  }
+  if (pack) {
+    setText(article.querySelector(".restore-tab-pack"), tr("restoreTabPack"));
+    setText(article.querySelector(".view-tab-pack"), tr("viewTabPack"));
+    const select = article.querySelector(".tab-pack-project");
+    select.setAttribute("aria-label", tr("projectMembership"));
+    showTabPackProject(select, item.projectId, select === document.activeElement);
+  }
+  if (!pack) {
     readToggle.classList.toggle("is-on", item.status === "done");
     setText(readToggle, readToggleLabel(item.status));
     readToggle.setAttribute("aria-label", readToggleLabel(item.status));
     readToggle.title = readToggleLabel(item.status);
   }
   // 卡片 DOM 是复用的，不同步的话改完标题/摘要会一直显示旧文字。
-  setText(article.querySelector("h2"), item.title);
-  setText(article.querySelector(".description"), item.description);
-  article.querySelector(".open-item").href = safeTarget(item.url) || "#";
-  applyThumb(article, item);
+  setText(article.querySelector("h2"), item.title || (pack ? tr("tabPack") : ""));
+  setText(article.querySelector(".description"), pack ? "" : item.description);
+  setText(article.querySelector(".source"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
+  if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
+    favicon.style.visibility = "";
+    favicon.src = item.favicon;
+  }
+  const link = article.querySelector(".open-item");
+  if (pack) {
+    link.removeAttribute("href");
+    link.removeAttribute("title");
+  } else {
+    const target = safeTarget(item.url) || "#";
+    if (link.getAttribute("href") !== target) link.href = target;
+    if (wasPack) link.title = tr("openInNewTab");
+    applyThumb(article, item);
+  }
 }
 
 // 只在文字真的变了时才写 DOM —— 避免每次重渲染都惊动浏览器重新排版。
@@ -1480,43 +1565,59 @@ async function editItem(item) {
     status.textContent = tr("dialogLoadFailed");
     return;
   }
-  const originalCover = resolveImage(item);
+  const pack = isTabPack(item);
+  const originalCover = pack ? "" : resolveImage(item);
+  const fields = [{ name: "title", label: tr("title"), value: item.title, maxLength: 200 }];
+  if (!pack) fields.push({
+    name: "description",
+    label: tr("summary"),
+    value: IS_EMPTY_SUMMARY.test(item.description) ? "" : item.description,
+    placeholder: tr("summaryPlaceholder"),
+    multiline: true,
+    maxLength: 500
+  });
   const result = await LaterOnDialog.prompt({
-    title: tr("editItem"),
-    message: IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
+    title: tr(pack ? "renameTabPack" : "editItem"),
+    message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
-    cover: { name: "cover", label: tr("cover"), value: originalCover },
-    fields: [
-      { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
-      {
-        name: "description",
-        label: tr("summary"),
-        value: IS_EMPTY_SUMMARY.test(item.description) ? "" : item.description,
-        placeholder: tr("summaryPlaceholder"),
-        multiline: true,
-        maxLength: 500
-      }
-    ],
+    cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
+    fields,
     confirmText: tr("save")
   });
   if (!result?.ok) return;
 
   const values = result.values || {};
   const patch = {};
-  const nextTitle = (values.title ?? item.title).trim();
-  const nextDescription = (values.description ?? item.description).trim();
+  const nextTitle = (values.title ?? item.title ?? "").trim();
   if (nextTitle && nextTitle !== item.title) {
     patch.title = nextTitle;
     patch.titleEdited = true;
   }
-  const finalDescription = nextDescription || NO_SUMMARY;
-  if (finalDescription !== item.description) {
-    patch.description = finalDescription;
-    patch.descriptionEdited = true;
+  if (!pack) {
+    const finalDescription = (values.description ?? item.description ?? "").trim() || NO_SUMMARY;
+    if (finalDescription !== item.description) {
+      patch.description = finalDescription;
+      patch.descriptionEdited = true;
+    }
   }
-  const cover = typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
+  const cover = !pack && typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
   if (!Object.keys(patch).length && cover === undefined) return;
   await commitItemMutation("update", [item.id], patch, cover);
+}
+
+async function restoreTabPack(item) {
+  if (restoringTabPack) return;
+  restoringTabPack = true;
+  try {
+    const windowId = await windowIdReady;
+    if (!Number.isInteger(windowId)) throw new Error("No window available");
+    const result = await chrome.runtime.sendMessage({ type: "RESTORE_TAB_PACK", id: item.id, windowId });
+    status.textContent = result?.ok ? tr("restoreTabPackResult", result) : tr("restoreTabPackFailed");
+  } catch {
+    status.textContent = tr("restoreTabPackFailed");
+  } finally {
+    restoringTabPack = false;
+  }
 }
 
 async function openItem(item) {
@@ -1604,7 +1705,8 @@ async function deleteItem(id) {
   if (!target) return;
   // 删除是没法撤销的，删之前一定问一句（弹窗组件是 defer 加载的，
   // 万一还没就绪就直接删，别把删除卡死）。
-  const raw = (target.title || "").trim() || tr("itemFallback");
+  const pack = target.kind === "tabs";
+  const raw = (target.title || "").trim() || tr(pack ? "tabPack" : "itemFallback");
   const title = raw.length > 26 ? `${raw.slice(0, 26)}…` : raw;
   try { await ensureDialogLoaded(); }
   catch { status.textContent = tr("operationFailed"); return; }
@@ -1613,7 +1715,7 @@ async function deleteItem(id) {
     message: tr("deleteCannotUndo"), confirmText: tr("delete")
   });
   if (!confirmed) return;
-  await commitItemMutation("delete", [id]);
+  if (await commitItemMutation("delete", [id]) && pack) status.textContent = tr("tabPackDeleted");
 }
 
 function formatTime(timestamp) {

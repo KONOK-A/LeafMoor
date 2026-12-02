@@ -1,4 +1,4 @@
-importScripts("url-utils.js", "collection-storage.js", "reading-position-background.js", "collection-backup.js");
+importScripts("url-utils.js", "collection-storage.js", "reading-position-background.js", "collection-backup.js", "tab-pack-background.js");
 const normalizeUrl = LaterOnUrl.normalize;
 
 const STORAGE_KEY = "laterOnItems";
@@ -35,12 +35,14 @@ async function ensureTranslationCss(tabId) {
 // 页面跳转后注入的样式会失效、标签关闭后记录也没意义，这里及时清掉标记，
 // 保证下次提示时样式能重新注入（否则药丸会变成没有样式的裸文本）。
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  globalThis.LaterOnTabPacks?.onTabUpdated(tabId, changeInfo);
   if (changeInfo.status === "loading" || typeof changeInfo.url === "string") {
     injectedCssTabs.delete(tabId);
     pendingMetadataPreviews.delete(tabId);
   }
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
+  globalThis.LaterOnTabPacks?.onTabRemoved(tabId);
   injectedCssTabs.delete(tabId);
   pendingMetadataPreviews.delete(tabId);
 });
@@ -86,7 +88,7 @@ function omniboxMatches(items, projects, text) {
   const words = String(text || "").trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const projectNames = new Map((projects || []).map((project) => [project.id, project.name]));
   return (items || [])
-    .filter((item) => isWebUrl(item.url) && !(projects || []).some((project) => project.id === item.projectId && project.archived))
+    .filter((item) => item.kind !== "tabs" && isWebUrl(item.url) && !(projects || []).some((project) => project.id === item.projectId && project.archived))
     .map((item) => {
       const title = String(item.title || item.url || "");
       const project = projectNames.get(item.projectId) || "";
@@ -148,7 +150,7 @@ chrome.omnibox?.onInputEntered?.addListener((text, disposition) => {
     const value = String(text || "").trim();
     if (isWebUrl(value)) {
       const stored = await chrome.storage.local.get(STORAGE_KEY);
-      const item = (stored[STORAGE_KEY] || []).find((entry) => normalizeUrl(entry.url) === normalizeUrl(value));
+      const item = (stored[STORAGE_KEY] || []).find((entry) => entry.kind !== "tabs" && normalizeUrl(entry.url) === normalizeUrl(value));
       if (item && isWebUrl(item.url)) {
         await chrome.storage.local.set({ [CURRENT_ITEM_KEY]: item.id });
         await openFromOmnibox(item.url, disposition);
@@ -181,6 +183,7 @@ function recordDiag(patch, expectedGeneration) {
 // 右键菜单任何时候都能用，作为兜底。
 const MENU_SAVE_ALL = "lateron-save-all-tabs";
 const MENU_SAVE_PAGE = "lateron-save-page";
+const MENU_SAVE_TAB_PACK = "lateron-save-tab-pack";
 let contextMenuRefresh = Promise.resolve();
 
 function setupContextMenus() {
@@ -191,8 +194,8 @@ function setupContextMenus() {
     const stored = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
     const language = stored[SETTINGS_KEY]?.language === "en" ? "en" : "zh-CN";
     const titles = language === "en"
-      ? { page: "Add this page to LaterOn", all: "Add all tabs in this window to LaterOn" }
-      : { page: "添加此页面到 LaterOn", all: "添加本窗口所有标签页到 LaterOn" };
+      ? { page: "Add this page to LaterOn", all: "Add all tabs in this window to LaterOn", pack: "Save window as a tab pack" }
+      : { page: "添加此页面到 LaterOn", all: "添加本窗口所有标签页到 LaterOn", pack: "打包本窗口标签页" };
     await new Promise((resolve) => {
       try {
         chrome.contextMenus.removeAll(() => {
@@ -212,6 +215,7 @@ function setupContextMenus() {
     };
     create({ id: MENU_SAVE_PAGE, title: titles.page, contexts: ["page", "action"] });
     create({ id: MENU_SAVE_ALL, title: titles.all, contexts: ["page", "action"] });
+    create({ id: MENU_SAVE_TAB_PACK, title: titles.pack, contexts: ["page", "action"] });
   });
   return contextMenuRefresh;
 }
@@ -278,6 +282,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     saveAllTabsInWindow("menu", tab?.windowId).catch((error) => reportFailure(error));
   } else if (info.menuItemId === MENU_SAVE_PAGE && tab?.id) {
     quickSave(tab, "menu").catch((error) => reportFailure(error));
+  } else if (info.menuItemId === MENU_SAVE_TAB_PACK) {
+    globalThis.LaterOnTabPacks?.open(tab?.windowId).catch(() => showActionError());
   }
 });
 
@@ -291,6 +297,7 @@ ensureLegacyCleanup().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
+  if (globalThis.LaterOnTabPacks?.handleMessage(message, _sender, sendResponse)) return true;
   const page = _sender?.url?.split(/[?#]/, 1)[0];
   const handlers = {
     MUTATE_ITEMS: () => mutateItems(message),
@@ -703,7 +710,7 @@ async function saveItem(item, options = {}) {
     if ((result[COLLECTION_GENERATION_KEY] ?? 0) !== generation) throw new Error("Collection was cleared");
     const items = result[STORAGE_KEY] || [];
     const normalizedUrl = normalizeUrl(item.url);
-    const index = items.findIndex((entry) => normalizeUrl(entry.url) === normalizedUrl);
+    const index = items.findIndex((entry) => entry.kind !== "tabs" && normalizeUrl(entry.url) === normalizedUrl);
 
     // 已存在相同网址：视为重复收藏——不新建、不挪动顺序；
     // 但会把「缺的 / 明显过期的」信息补上（YouTube 一律刷新，见 mergeDuplicateMetadata）。
@@ -833,6 +840,7 @@ async function savePendingBatches(batches) {
 // 清空时移除待确认的批次，已开始抓取的批次会在写入前检查持久化代次。
 async function invalidatePendingSaves() {
   try { await chrome.storage.session?.remove(PENDING_KEY); } catch {}
+  await globalThis.LaterOnTabPacks?.invalidate();
 }
 
 async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, remembered, generation }) {
@@ -919,7 +927,7 @@ function getBatchPicker(batchId, sender) {
     for (const item of stored[STORAGE_KEY] || []) {
       const projectId = item.projectId || "";
       counts.set(projectId, (counts.get(projectId) || 0) + 1);
-      if (unmatched.size && unmatched.delete(normalizeUrl(item.url))) savedCount++;
+      if (item.kind !== "tabs" && unmatched.size && unmatched.delete(normalizeUrl(item.url))) savedCount++;
     }
     const folders = [
       { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
@@ -944,6 +952,7 @@ function cancelPendingBatch(batchId, sender) {
 }
 
 chrome.windows?.onRemoved?.addListener((windowId) => {
+  globalThis.LaterOnTabPacks?.onWindowRemoved(windowId);
   queueItemWrite(async () => {
     const batches = await pendingBatches();
     const batchId = Object.keys(batches).find((id) => batches[id].pickerWindowId === windowId);
@@ -1015,6 +1024,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
         }
         const byUrl = new Map();
         for (const entry of items) {
+          if (entry.kind === "tabs") continue;
           const url = normalizeUrl(entry.url);
           if (!byUrl.has(url)) byUrl.set(url, entry);
         }
@@ -1428,6 +1438,7 @@ function ensureLegacyCleanup() {
     let changed = false;
     // 已停用网页正文和「最近在看」，清除早期版本残留的数据。
     const cleaned = items.map(item => {
+      if (item.kind === "tabs") return item;
       if (!("contentHtml" in item) && !("wordCount" in item) && !("byline" in item)) return item;
       const { contentHtml, wordCount, byline, ...rest } = item;
       changed = true;

@@ -77,7 +77,11 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
       [STORAGE_KEY]: original.map(item => {
         if (!targets.has(item.id)) return item;
         const updated = { ...item, ...next };
-        if (next.status) {
+        if (item.kind === "tabs") {
+          updated.status = "unread";
+          updated.read = false;
+          updated.doneAt = null;
+        } else if (next.status) {
           updated.read = next.status === "done";
           updated.doneAt = updated.read ? ((item.status === "done" || (!item.status && item.read)) && Number(item.doneAt) || now) : null;
         }
@@ -254,7 +258,7 @@ const CLEAN_MAX_DAYS = 180;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function isDoneItem(item) {
-  return !!item && (item.status ? item.status === "done" : item.read === true);
+  return !!item && item.kind !== "tabs" && (item.status ? item.status === "done" : item.read === true);
 }
 
 function purgeExpiredItems() {

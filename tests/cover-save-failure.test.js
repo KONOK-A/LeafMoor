@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const installWorker = require("./helpers/item-mutation");
 
 function readFunction(source, name) {
-  const start = source.indexOf("async function " + name + "(");
+  const start = source.search(new RegExp("^(?:async )?function " + name + "\\(", "m"));
   assert.ok(start >= 0, name);
   const end = source.indexOf("\n}", start) + 2;
   return source.slice(start, end);
@@ -43,7 +43,7 @@ function readFunction(source, name) {
       } }
     });
     installWorker(context);
-    vm.runInContext(readFunction(source, "commitItemMutation") + "\n" + readFunction(source, "editItem"), context);
+    vm.runInContext(["isTabPack", "commitItemMutation", "editItem"].map(name => readFunction(source, name)).join("\n"), context);
 
     const opening = new Promise(resolve => { dialogReady = resolve; });
     const firstEdit = context.editItem(context.items[0]);

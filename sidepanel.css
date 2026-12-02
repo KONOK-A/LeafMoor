@@ -71,6 +71,24 @@ main { padding:14px 13px 30px; }
 .thumb-logo { display:block; width:100%; height:100%; object-fit:cover; }
 .thumb-placeholder .thumb-logo { border-radius: 0; }
 .thumb-placeholder .thumb-logo { transform: scale(1.12); }
+.tab-pack-thumb { position:absolute; inset:0; background:var(--accent-soft); color:var(--accent); }
+.tab-pack-thumb::before, .tab-pack-thumb::after {
+  content:""; position:absolute; top:50%; left:50%; width:25px; height:18px;
+  border:1.5px solid currentColor; border-radius:4px; background:var(--card);
+}
+.tab-pack-thumb::before { transform:translate(-65%,-66%); }
+.tab-pack-thumb::after { transform:translate(-35%,-34%); background:linear-gradient(currentColor 0 0) 0 4px / 100% 1.5px no-repeat var(--card); }
+.item.is-tab-pack .thumb-placeholder, .item.is-tab-pack .description, .read-toggle[hidden] { display:none; }
+.item.is-tab-pack { --tab-pack-thumb-width:92px; min-height:92px; }
+.item.is-tab-pack .open-item { grid-template-columns:minmax(0,1fr); padding-left:var(--tab-pack-thumb-width); }
+.item.is-tab-pack .thumb { position:absolute; inset:0 auto 0 0; width:var(--tab-pack-thumb-width); }
+.item.is-tab-pack .meta { grid-template-columns:minmax(0,1fr) auto auto; }
+.tab-pack-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; padding:0 10px 9px calc(var(--tab-pack-thumb-width) + 11px); }
+.restore-tab-pack, .view-tab-pack, .tab-pack-project { min-width:0; max-width:100%; border:0; border-radius:99px; padding:5px 8px; font-size:10px; }
+.restore-tab-pack { background:var(--accent-soft); color:var(--ink); font-weight:700; }
+.restore-tab-pack:hover, .restore-tab-pack:focus-visible { box-shadow:inset 0 0 0 1px var(--accent); }
+.view-tab-pack, .tab-pack-project { background:var(--field-soft); color:var(--chip-text); }
+.view-tab-pack:hover, .view-tab-pack:focus-visible { background:var(--btn-soft); }
 .copy { min-width:0; padding:10px 29px 9px 11px; }
 .meta { display:grid; grid-template-columns:14px minmax(0,1fr) auto auto; align-items:center; column-gap:4px; min-width:0; width:100%; color:var(--subtle); font-size:9px; white-space:nowrap; }
 .meta img { width:14px; height:14px; border-radius:50%; object-fit:cover; }
@@ -218,7 +236,12 @@ body.booting #appBody { display:none; }
 .empty>img { display:block; width:26px; height:26px; margin:auto; padding:11px; border-radius:15px; background:var(--btn-soft); }
 .empty h2 { margin:14px 0 5px; color:var(--ink); font-size:15px; }
 .empty p { margin:0; font-size:10px; }
-@media (max-width:330px) { .save-label { display:none; } .open-item { grid-template-columns:78px minmax(0,1fr); } .thumb { width:78px; min-height:88px; } }
+@media (max-width:330px) {
+  .save-label { display:none; }
+  .open-item { grid-template-columns:78px minmax(0,1fr); }
+  .thumb { width:78px; min-height:88px; }
+  .item.is-tab-pack { --tab-pack-thumb-width:78px; }
+}
 
 /* 拖宽侧边栏后，自动切换为完整界面的纵向卡片。 */
 @media (min-width:620px) {
@@ -235,6 +258,10 @@ body.booting #appBody { display:none; }
   .open-item { display:block; }
   .thumb { width:100%; height:auto; aspect-ratio:1.62; }
   .copy { min-height:145px; padding:14px 15px 34px; }
+  .item.is-tab-pack .open-item { padding-left:0; }
+  .item.is-tab-pack .thumb { position:relative; inset:auto; width:100%; }
+  .item.is-tab-pack .copy { min-height:0; padding-bottom:6px; }
+  .tab-pack-actions:not([hidden]) { padding:0 15px 44px; }
   .meta { font-size:10px; }
   .meta { grid-template-columns:16px minmax(0,1fr) auto auto; }
   .meta img { width:16px; height:16px; }

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>标签包 · LaterOn</title>
+    <link rel="stylesheet" href="theme-vars.css">
+    <link rel="stylesheet" href="tab-pack.css">
+    <script src="theme.js" defer></script>
+    <script src="tab-pack.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><img src="icon32.png" alt="" width="28" height="28"><h1 data-pack-text="heading">打包本窗口标签页</h1></header>
+      <p id="status" role="status" tabindex="-1">正在读取标签页…</p>
+      <form id="pack-form" hidden>
+        <details>
+          <summary id="tab-count"></summary>
+          <ol id="tab-list"></ol>
+        </details>
+        <label for="pack-title" data-pack-text="name">标签包名称</label>
+        <input id="pack-title" type="text" maxlength="200" autocomplete="off">
+        <label for="project" data-pack-text="project">所属项目</label>
+        <select id="project"></select>
+        <label class="check"><input id="close-tabs" type="checkbox" aria-controls="close-hint"><span data-pack-text="closeTabs">保存后关闭已打包的标签页</span></label>
+        <p id="close-hint" hidden data-pack-text="warning">关闭标签页可能丢失未保存的输入。固定的标签页会保留。</p>
+        <div class="actions">
+          <button id="cancel" type="button" data-pack-text="cancel">取消</button>
+          <button class="primary" type="submit" id="save" data-pack-text="save">保存标签包</button>
+        </div>
+      </form>
+      <button id="done" class="primary" type="button" hidden data-pack-text="done">关闭</button>
+    </main>
+  </body>
+</html>

@@ -24,7 +24,7 @@
     const byId = new Map();
     const byUrl = new Map();
     for (const item of items || []) {
-      if (!item?.id) continue;
+      if (!item?.id || item.kind === "tabs") continue;
       const cached = previous?.byId.get(item.id);
       const entry = cached && cached.url === item.url ? cached : { url: item.url, key: readingKey(item.url) };
       byId.set(item.id, entry);
@@ -100,7 +100,7 @@
       // 与删除、导入和清空使用同一个写队列，提交时再确认条目仍属于当前库。
       const stored = await chrome.storage.local.get([ITEMS_KEY, POSITIONS_KEY, GENERATION_KEY]);
       if ((stored[GENERATION_KEY] ?? null) !== (message.collectionGeneration ?? null)) return false;
-      const item = (stored[ITEMS_KEY] || []).find((entry) => entry?.id === message.itemId);
+      const item = (stored[ITEMS_KEY] || []).find((entry) => entry?.id === message.itemId && entry.kind !== "tabs");
       const itemKey = readingKey(item?.url);
       // pushState 会改变标签页地址，但 Chrome 仍可能报告注入时的 frame URL。
       const sameOrigin = tabKey && new URL(sender.url).origin === new URL(sender.tab.url).origin;
@@ -115,7 +115,7 @@
   function cleanOrphanedPositions() {
     return queueItemWrite(async () => {
       const stored = await chrome.storage.local.get([ITEMS_KEY, POSITIONS_KEY]);
-      const known = new Set((stored[ITEMS_KEY] || []).map((item) => item?.id));
+      const known = new Set((stored[ITEMS_KEY] || []).filter((item) => item && item.kind !== "tabs").map((item) => item.id));
       const entries = Object.entries(stored[POSITIONS_KEY] || {});
       const kept = entries.filter(([id]) => known.has(id));
       if (kept.length !== entries.length) {

@@ -88,6 +88,7 @@
          由 boot.js 在加载完成后切换成 media=all。 -->
     <link rel="stylesheet" href="theme-vars.css" media="print" data-boot-style />
     <link rel="stylesheet" href="sidepanel.css" media="print" data-boot-style />
+    <link rel="stylesheet" href="tab-pack-preview.css" media="print" data-boot-style />
     <link rel="stylesheet" href="onboarding.css" media="print" data-boot-style />
     <noscript>
       <!-- 万一脚本被禁用，样式照样要生效（此时没人去切换 media）。 -->
@@ -102,6 +103,7 @@
     <script src="onboarding.js" defer></script>
     <script src="url-utils.js" defer></script>
     <script src="tab-navigation.js" defer></script>
+    <script src="tab-pack-preview.js" defer></script>
     <script src="sidepanel.js" defer></script>
   </head>
   <body class="booting">
@@ -218,7 +220,7 @@
 
       <label class="search">
         <svg viewBox="0 0 24 24"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
-        <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索网页" autocomplete="off" />
+        <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
       </label>
 
       <div class="filter-row">
@@ -243,13 +245,21 @@
     <template id="itemTemplate">
       <article class="item">
         <a class="open-item" target="_blank" rel="noreferrer" data-i18n-title="openInNewTab" title="在新标签页打开">
-          <div class="thumb"><div class="thumb-placeholder"><img class="thumb-logo" src="article-cover-placeholder.png" alt="" /></div></div>
+          <div class="thumb">
+            <div class="thumb-placeholder"><img class="thumb-logo" src="article-cover-placeholder.png" alt="" /></div>
+            <div class="tab-pack-thumb" hidden aria-hidden="true"></div>
+          </div>
           <div class="copy">
             <div class="meta"><img alt="" referrerpolicy="no-referrer" /><span class="source"></span><span class="dot">·</span><time></time></div>
             <h2></h2>
             <p class="description"></p>
           </div>
         </a>
+        <div class="tab-pack-actions" hidden>
+          <button class="restore-tab-pack" type="button"></button>
+          <button class="view-tab-pack" type="button" aria-haspopup="dialog"></button>
+          <select class="tab-pack-project" aria-label="所属项目"></select>
+        </div>
         <!-- 和全屏界面同一颗按钮：文字直接写清「标为已读 / 标为未读」（文字由 JS 填） -->
         <button class="read-toggle" aria-label="标为已读" title="标为已读"></button>
         <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
