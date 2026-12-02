@@ -1,19 +1,37 @@
-// Run the real backend mutation code behind browser mocks used by DOM tests.
+// Execute the actual background writes behind the browser mocks used by DOM tests.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const source = fs.readFileSync(path.join(__dirname, '../../background.js'), 'utf8');
-const mutation = source.slice(source.indexOf('async function mutateItems('), source.indexOf('async function usesEnglish()'));
+const { webcrypto } = require('node:crypto');
+const source = fs.readFileSync(path.join(__dirname, '../../collection-storage.js'), 'utf8');
+
 module.exports = function install(window) {
   if (!window.chrome?.runtime || window.__itemMutationMock) return;
   window.__itemMutationMock = true;
-  const context = vm.createContext({ chrome: window.chrome, Date, Set,
-    STORAGE_KEY: 'laterOnItems', COVERS_KEY: 'laterOnCovers', ORDER_KEY: 'laterOnOrder', CURRENT_ITEM_KEY: 'laterOnCurrentItem' });
-  vm.runInContext(`let queue = Promise.resolve(); function queueItemWrite(task) { const result = queue.then(task); queue = result.catch(() => {}); return result; }\n${mutation}`, context);
+  const context = vm.createContext({
+    chrome: window.chrome, crypto: webcrypto, usesEnglish: async () => false,
+    STORAGE_KEY: 'laterOnItems', COVERS_KEY: 'laterOnCovers', ORDER_KEY: 'laterOnOrder',
+    CURRENT_ITEM_KEY: 'laterOnCurrentItem', PROJECTS_KEY: 'laterOnProjects', SETTINGS_KEY: 'laterOnSettings',
+    COLLECTION_GENERATION_KEY: 'laterOnCollectionGeneration', DIAG_KEY: 'laterOnDiag',
+    invalidatePendingSaves: async () => {}
+  });
+  vm.runInContext(source, context);
+  const handlers = {
+    MUTATE_ITEMS: message => context.mutateItems(message),
+    MIGRATE_COLLECTION: message => context.migrateCollectionItems(message.withDates === true),
+    DELETE_PROJECT: message => context.deleteProject(message.id),
+    CREATE_PROJECT: message => context.createProject(message.name),
+    UPDATE_PROJECT: message => context.updateProject(message.id, message.patch),
+    TOGGLE_PROJECT_PIN: message => context.toggleProjectPin(message.id),
+    REORDER_PROJECTS: message => context.reorderProjects(message.ids),
+    ORDER_ITEMS: message => context.updateItemOrder(message.scope, message.ids),
+    CLEAR_COLLECTION: () => context.clearCollection(),
+    UPDATE_SETTINGS: message => context.updateCollectionSettings(message.patch)
+  };
   const original = window.chrome.runtime.sendMessage;
   window.chrome.runtime.sendMessage = async function(message, ...args) {
-    if (message?.type !== 'MUTATE_ITEMS') return original?.call(this, message, ...args);
-    try { return await context.mutateItems(message); }
+    if (!Object.hasOwn(handlers, message?.type)) return original?.call(this, message, ...args);
+    try { return await handlers[message.type](message); }
     catch (error) { return { ok: false, error: error.message }; }
   };
 };

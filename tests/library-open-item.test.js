@@ -54,6 +54,7 @@ const updatedTabs = [];
 const createdTabs = [];
 const pingCalls = [];
 let panelFailuresLeft = 0;   // 让接下来 N 次 sidePanel.open 失败（模拟手势被拒 / 窗口 id 过期）
+let reusableTab = null;
 let idSeq = 0;
 
 window.chrome = {
@@ -80,8 +81,12 @@ window.chrome = {
   tabs: {
     // 收藏库自己那个标签页：id=1，所在窗口 windowId=7。
     getCurrent: () => Promise.resolve({ id: 1, windowId: 7, active: true }),
-    query: () => Promise.resolve([{ id: 1, windowId: 7, active: true }]),
-    update: (id, options) => { updatedTabs.push({ id, ...options }); return Promise.resolve({ id }); },
+    query: () => Promise.resolve([{ id: 1, windowId: 7, active: true }, ...(reusableTab ? [reusableTab] : [])]),
+    update: (id, options) => {
+      updatedTabs.push({ id, ...options });
+      if (reusableTab?.id === id) return Promise.reject(new Error("Tab is closed"));
+      return Promise.resolve({ id });
+    },
     create: (options) => { createdTabs.push(options); return Promise.resolve({ id: 9 }); }
   },
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
@@ -196,6 +201,15 @@ window.eval(librarySource);
   check("确实走的是「失败一次 → 再试一次」", panelFailuresLeft === 0);
   check("没有误开新标签页", createdTabs.length === 0);
   check("重试成功后正常跳转", updatedTabs.length === 1 && updatedTabs[0].url === "https://b.com/2", JSON.stringify(updatedTabs[0]));
+
+  console.log("\n── 第 5.5 步：原文标签在激活前关闭 → 打开原文 ──");
+  resetLogs();
+  reusableTab = { id: 20, windowId: 21, url: "https://b.com/2" };
+  clickCapture(linkOf("i2"));
+  await tick(60);
+  reusableTab = null;
+  check("标签失效时回到收藏库所在窗口打开侧栏", openedPanels[0]?.windowId === 21 && openedPanels[1]?.windowId === 7);
+  check("标签失效时仍打开原文", updatedTabs[0]?.id === 20 && updatedTabs[1]?.id === 1 && updatedTabs[1]?.url === "https://b.com/2");
 
   console.log("\n── 第 6 步：非 http/https 的网址 → 直接拒绝 ──");
   resetLogs();

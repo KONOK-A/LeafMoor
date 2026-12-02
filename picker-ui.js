@@ -1,24 +1,24 @@
-// 收藏库（全屏页）和网页浮层（content script）共用的「选项目」面板。
+// 收藏库（全屏页）和独立的收藏确认窗口共用的「选项目」面板。
 //
 // openFolderPicker(options) 两种用法共用同一套外观与交互：
 //   • 整屏弹窗（收藏网页时选「收藏到哪个项目」）：不传 anchor，背后有灰色遮罩、面板居中。
 //   • 贴着按钮的浮层（单篇或批量移动）：传 anchor = 触发它的项目控件，
 //     没有遮罩、面板定位在按钮旁边，点外面或按 Esc 关闭。
 //
-// 之所以抽成共享模块：用户希望卡片上点出来的「窗口」和网页里收藏时那个是同一个，
+// 之所以抽成共享模块：用户希望卡片上点出来的「窗口」和收藏确认时那个是同一个，
 // 只是出现的位置从「屏幕中央」变成了「按钮旁边」。两种用法走的就是同一份代码。
 //
 // 约定：本文件不依赖任何外部变量/函数（包括 chrome.* 也不在顶层调用），
-// 这样它既能作为 content script 注入网页，也能被扩展页用 <script> 直接加载。
+// 由扩展页用 <script> 直接加载。
 (function () {
   "use strict";
 
-  // 新建项目：默认走后台的 CREATE_PROJECT（content script 和扩展页都通用）；
+  // 新建项目：默认走后台的 CREATE_PROJECT；
   // 调用方也可以自己传 onCreateProject 覆盖（比如扩展页想顺带刷新本地列表）。
   async function defaultCreateProject(name) {
     let response = null;
     try { response = await chrome.runtime.sendMessage({ type: "CREATE_PROJECT", name }); }
-    catch { /* 扩展更新后旧网页里的浮层可能还在；上下文失效时安静失败 */ }
+    catch { /* 上下文失效时安静失败 */ }
     return response?.project || null;
   }
 
@@ -36,7 +36,7 @@
       saveTitle: "Add to which project?", saveSingleTitle: "Add this page to which project?",
       singleSaved: "This page is already added — confirming will move it to the selected project", singleNew: "Choose a project to add this page",
       batchSaved: (total, saved) => `${total} tabs, including ${saved} already added — confirming will move them to the selected project`,
-      batchNew: (total) => `${total} tabs — choose a project to start adding them one by one`, pages: (n) => `View the ${n} pages to be added`,
+      batchNew: (total) => `${total} tabs — choose a project to start adding them`, pages: (n) => `View the ${n} pages to be added`,
       newMove: "Type a new project name and press Enter to move", newSave: "Type a new project name and press Enter to add", inbox: "Inbox",
       processing: "Working…", createMove: (name) => `Create “${name}” and move`, createSave: (name) => `Create “${name}” and add`,
       moveTo: (name) => `Move to “${name}”`, saveTo: (name) => `Add to “${name}”`, createFailed: "Couldn’t create the project. Try again.",
@@ -46,7 +46,7 @@
       saveTitle: "添加到哪个项目？", saveSingleTitle: "把这个网页添加到哪个项目？",
       singleSaved: "这个网页已经添加过——确认后会一并移进你选的项目", singleNew: "选好项目后就会添加这个网页",
       batchSaved: (total, saved) => `共 ${total} 个标签页，其中 ${saved} 个已经添加过——确认后会一并移进你选的项目`,
-      batchNew: (total) => `共 ${total} 个标签页，选好项目后就会开始逐个添加`, pages: (n) => `查看将要添加的 ${n} 个网页`,
+      batchNew: (total) => `共 ${total} 个标签页，选好项目后就会开始添加`, pages: (n) => `查看将要添加的 ${n} 个网页`,
       newMove: "输入新项目名，回车直接移入", newSave: "输入新项目名，回车直接添加进去", inbox: "等待整理",
       processing: "正在处理…", createMove: (name) => `新建「${name}」并移入`, createSave: (name) => `新建「${name}」并添加`,
       moveTo: (name) => `移动到「${name}」`, saveTo: (name) => `添加到「${name}」`, createFailed: "新建项目失败，请重试。",
@@ -80,7 +80,7 @@
     style.textContent = buildStyle();
     shadow.appendChild(style);
 
-    // 品牌标识（图标 + LaterOn）只在「整屏弹窗」里出现——那是网页里 Alt+1 收藏时弹的那个，
+    // 品牌标识（图标 + LaterOn）只在「整屏弹窗」里出现——这是快捷键收藏时打开的扩展窗口，
     // 用户需要它说明这是谁弹的窗。贴按钮的浮层（收藏库卡片上点「所属项目」）不出这一行：
     // 人已经在收藏库里了，顶部再写一遍品牌纯属重复，还把项目列表往下挤了一截。
     const brandIcon = safeRuntimeUrl("icon128.png");
@@ -121,6 +121,7 @@
     const $ = (selector) => root.querySelector(selector);
     const panel = $(".lon-panel");
     const summaryEl = $(".lon-summary");
+    const pageDetails = $(".lon-pages");
     const pagesLabel = $(".lon-pages-label");
     const pageList = $(".lon-page-list");
     const folderList = $(".lon-folder-list");
@@ -133,7 +134,7 @@
     if (isPopover) {
       $(".lon-title").textContent = data.titleText || copy.moveTitle;
       summaryEl.textContent = "";
-      $(".lon-pages").hidden = true;
+      pageDetails.hidden = true;
     } else {
       const single = pages.length <= 1;
       // 整屏弹窗的默认标题；单篇收藏时再换成更具体的那句。
@@ -141,12 +142,15 @@
       if (single) {
         $(".lon-title").textContent = copy.saveSingleTitle;
         summaryEl.textContent = savedCount > 0 ? copy.singleSaved : copy.singleNew;
-        $(".lon-pages").hidden = true;
+        pageDetails.hidden = pages.length === 0;
+        pageDetails.open = pages.length === 1;
       } else {
         summaryEl.textContent = savedCount > 0 ? copy.batchSaved(pages.length, savedCount) : copy.batchNew(pages.length);
       }
     }
-    pagesLabel.textContent = copy.pages(pages.length);
+    pagesLabel.textContent = pages.length === 1
+      ? (language === "en" ? "Page to add" : "要添加的网页")
+      : copy.pages(pages.length);
     pages.forEach((page, index) => {
       const li = document.createElement("li");
       const no = document.createElement("span");
@@ -205,6 +209,31 @@
       }
     }
 
+    function renderFolderIcon(icon, folder) {
+      if (!isSafeCoverSource(folder.cover)) {
+        icon.replaceChildren(makePlaceholder(folder.name));
+        return;
+      }
+      const img = document.createElement("img");
+      img.className = "lon-folder-thumb";
+      img.referrerPolicy = "no-referrer";
+      img.src = folder.cover;
+      img.alt = "";
+      img.loading = "lazy";
+      img.addEventListener("error", () => icon.replaceChildren(makePlaceholder(folder.name)));
+      icon.replaceChildren(img);
+    }
+
+    function setFolderCovers(coverByProject) {
+      if (closed) return;
+      folders.forEach((folder, index) => {
+        if (!coverByProject.has(folder.id)) return;
+        const updated = { ...folder, cover: coverByProject.get(folder.id) };
+        folders[index] = updated;
+        renderFolderIcon(folderList.children[index].querySelector(".lon-folder-icon"), updated);
+      });
+    }
+
     const renderFolders = () => {
       folderList.replaceChildren();
       folders.forEach((folder) => {
@@ -216,18 +245,7 @@
 
         const icon = document.createElement("span");
         icon.className = "lon-folder-icon";
-        if (isSafeCoverSource(folder.cover)) {
-          const img = document.createElement("img");
-          img.className = "lon-folder-thumb";
-          img.src = folder.cover;
-          img.alt = "";
-          img.loading = "lazy";
-          // 封面加载失败（比如远程图被防盗链挡掉）就退回占位色块，不会留个破图。
-          img.addEventListener("error", () => icon.replaceChildren(makePlaceholder(folder.name)));
-          icon.append(img);
-        } else {
-          icon.append(makePlaceholder(folder.name));
-        }
+        renderFolderIcon(icon, folder);
         const name = document.createElement("span");
         name.className = "lon-folder-name";
         name.textContent = folder.name;
@@ -254,34 +272,6 @@
       applyLabel();
     };
 
-    // ── 播放守卫：浮层开着的时候，网页里的视频不该被我们的按键打断 ──────
-    // 为什么光拦事件还不够：视频网站的「空格 = 播放/暂停」很可能挂在 window 的捕获阶段，
-    // 而且是页面加载时就注册好的 —— 比浮层的监听早，stopPropagation 拦不住；
-    // 再加上 Shadow DOM 会把事件目标改写成浮层的根宿主，
-    // 网站那句「焦点在输入框里就不响应快捷键」的判断也会失效。
-    // 所以这里补最后一道：浮层还开着时被意外暂停的视频，立刻恢复播放。
-    let keepPlaying = new WeakSet();
-    const rememberPlaying = () => {
-      document.querySelectorAll("video, audio").forEach((media) => {
-        if (!media.paused && !media.ended) keepPlaying.add(media);
-      });
-    };
-    const onMediaPause = (event) => {
-      const media = event.target;
-      if (closed || !media || !keepPlaying.has(media)) return;
-      if (media.ended) { keepPlaying.delete(media); return; }
-      try {
-        const playing = media.play?.();
-        if (playing && typeof playing.catch === "function") playing.catch(() => {});
-      } catch {
-        // 播不回去就算了，不能因为这里把浮层搞坏。
-      }
-    };
-    const onMediaEnded = (event) => { keepPlaying.delete(event.target); };
-    rememberPlaying();
-    window.addEventListener("pause", onMediaPause, true);
-    window.addEventListener("ended", onMediaEnded, true);
-
     const positionPanel = () => {
       if (!isPopover || !data.anchor) return;
       const rect = data.anchor.getBoundingClientRect();
@@ -304,9 +294,6 @@
       window.removeEventListener("keydown", onPopoverKeydown, true);
       window.removeEventListener("scroll", positionPanel, true);
       window.removeEventListener("resize", positionPanel);
-      window.removeEventListener("pause", onMediaPause, true);
-      window.removeEventListener("ended", onMediaEnded, true);
-      keepPlaying = new WeakSet();
       root.classList.remove("is-in");
       root.classList.add("is-out");
       window.setTimeout(() => host.remove(), 260);
@@ -442,7 +429,7 @@
     // 入场动画：下一帧再加类，保证 transition 生效。
     window.requestAnimationFrame(() => root.classList.add("is-in"));
 
-    return { close };
+    return { close, setFolderCovers };
   }
 
   function buildStyle() {

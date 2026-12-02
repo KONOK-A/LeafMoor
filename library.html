@@ -109,7 +109,7 @@
         <section class="collection-bar">
           <div class="collection-left">
             <p id="countText">正在读取你的网页…</p>
-            <button id="selectMode" type="button" class="select-mode" data-i18n="select">选择</button>
+            <button id="selectMode" type="button" class="select-mode" data-i18n="select" aria-pressed="false">选择</button>
           </div>
           <div class="collection-right">
             <!-- 全部项目固定是图板视图，待整理 / 单个项目是卡片视图，不再需要手动切换 -->
@@ -169,7 +169,7 @@
           <svg viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4"/></svg>
         </button>
         <div class="board-body">
-          <h3 class="board-name"></h3>
+          <h3 class="board-name"><button class="board-open" type="button"></button></h3>
           <p class="board-note"></p>
           <p class="board-meta"></p>
         </div>

@@ -10,12 +10,22 @@ const normalize = context.globalThis.LaterOnUrl.normalize;
 
 assert.strictEqual(
   normalize("https://www.Example.com/article/?utm_source=news&b=2&a=1#comments"),
-  "https://example.com/article?a=1&b=2"
+  "https://www.example.com/article/?b=2&a=1#comments"
 );
 assert.strictEqual(
-  normalize("https://example.com/article?a=1&b=2"),
-  normalize("https://www.example.com/article/?b=2&a=1")
+  normalize("https://example.com/article?q=a%20b"),
+  normalize("https://example.com/article?q=a%20b&fbclid=tracker&utm_source=mail")
 );
+for (const [first, second] of [
+  ["https://example.com/#/article/a", "https://example.com/#/article/b"],
+  ["https://example.com/guide#install", "https://example.com/guide#configure"],
+  ["https://example.com/article?reference=one", "https://example.com/article?reference=two"],
+  ["https://example.com/article/", "https://example.com/article"],
+  ["https://www.example.com/article", "https://example.com/article"],
+  ["https://example.com/article?one=1&two=2", "https://example.com/article?two=2&one=1"]
+]) {
+  assert.notStrictEqual(normalize(first), normalize(second), `应保留页面差异：${first} / ${second}`);
+}
 
 const video = "ss-ufzKALnI";
 const expectedVideo = `https://youtube.com/watch?v=${video}`;

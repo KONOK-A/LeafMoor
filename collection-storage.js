@@ -1,0 +1,291 @@
+const POSITIONS_KEY = "laterOnReadingPositions";
+const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
+let itemWriteQueue = Promise.resolve();
+
+// Serialize each read-modify-write, leaving metadata extraction and UI feedback outside the queue.
+function queueItemWrite(task) {
+  const pending = itemWriteQueue.then(task);
+  itemWriteQueue = pending.catch(() => {});
+  return pending;
+}
+
+async function deleteCollectionEntries(items, shouldDelete, { projectId, write = {} } = {}) {
+  const deletedIds = new Set();
+  const nextItems = items.filter(item => {
+    if (!shouldDelete(item)) return true;
+    deletedIds.add(item.id);
+    return false;
+  });
+  if (!deletedIds.size && projectId === undefined) return 0;
+  // Legacy imports could reuse an ID. Retain associated data if a surviving item still references it.
+  for (const item of nextItems) deletedIds.delete(item.id);
+  const stored = await chrome.storage.local.get([COVERS_KEY, ORDER_KEY, POSITIONS_KEY, CURRENT_ITEM_KEY]);
+  const covers = { ...stored[COVERS_KEY] };
+  const positions = { ...stored[POSITIONS_KEY] };
+  for (const id of deletedIds) {
+    delete covers[id];
+    delete positions[id];
+  }
+  const orders = Object.fromEntries(Object.entries(stored[ORDER_KEY] || {})
+    .filter(([scope]) => scope !== projectId)
+    .map(([scope, ids]) => [scope, Array.isArray(ids) ? ids.filter(id => !deletedIds.has(id)) : ids]));
+  await chrome.storage.local.set({
+    [STORAGE_KEY]: nextItems,
+    [COVERS_KEY]: covers,
+    [ORDER_KEY]: orders,
+    [POSITIONS_KEY]: positions,
+    ...(deletedIds.has(stored[CURRENT_ITEM_KEY]) ? { [CURRENT_ITEM_KEY]: null } : {}),
+    ...write
+  });
+  return items.length - nextItems.length;
+}
+
+function mutateItems({ operation, ids, patch = {}, cover }) {
+  if (!["delete", "update"].includes(operation) || !Array.isArray(ids) || ids.some(id => typeof id !== "string")) {
+    return Promise.reject(new Error("Invalid item mutation"));
+  }
+  const targets = new Set(ids);
+  const changeCover = cover !== undefined;
+  if (changeCover && (operation !== "update" || targets.size !== 1 || typeof cover !== "string" || (cover && !/^data:image\//i.test(cover)))) {
+    return Promise.reject(new Error("Invalid cover mutation"));
+  }
+  return queueItemWrite(async () => {
+    const keys = [STORAGE_KEY];
+    if (changeCover) keys.push(COVERS_KEY);
+    if (patch.projectId) keys.push(PROJECTS_KEY);
+    const stored = await chrome.storage.local.get(keys);
+    const original = stored[STORAGE_KEY] || [];
+    const matches = new Set();
+    for (const item of original) {
+      if (!targets.has(item.id)) continue;
+      if (matches.has(item.id)) throw new Error("The collection uses the same ID for multiple pages");
+      matches.add(item.id);
+    }
+    const affected = matches.size;
+    if (!affected) return { ok: true, affected: 0 };
+    if (operation === "delete") {
+      await deleteCollectionEntries(original, item => targets.has(item.id));
+      return { ok: true, affected };
+    }
+    if (patch.projectId && !(stored[PROJECTS_KEY] || []).some(project => project.id === patch.projectId && !project.archived)) {
+      throw new Error("Project is no longer available");
+    }
+    const next = { ...patch };
+    delete next.id;
+    const now = Date.now();
+    const write = {
+      [STORAGE_KEY]: original.map(item => {
+        if (!targets.has(item.id)) return item;
+        const updated = { ...item, ...next };
+        if (next.status) {
+          updated.read = next.status === "done";
+          updated.doneAt = updated.read ? ((item.status === "done" || (!item.status && item.read)) && Number(item.doneAt) || now) : null;
+        }
+        if (changeCover) {
+          updated.image = cover ? `local://${item.id}` : "";
+          updated.imageEdited = true;
+        }
+        return updated;
+      })
+    };
+    if (changeCover) {
+      const covers = { ...stored[COVERS_KEY] };
+      const [id] = targets;
+      if (cover) covers[id] = cover;
+      else delete covers[id];
+      write[COVERS_KEY] = covers;
+    }
+    await chrome.storage.local.set(write);
+    return { ok: true, affected, ...(next.status === "done" ? { doneAt: now } : {}) };
+  });
+}
+
+function deleteProject(id) {
+  return queueItemWrite(async () => {
+    const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, ACTIVE_PROJECT_KEY]);
+    const projects = stored[PROJECTS_KEY] || [];
+    if (!projects.some(project => project.id === id)) throw new Error("Project is no longer available");
+    const items = stored[STORAGE_KEY] || [];
+    const write = { [PROJECTS_KEY]: projects.filter(project => project.id !== id) };
+    if (stored[ACTIVE_PROJECT_KEY] === id) write[ACTIVE_PROJECT_KEY] = "all";
+    const affected = await deleteCollectionEntries(items, item => item.projectId === id, { projectId: id, write });
+    return { ok: true, affected };
+  });
+}
+
+async function createProject(name) {
+  const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 28);
+  if (!clean) return { ok: false, error: (await usesEnglish()) ? "Project name can’t be empty" : "项目名称不能为空" };
+  return queueItemWrite(async () => {
+    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const existing = projects.find(project => project.name === clean);
+    if (existing) return { ok: true, project: existing, existed: true };
+    const project = { id: crypto.randomUUID(), name: clean, createdAt: Date.now() };
+    await chrome.storage.local.set({ [PROJECTS_KEY]: [...projects, project] });
+    return { ok: true, project, existed: false };
+  });
+}
+
+function updateProject(id, patch) {
+  return queueItemWrite(async () => {
+    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const target = projects.find(project => project.id === id);
+    if (!target) throw new Error("Project is no longer available");
+    if (patch.name && projects.some(project => project.id !== id && project.name === patch.name)) {
+      return { ok: false, error: "duplicateProject" };
+    }
+    const next = { ...target };
+    for (const key of ["name", "archived", "note", "cover", "coverPick"]) {
+      if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+    }
+    if (Array.isArray(next.coverPick) && !next.coverPick.length) delete next.coverPick;
+    await chrome.storage.local.set({ [PROJECTS_KEY]: projects.map(project => project.id === id ? next : project) });
+    return { ok: true };
+  });
+}
+
+function reorderProjects(ids) {
+  return queueItemWrite(async () => {
+    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const rank = new Map(ids.map((id, index) => [id, index]));
+    const moved = projects.filter(project => rank.has(project.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+    // Keep unlisted concurrent additions at their current positions.
+    let index = 0;
+    const next = projects.map(project => rank.has(project.id) ? moved[index++] : project);
+    await chrome.storage.local.set({ [PROJECTS_KEY]: next });
+    return { ok: true };
+  });
+}
+
+function toggleProjectPin(id) {
+  return queueItemWrite(async () => {
+    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const project = projects.find(entry => entry.id === id);
+    if (!project) throw new Error("Project is no longer available");
+    const next = projects.filter(entry => entry.id !== id);
+    const moved = { ...project };
+    const plainCount = next.filter(entry => !entry.pinned).length;
+    const pins = next.length - plainCount;
+    if (project.pinned) {
+      const back = Number.isInteger(project.pinFrom) ? Math.max(0, Math.min(project.pinFrom, plainCount)) : 0;
+      delete moved.pinned;
+      delete moved.pinFrom;
+      next.splice(pins + back, 0, moved);
+    } else {
+      moved.pinned = true;
+      moved.pinFrom = projects.filter(entry => !entry.pinned).findIndex(entry => entry.id === id);
+      next.splice(pins, 0, moved);
+    }
+    await chrome.storage.local.set({ [PROJECTS_KEY]: next });
+    return { ok: true, pinned: Boolean(moved.pinned) };
+  });
+}
+
+function updateItemOrder(scope, ids) {
+  return queueItemWrite(async () => {
+    const keys = [STORAGE_KEY, ORDER_KEY, SETTINGS_KEY];
+    const projectScope = !["all", "unfiled", "archive"].includes(scope);
+    if (projectScope || scope === "archive") keys.push(PROJECTS_KEY);
+    const stored = await chrome.storage.local.get(keys);
+    const projects = stored[PROJECTS_KEY] || [];
+    if (projectScope && !projects.some(project => project.id === scope)) throw new Error("Project is no longer available");
+    const archived = scope === "archive" ? new Set(projects.filter(project => project.archived).map(project => project.id)) : null;
+    const known = new Set((stored[STORAGE_KEY] || []).filter(item => {
+      if (archived) return archived.has(item.projectId);
+      if (scope === "all") return true;
+      return scope === "unfiled" ? !item.projectId : item.projectId === scope;
+    }).map(item => item.id));
+    const order = [...new Set(ids)].filter(id => known.has(id));
+    const settings = stored[SETTINGS_KEY] || {};
+    await chrome.storage.local.set({
+      [ORDER_KEY]: { ...stored[ORDER_KEY], [scope]: order },
+      ...(settings.defaultSort !== "custom" ? { [SETTINGS_KEY]: { ...settings, defaultSort: "custom" } } : {})
+    });
+    return { ok: true, order };
+  });
+}
+
+function updateCollectionSettings(patch) {
+  return queueItemWrite(async () => {
+    const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
+    const next = {
+      ...patch,
+      ...(Object.hasOwn(patch, "askFolderOnSingle") ? { askFolderOnSingleOptIn: true } : {})
+    };
+    if (Object.keys(next).some(key => next[key] !== settings[key])) {
+      await chrome.storage.local.set({ [SETTINGS_KEY]: { ...settings, ...next } });
+    }
+    return { ok: true };
+  });
+}
+
+function migrateCollectionItems(withDates) {
+  return queueItemWrite(async () => {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const now = Date.now();
+    const moved = Object.create(null);
+    let changed = false;
+    const items = (stored[STORAGE_KEY] || []).map(item => {
+      const migrateCover = item?.id && typeof item.image === "string" && item.image.startsWith("data:");
+      const migrateDate = withDates && isDoneItem(item) && !Number(item.doneAt);
+      if (!migrateCover && !migrateDate) return item;
+      changed = true;
+      const next = { ...item };
+      if (migrateCover) {
+        moved[item.id] = item.image;
+        next.image = `local://${item.id}`;
+      }
+      if (migrateDate) next.doneAt = now;
+      return next;
+    });
+    if (!changed) return { ok: true };
+    const write = { [STORAGE_KEY]: items };
+    if (Object.keys(moved).length) {
+      const covers = (await chrome.storage.local.get(COVERS_KEY))[COVERS_KEY] || {};
+      write[COVERS_KEY] = { ...covers, ...moved };
+    }
+    await chrome.storage.local.set(write);
+    return { ok: true };
+  });
+}
+
+const CLEAN_MIN_DAYS = 30;
+const CLEAN_MAX_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isDoneItem(item) {
+  return !!item && (item.status ? item.status === "done" : item.read === true);
+}
+
+function purgeExpiredItems() {
+  return queueItemWrite(async () => {
+    const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];
+    if (settings?.autoCleanEnabled !== true) return 0;
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const items = stored[STORAGE_KEY] || [];
+    const configured = Number(settings.autoCleanDays);
+    const days = Number.isFinite(configured) ? Math.min(CLEAN_MAX_DAYS, Math.max(CLEAN_MIN_DAYS, Math.round(configured))) : CLEAN_MIN_DAYS;
+    const cutoff = Date.now() - days * DAY_MS;
+    // Protect older read entries that don't have a completion timestamp yet.
+    return deleteCollectionEntries(items, item =>
+      isDoneItem(item) && Number(item.doneAt) > 0 && Number(item.doneAt) < cutoff
+    );
+  });
+}
+
+function clearCollection() {
+  return queueItemWrite(async () => {
+    await chrome.storage.local.set({
+      [STORAGE_KEY]: [],
+      [COVERS_KEY]: {},
+      [ORDER_KEY]: {},
+      [POSITIONS_KEY]: {},
+      [CURRENT_ITEM_KEY]: null,
+      [COLLECTION_GENERATION_KEY]: crypto.randomUUID(),
+      [DIAG_KEY]: {},
+      laterOnLocateDiag: null
+    });
+    await invalidatePendingSaves();
+    return { ok: true };
+  });
+}

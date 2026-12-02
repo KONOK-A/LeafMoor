@@ -18,6 +18,7 @@ Object.defineProperty(window, "pageYOffset", { get: () => scrollY });
 window.scrollTo = (options) => { scrollCalls.push(options); scrollY = Number(options?.top) || 0; };
 window.chrome = {
   runtime: {
+    id: "lateron",
     getURL(file) { return `chrome-extension://lateron/${file}`; },
     onMessage: {
       addListener(fn) { listener = fn; },
@@ -48,10 +49,25 @@ const tick = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
   check("关闭按钮使用居中的 SVG，而不是字体乘号", !!host?.shadowRoot?.querySelector(".close svg"));
   check("尚未选择时不会用页面顶部覆盖旧位置", messages.length === 0);
 
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab" }));
+  check("Tab 浏览焦点时保留继续阅读提示", window.document.querySelector("#lateron-reading-position") === host);
+  host.shadowRoot.querySelector(".resume").focus();
+  check("继续阅读按钮可以得到键盘焦点", host.shadowRoot.activeElement?.classList.contains("resume"));
+
   host.shadowRoot.querySelector(".resume").click();
   await tick(1200);
   check("用户确认后滚回保存的位置", scrollCalls.some((call) => call.top === 820), JSON.stringify(scrollCalls));
   check("恢复后继续记录同一个位置", messages.at(-1)?.itemId === "a" && messages.at(-1)?.y === 820, JSON.stringify(messages.at(-1)));
+
+  scrollY = 1140;
+  window.dispatchEvent(new window.Event("scroll"));
+  const sameListener = listener;
+  window.eval(source);
+  listener({ type: "LATERON_READING_POSITION_INIT", itemId: "a", y: 820, language: "zh-CN" });
+  check("在同一文档重复注入时复用监听器", sameListener === listener);
+  check("同一收藏的重复初始化不显示旧提示", !window.document.querySelector("#lateron-reading-position"));
+  await tick(550);
+  check("同一收藏的重复初始化保留待写位置", messages.at(-1)?.itemId === "a" && messages.at(-1)?.y === 1140, JSON.stringify(messages.at(-1)));
 
   scrollY = 0;
   listener({ type: "LATERON_READING_POSITION_INIT", itemId: "b", y: 900, language: "zh-CN" });
@@ -66,6 +82,12 @@ const tick = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
   await tick(550);
   check("用户开始阅读后只保存 scrollY", messages.at(-1)?.itemId === "b" && messages.at(-1)?.y === 360, JSON.stringify(messages.at(-1)));
   check("保存内容没有百分比或时间字段", Object.keys(messages.at(-1) || {}).sort().join(",") === "itemId,type,y", Object.keys(messages.at(-1) || {}).join(","));
+
+  scrollY = 410;
+  window.dispatchEvent(new window.Event("scroll"));
+  window.history.pushState(null, "", "/another");
+  await tick(550);
+  check("切换 SPA 路由时不把另一页的位置记到旧条目", messages.at(-1)?.itemId === "b" && messages.at(-1)?.y === 360);
 
   listener({ type: "LATERON_READING_POSITION_INIT", itemId: "c", y: 0, language: "en" });
   check("位置还在顶部时不打扰用户", !window.document.querySelector("#lateron-reading-position"));

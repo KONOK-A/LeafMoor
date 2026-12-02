@@ -127,8 +127,14 @@ const menuItems = () => [...document.querySelectorAll(".folder-menu .folder-menu
 // 按名字找菜单项：菜单项会随功能增加，写死下标（menuItems()[1]）会一加功能就错位。
 const menuItem = (label) => menuItems().find((item) => item.textContent === label);
 const toastText = () => document.querySelector("#toast").textContent;
-const cardFolderOptions = () => [...document.querySelectorAll(".card .project-select")]
-  .flatMap((select) => [...select.options].map((option) => option.textContent));
+const cardFolderOptions = () => {
+  const select = document.querySelector(".card .project-select");
+  if (!select) return [];
+  select.focus();
+  const options = [...select.options].map((option) => option.textContent);
+  select.blur();
+  return options;
+};
 
 (async () => {
   await tick(20);

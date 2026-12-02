@@ -126,11 +126,11 @@
       function openOverlay(theme) {
         // 先把上一次的浮层清掉（去掉退场动画，直接移除），再按指定主题重新弹出。
         document.getElementById("lateron-folder-picker")?.remove();
-        if (typeof window.showFolderPickerOverlay !== "function") {
+        if (typeof window.openFolderPicker !== "function") {
           document.querySelector(".preview-tip").textContent = "浮层实现没能加载：请重新运行 node tests/build-preview.js 生成预览页。";
           return;
         }
-        window.showFolderPickerOverlay({ theme, selected: "work", savedCount: SAMPLE.savedCount, folders: SAMPLE.folders, pages: SAMPLE.pages });
+        window.openFolderPicker({ theme, selected: "work", savedCount: SAMPLE.savedCount, folders: SAMPLE.folders, pages: SAMPLE.pages });
       }
 
       document.querySelectorAll(".preview-bar button").forEach((button) => {

@@ -34,18 +34,29 @@ vm.runInContext(urlSource, context, { filename: "url-utils.js" });
 vm.runInContext(navigationSource, context, { filename: "tab-navigation.js" });
 
 (async () => {
-  const match = await context.LaterOnTabs.findOpen("https://example.com/article?a=1");
-  assert.strictEqual(match?.id, 2, "应忽略 www、追踪参数、末尾斜杠和页内锚点");
+  const sameArticle = "https://www.example.com/article/?a=1#part-3";
+  const match = await context.LaterOnTabs.findOpen(sameArticle);
+  assert.strictEqual(match?.id, 2, "应忽略明确的跟踪参数");
+  assert.strictEqual(await context.LaterOnTabs.findOpen("https://example.com/article?a=1"), null, "通用网址保留域名、路径和片段");
 
   await context.LaterOnTabs.activate(match);
   assert.strictEqual(JSON.stringify(tabUpdates.at(-1)), JSON.stringify({ id: 2, patch: { active: true } }));
   assert.strictEqual(JSON.stringify(windowUpdates.at(-1)), JSON.stringify({ id: 20, patch: { focused: true } }));
 
-  const pendingMatch = await context.LaterOnTabs.findOpen("https://other.test/reading#resume");
+  const pendingMatch = await context.LaterOnTabs.findOpen("https://other.test/reading");
   assert.strictEqual(pendingMatch?.id, 3, "尚在加载的标签页也应复用");
 
-  const excluded = await context.LaterOnTabs.findOpen("https://example.com/article?a=1", { excludeTabId: 2 });
+  const excluded = await context.LaterOnTabs.findOpen(sameArticle, { excludeTabId: 2 });
   assert.strictEqual(excluded, null, "全屏收藏库可排除自身标签页");
+
+  tabs.push({ id: 6, windowId: 30, url: "https://example.test/leaving", pendingUrl: "https://example.test/arriving" });
+  assert.strictEqual(await context.LaterOnTabs.findOpen("https://example.test/leaving"), null, "跳转中的页面不能按旧网址复用");
+  assert.strictEqual((await context.LaterOnTabs.findOpen("https://example.test/arriving"))?.id, 6, "跳转中的页面按目标网址匹配");
+
+  const update = context.chrome.tabs.update;
+  context.chrome.tabs.update = async () => { throw new Error("Tab is closed"); };
+  assert.strictEqual(await context.LaterOnTabs.activate(match), false, "标签关闭时由调用方走兜底");
+  context.chrome.tabs.update = update;
 
   tabs.push({ id: 4, windowId: 10, active: true, url: "https://www.youtube.com/watch?v=ss-ufzKALnI&list=WL&index=23&t=15s" });
   tabs.push({ id: 5, windowId: 20, active: false, url: "https://www.youtube.com/watch?v=SS-ufzKALnI" });

@@ -221,7 +221,7 @@ console.log("\n=== 八、只保留一份提取逻辑（不再各处复制）==="
   }
   const handlerCount = (BACKGROUND.match(/message\.type === "EXTRACT_METADATA"/g) || []).length;
   check("后台只注册一处提取消息处理", handlerCount === 1, `出现 ${handlerCount} 次`);
-  check("后台提供了 extractTabMetadataById", /^async function extractTabMetadataById\(tabId\)/m.test(BACKGROUND));
+  check("后台预览按标签页及请求时的网址匹配", /^async function extractTabMetadataById\(tabId, expectedUrl\)/m.test(BACKGROUND));
 }
 
 console.log("\n=== 九、重复收藏时会不会修好坏掉的旧记录 ===");

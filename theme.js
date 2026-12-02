@@ -34,20 +34,9 @@
     return merged;
   }
 
-  // 连续调整设置时按顺序读写，避免开启清理时覆盖刚修改的天数。
-  let pendingWrite = Promise.resolve();
-  function set(patch) {
-    const write = pendingWrite.then(get).then((current) =>
-      chrome.storage.local.set({
-        [KEY]: {
-          ...current,
-          ...patch,
-          ...(Object.prototype.hasOwnProperty.call(patch, "askFolderOnSingle") ? { askFolderOnSingleOptIn: true } : {})
-        }
-      })
-    );
-    pendingWrite = write.catch(() => {});
-    return write;
+  async function set(patch) {
+    const result = await chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", patch });
+    if (!result?.ok) throw new Error(result?.error || "Settings write failed");
   }
 
   function watch(callback) {

@@ -18,10 +18,12 @@ function check(label, ok, extra = "") {
 const listeners = {};
 const store = { laterOnSettings: { autoCleanDays: 30 } };
 const alarms = [];
+const storageReads = [];
 const mockChrome = {
   storage: {
     local: {
       get(keys) {
+        storageReads.push(...(Array.isArray(keys) ? keys : [keys]));
         const pick = (k) => (k in store ? { [k]: store[k] } : {});
         if (typeof keys === "string") return Promise.resolve(pick(keys));
         if (Array.isArray(keys)) return Promise.resolve(Object.assign({}, ...keys.map(pick)));
@@ -65,6 +67,7 @@ const sandbox = {
   parseInt, parseFloat, isNaN, String, Number, Boolean, Symbol, Error
 };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, "collection-storage.js"), "utf8"), sandbox, { filename: "collection-storage.js" });
 vm.runInContext(code, sandbox, { filename: "background.js" });
 
 // 触发一次清除：模拟「设置变了」→ 后台立刻按新设置扫一遍。
@@ -77,6 +80,7 @@ const ago = (days) => Date.now() - days * DAY;
 const item = (id, extra = {}) => ({ id, title: id, url: `https://x.com/${id}`, savedAt: ago(400), status: "unread", ...extra });
 
 async function run() {
+  await sandbox.queueItemWrite(() => {});
   console.log("── ① 定时与触发器 ──");
   check("后台注册了自动清除的定时任务", alarms.some((a) => a.name === "laterOnAutoClean"), JSON.stringify(alarms[0]?.info));
   check("监听了设置变化（改天数立即生效）", typeof listeners.onStorageChanged === "function");
@@ -90,10 +94,12 @@ async function run() {
     if (settings === undefined) delete store.laterOnSettings;
     else store.laterOnSettings = settings;
     store.laterOnItems = [item("kept", { status: "done", doneAt: ago(200) })];
+    storageReads.length = 0;
     await purge();
     listeners.onAlarm({ name: "laterOnAutoClean" });
     await new Promise((resolve) => setTimeout(resolve, 20));
     check(label, store.laterOnItems[0]?.id === "kept");
+    check("自动清理关闭时不加载收藏和封面", !storageReads.includes("laterOnItems") && !storageReads.includes("laterOnCovers"));
   }
 
   console.log("\n── ② 开启并使用默认 30 天：过期的删、没到期的留 ──");

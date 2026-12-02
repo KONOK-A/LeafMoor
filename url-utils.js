@@ -1,5 +1,11 @@
 // Shared URL canonicalization for matching the active tab with saved items.
 (function () {
+  const TRACKING_PARAMS = new Set([
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
+    "utm_source_platform", "utm_creative_format", "utm_marketing_tactic",
+    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid"
+  ]);
+
   function normalize(url) {
     try {
       const parsed = new URL(url);
@@ -20,17 +26,22 @@
       if (/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
         return `https://youtube.com/watch?v=${videoId}`;
       }
-      const host = parsed.host.toLowerCase().replace(/^www\./, "");
-      const path = parsed.pathname.replace(/\/+$/, "") || "/";
-      const keep = [...parsed.searchParams.entries()]
-        .filter(([key]) => !/^(utm_|fbclid|gclid|mc_|ref|spm|igshid)/i.test(key))
-        .sort(([a], [b]) => a.localeCompare(b));
-      const search = keep.length
-        ? "?" + keep.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&")
-        : "";
-      return `${parsed.protocol}//${host}${path}${search}`;
+      // 主机、路径、查询参数顺序和片段都可能区分页面，尤其是以 # 路由的站点。
+      // 去掉已知跟踪参数，同时保留剩余参数的原始编码。
+      if (parsed.search && [...parsed.searchParams.keys()].some((key) => TRACKING_PARAMS.has(key))) {
+        const kept = parsed.search.slice(1).split("&").filter((part) => {
+          try {
+            const key = decodeURIComponent(part.split("=", 1)[0]);
+            return !TRACKING_PARAMS.has(key);
+          } catch {
+            return true;
+          }
+        });
+        parsed.search = kept.length ? `?${kept.join("&")}` : "";
+      }
+      return parsed.href;
     } catch {
-      return String(url || "").trim().toLowerCase();
+      return String(url || "").trim();
     }
   }
 

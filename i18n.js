@@ -53,8 +53,11 @@
       stageLine: "{stage}（{time}）", progressLabel: "进度 {p}", tabCount: "共 {n} 个标签",
       shortcutLine: "{time}（{cmd}）", errorLine: "{time}：{msg}",
       coverNever: "还没有抓取记录", unknown: "未知", coverLine: "标题：{title} · 封面：{cover}",
-      importDoneTitle: "导入完成", importDoneMsg: "当前共 {n} 篇网页。{skipped}", skippedCount: "已跳过 {n} 条无效记录。",
-      importFailTitle: "导入失败", importBadFile: "文件格式不正确",
+      importPreviewTitle: "导入预览", importDoneTitle: "导入完成",
+      importSummary: "新增 {added} 篇网页、{projects} 个项目。已有 {duplicates} 篇，跳过 {skipped} 条无效或 ID 重复的网页记录。{remapped} 篇因 ID 冲突使用新 ID。",
+      importPreservesLocal: "本机已有的收藏和项目会保留。",
+      importFailTitle: "导入失败", importBadFile: "文件格式不受支持或内容无效。", importWriteFailed: "未能保存备份内容，请重试。",
+      exportFailTitle: "导出失败", exportFailMsg: "未能读取本机收藏，请重试。",
       wipeConfirmTitle: "清空所有网页？", wipeConfirmMsg: "所有添加的网页都会被删除，此操作无法撤销。", wipeConfirmBtn: "全部清空",
       wipeDoneTitle: "已清空所有网页", wipeDoneMsg: "网页列表现在是空的。",
       triggerShortcut: "快捷键", triggerMenu: "右键菜单", triggerPanel: "面板按钮",
@@ -180,8 +183,11 @@
       stageLine: "{stage} ({time})", progressLabel: "progress {p}", tabCount: "{n} tabs total",
       shortcutLine: "{time} ({cmd})", errorLine: "{time}: {msg}",
       coverNever: "No fetch records yet", unknown: "Unknown", coverLine: "title: {title} · cover: {cover}",
-      importDoneTitle: "Import complete", importDoneMsg: "You now have {n} pages. {skipped}", skippedCount: "{n} invalid records skipped.",
-      importFailTitle: "Import failed", importBadFile: "Invalid file format",
+      importPreviewTitle: "Import preview", importDoneTitle: "Import complete",
+      importSummary: "New pages: {added}. New projects: {projects}. Existing pages: {duplicates}. Invalid records or repeated IDs skipped: {skipped}. ID conflicts resolved with new IDs: {remapped}.",
+      importPreservesLocal: "Your existing pages and projects will be kept.",
+      importFailTitle: "Import failed", importBadFile: "The backup format is unsupported or its contents are invalid.", importWriteFailed: "The backup could not be saved. Please try again.",
+      exportFailTitle: "Export failed", exportFailMsg: "Local pages could not be read. Please try again.",
       wipeConfirmTitle: "Clear all pages?", wipeConfirmMsg: "All pages will be deleted. This cannot be undone.", wipeConfirmBtn: "Clear all",
       wipeDoneTitle: "All pages cleared", wipeDoneMsg: "The page list is now empty.",
       triggerShortcut: "shortcut", triggerMenu: "context menu", triggerPanel: "panel button",
@@ -266,17 +272,6 @@
     try { const result = await chrome.storage.local.get(KEY); language = result[KEY]?.language === "en" ? "en" : "zh-CN"; } catch {}
     return language;
   }
-  async function setLanguage(next) {
-    language = next === "en" ? "en" : "zh-CN";
-    try {
-      const result = await chrome.storage.local.get(KEY);
-      await chrome.storage.local.set({ [KEY]: { ...(result[KEY] || {}), language } });
-    } catch {}
-    document.documentElement.lang = language === "en" ? "en" : "zh-CN";
-    applyStatic();
-    window.dispatchEvent(new CustomEvent("lateron-language-change", { detail: language }));
-    return language;
-  }
   function applyStatic() {
     document.documentElement.lang = language === "en" ? "en" : "zh-CN";
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
@@ -286,5 +281,5 @@
   }
   // 暴露首轮读取 Promise，让侧栏复用它，避免同一页面重复唤醒 storage。
   const ready = getLanguage().then(applyStatic);
-  window.LaterOnI18n = { t, getLanguage, setLanguage, applyStatic, dictionaries, ready };
+  window.LaterOnI18n = { t, getLanguage, applyStatic, dictionaries, ready };
 })();

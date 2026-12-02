@@ -42,6 +42,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 let items = [];
+let collectionRevision = 0;
 let projects = [];
 let archivedProjectIds = new Set();
 let currentItem = null;
@@ -50,10 +51,12 @@ let query = "";
 let activeProject = "unfiled";
 let savedProjectScrollLeft;
 let autoMarkRead = true;   // 点开文章是否自动标记为「在读」（与设置页同步）
-let sortMode = "newest";   // 全屏那边的排序方式（只有 custom 会影响这里的先后顺序）
+let sortMode = "newest";   // 与全屏共享排序方式。
 let orders = {};           // 用户拖出来的自定义顺序（与全屏共享：{ 范围: [收藏 id] }）
 let covers = {};           // 用户上传的封面：{ 收藏 id: dataURL }（与 COVERS_KEY 对应）
 let loadGeneration = 0;
+let nextLoadGeneration = 0;
+let currentPreview = null;
 const itemMap = new Map();
 let currentItemId = null;     // 当前正在读的文章 id（与全屏界面共享，用于高亮 + 滚动定位）
 // 收藏一多（几百上千条），一次性把卡片全画出来会把主线程占住好几秒——
@@ -328,7 +331,7 @@ async function init() {
     }
     reportOpenSpeed(seg, bootStart, cacheHit);
     sidePanelReady = true;
-    // loadCurrentPage() 会同步重置顶部状态，因此先启动它，再放回这条更重要的读取提示。
+    // 当前页预览独立加载；保留关于收藏数据读取失败的提示。
     loadCurrentPage();
     status.textContent = cacheHit
       ? tr("noRefreshShowingCache")
@@ -374,24 +377,22 @@ async function init() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[STORAGE_KEY]) {
-    items = normalizeItems(changes[STORAGE_KEY].newValue || []);
+  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY])) {
+    collectionRevision++;
+    if (changes[STORAGE_KEY]) items = normalizeItems(changes[STORAGE_KEY].newValue || []);
+    if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
+    let projectRemoved = false;
+    if (changes[PROJECTS_KEY]) {
+      const next = changes[PROJECTS_KEY].newValue || [];
+      archivedProjectIds = new Set(next.filter(project => project.archived).map(project => project.id));
+      projects = next.filter(project => !project.archived);
+      projectRemoved = activeProject !== "unfiled" && !projects.some(project => project.id === activeProject);
+      if (projectRemoved) activeProject = "unfiled";
+    }
     render();
-    renderProjectFilters();
-    // 阅读状态等数据刷新不能按旧标签页覆盖用户刚选择的项目。
-    if (currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
-  }
-  if (area === "local" && changes[COVERS_KEY]) {
-    covers = changes[COVERS_KEY].newValue || {};
-    render();
-  }
-  if (area === "local" && changes[PROJECTS_KEY]) {
-    archivedProjectIds = new Set((changes[PROJECTS_KEY].newValue || []).filter((project) => project.archived).map((project) => project.id));
-    projects = (changes[PROJECTS_KEY].newValue || []).filter((project) => !project.archived);
-    const projectRemoved = activeProject !== "unfiled" && !projects.some((project) => project.id === activeProject);
-    if (projectRemoved) activeProject = "unfiled";
-    render();
-    renderProjectFilters({ revealActive: projectRemoved });
+    if (changes[STORAGE_KEY] || changes[PROJECTS_KEY]) renderProjectFilters({ revealActive: projectRemoved });
+    // Passive data refresh preserves the current project.
+    if (changes[STORAGE_KEY] && currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
   }
   if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
     const next = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
@@ -475,11 +476,14 @@ function withTimeout(promise, ms, fallback) {
   });
 }
 
-async function loadCurrentPage({ revealProject = true } = {}) {
-  const generation = ++loadGeneration;
-  resetCurrentPage();
+async function loadCurrentPage({ revealProject = true, tabId } = {}) {
+  const generation = ++nextLoadGeneration;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const windowId = await windowIdReady;
+    const scope = windowId == null ? { currentWindow: true } : { windowId };
+    const [tab] = await chrome.tabs.query({ active: true, ...scope });
+    if (generation < loadGeneration || (tabId != null && tab?.id !== tabId)) return;
+    loadGeneration = generation;
     if (!tab?.id) throw new Error(tr("noCurrentPage"));
     if (!/^https?:/i.test(tab.url || "")) {
       const scheme = String(tab.url || "").split(":", 1)[0].toLowerCase();
@@ -488,21 +492,36 @@ async function loadCurrentPage({ revealProject = true } = {}) {
         : tr("browserPageUnsupported"));
     }
     const fallback = fallbackMetadata(tab);
-    // 第一段：立刻显示，按钮放开，不等后台。
-    applyCurrentPage({ ...fallback, url: tab.url }, generation, { revealProject });
-    // 第二段：抓取交给后台，和「一键收藏」「弹窗」共用同一份逻辑。
-    const response = await withTimeout(
-      chrome.runtime.sendMessage({ type: "EXTRACT_METADATA", tabId: tab.id }).catch(() => null),
-      CURRENT_PAGE_TIMEOUT_MS,
-      null
-    );
+    if (currentPreview?.tabId !== tab.id || currentPreview.url !== tab.url) {
+      resetCurrentPage();
+      currentPreview = { tabId: tab.id, url: tab.url, request: null, applied: false };
+      applyCurrentPage({ ...fallback, url: tab.url }, generation, { revealProject });
+    }
+    // 加载完成之前先用标签页提供的信息。完成事件会补齐预览。
+    if (tab.status === "loading" || (tab.pendingUrl && tab.pendingUrl !== tab.url)) return;
+    const preview = currentPreview;
+    if (preview.applied) return;
+    if (!preview.request) {
+      preview.request = withTimeout(
+        chrome.runtime.sendMessage({ type: "EXTRACT_METADATA", tabId: tab.id, url: tab.url }),
+        CURRENT_PAGE_TIMEOUT_MS,
+        null
+      );
+    }
+    const response = await preview.request;
     if (generation !== loadGeneration) return;
-    if (response?.ok && response.metadata) {
+    if (response?.ok && response.metadata?.url === tab.url) {
+      preview.applied = true;
       // 延迟返回的摘要/封面只补资料，不再次切换用户已选择的项目。
-      applyCurrentPage({ ...fallback, ...response.metadata, url: tab.url }, generation, { followProject: false });
+      applyCurrentPage({ ...fallback, ...response.metadata }, generation, { followProject: false });
+    } else {
+      preview.request = null;
     }
   } catch (error) {
-    if (generation !== loadGeneration) return;
+    if (generation < loadGeneration) return;
+    loadGeneration = generation;
+    currentPreview = null;
+    resetCurrentPage();
     document.querySelector("#currentSource").textContent = error.message;
   }
 }
@@ -516,12 +535,21 @@ function applyCurrentPage(result, generation, options) {
   if (currentItem.image) setCurrentThumb(currentItem.image);
 }
 
-chrome.tabs.onActivated.addListener(() => loadCurrentPage());
-chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
-  if (tab.active && (changeInfo.status === "complete" || changeInfo.url)) loadCurrentPage();
+chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
+  const panelWindowId = await windowIdReady;
+  if (panelWindowId == null || windowId === panelWindowId) loadCurrentPage({ tabId });
+});
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const loading = changeInfo.status === "loading";
+  if (!tab.active || !(loading || changeInfo.status === "complete" || changeInfo.url)) return;
+  const panelWindowId = await windowIdReady;
+  if (panelWindowId != null && tab.windowId !== panelWindowId) return;
+  if (loading && currentPreview?.tabId === tabId) currentPreview = null;
+  loadCurrentPage({ tabId });
 });
 
 function resetCurrentPage() {
+  if (currentItem) status.textContent = "";
   currentItem = null;
   saveButton.disabled = true;
   saveButton.classList.remove("done", "saved");
@@ -530,7 +558,6 @@ function resetCurrentPage() {
   document.querySelector("#currentTitle").textContent = tr("currentPage");
   document.querySelector("#currentSource").textContent = tr("currentLoading");
   resetCurrentThumb();
-  status.textContent = "";
 }
 
 function syncSaveButtonState(isSaved) {
@@ -555,8 +582,7 @@ function fallbackMetadata(tab) {
   };
 }
 
-// 当前标签页和收藏条目用同一套网址归一化规则比较：忽略 www、末尾斜杠、追踪参数和 hash，
-// 避免同一篇文章因为分享链接参数不同而匹配不上。
+// 当前标签页和收藏条目使用与保存相同的网址匹配规则。
 function syncCurrentTabItem(url, { followProject = true, revealProject = true } = {}) {
   const normalize = globalThis.LaterOnUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
   const normalized = normalize(url);
@@ -684,21 +710,24 @@ list.addEventListener("dragstart", (event) => {
   if (!id) return;
 
   const elements = [...list.querySelectorAll(".item")];
+  const rects = elements.map((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      left: rect.left + window.scrollX,
+      top: rect.top + window.scrollY,
+      right: rect.right + window.scrollX,
+      bottom: rect.bottom + window.scrollY,
+      width: rect.width,
+      height: rect.height
+    };
+  });
   cardDrag = {
     id,
+    fromIndex: elements.indexOf(article),
+    isGrid: rects.length > 1 && Math.abs(rects[0].top - rects[1].top) < 2,
     slot: null,
     ids: elements.map((element) => element.dataset.id),
-    rects: elements.map((element) => {
-      const rect = element.getBoundingClientRect();
-      return {
-        left: rect.left + window.scrollX,
-        top: rect.top + window.scrollY,
-        right: rect.right + window.scrollX,
-        bottom: rect.bottom + window.scrollY,
-        width: rect.width,
-        height: rect.height
-      };
-    })
+    rects
   };
 
   if (event.dataTransfer) {
@@ -731,8 +760,8 @@ list.addEventListener("dragover", (event) => {
     (Number.isFinite(event.clientY) ? event.clientY : 0) + window.scrollY
   );
   if (index === cardDrag.slot) return;
-  cardDrag.slot = index;
   previewSidepanelOrder(index);
+  cardDrag.slot = index;
 });
 
 list.addEventListener("drop", (event) => {
@@ -752,10 +781,7 @@ list.addEventListener("dragend", finishSidepanelDrag);
 
 function sidepanelInsertionIndex(x, y) {
   if (!cardDrag?.rects) return 0;
-  const fromIndex = cardDrag.ids.indexOf(cardDrag.id);
-  const isGrid = cardDrag.rects.some((rect, index) =>
-    cardDrag.rects.some((candidate, candidateIndex) => candidateIndex !== index && Math.abs(candidate.top - rect.top) < 2)
-  );
+  const { fromIndex, isGrid } = cardDrag;
   for (let index = 0; index < cardDrag.ids.length; index += 1) {
     if (index === fromIndex) continue;
     const rect = cardDrag.rects[index];
@@ -772,21 +798,23 @@ function sidepanelInsertionIndex(x, y) {
 
 function previewSidepanelOrder(dropIndex) {
   if (!cardDrag?.rects) return;
-  const fromIndex = cardDrag.ids.indexOf(cardDrag.id);
+  const { fromIndex } = cardDrag;
   if (fromIndex === -1) return;
-  for (let index = 0; index < cardDrag.ids.length; index += 1) {
+  const previous = cardDrag.slot ?? fromIndex;
+  for (let index = Math.min(previous, dropIndex); index <= Math.max(previous, dropIndex); index += 1) {
+    if (index === fromIndex) continue;
     const element = itemMap.get(cardDrag.ids[index]);
     if (!element) continue;
-    let targetIndex;
-    if (index === fromIndex) targetIndex = dropIndex;
-    else {
-      const restIndex = index < fromIndex ? index : index - 1;
-      targetIndex = restIndex < dropIndex ? restIndex : restIndex + 1;
-    }
+    const restIndex = index < fromIndex ? index : index - 1;
+    const targetIndex = restIndex < dropIndex ? restIndex : restIndex + 1;
     const from = cardDrag.rects[index];
     const target = cardDrag.rects[targetIndex];
-    element.style.transform = `translate(${target.left - from.left}px, ${target.top - from.top}px)`;
+    element.style.transform = targetIndex === index ? "" : `translate(${target.left - from.left}px, ${target.top - from.top}px)`;
   }
+  const from = cardDrag.rects[fromIndex];
+  const target = cardDrag.rects[dropIndex];
+  const dragged = itemMap.get(cardDrag.id);
+  if (dragged) dragged.style.transform = `translate(${target.left - from.left}px, ${target.top - from.top}px)`;
 }
 
 function clearSidepanelOrderPreview() {
@@ -838,7 +866,8 @@ async function commitSidepanelCardOrder(dropIndex) {
   const nextOrder = anchorIndex === -1
     ? [...full, draggedId]
     : [...full.slice(0, anchorIndex), draggedId, ...full.slice(anchorIndex)];
-  const nextOrders = { ...orders, [sidepanelOrderScope()]: nextOrder };
+  const scope = sidepanelOrderScope();
+  const nextOrders = { ...orders, [scope]: nextOrder };
   const wasCustom = sortMode === "custom";
 
   // 先让本地界面落到最终位置，再异步写共享存储；这样松手不会先弹回原位。
@@ -848,12 +877,16 @@ async function commitSidepanelCardOrder(dropIndex) {
   render();
   status.textContent = tr(wasCustom ? "orderSaved" : "customSortEnabled");
 
-  const stored = await chrome.storage.local.get(SETTINGS_KEY);
-  const settings = stored[SETTINGS_KEY] || {};
-  await chrome.storage.local.set({
-    [ORDER_KEY]: nextOrders,
-    [SETTINGS_KEY]: { ...settings, defaultSort: "custom" }
-  });
+  const response = await chrome.runtime.sendMessage({ type: "ORDER_ITEMS", scope, ids: nextOrder }).catch(() => null);
+  if (!response?.ok) {
+    try {
+      const stored = await chrome.storage.local.get([ORDER_KEY, SETTINGS_KEY]);
+      orders = stored[ORDER_KEY] || {};
+      sortMode = stored[SETTINGS_KEY]?.defaultSort || "newest";
+      render();
+    } catch { /* keep the current view if even the reload fails */ }
+    status.textContent = tr("operationFailed");
+  }
 }
 
 list.addEventListener("contextmenu", (event) => {
@@ -974,8 +1007,8 @@ function render() {
       || (activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject);
     // 「未读」= 还没读完（未读 + 在读）；「已读」= 手动标完成的那批。
     const matchesFilter = filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
-    const text = `${item.title} ${item.description} ${item.source}`.toLowerCase();
-    return matchesProject && matchesFilter && (!query || text.includes(query));
+    return matchesProject && matchesFilter && (!query ||
+      `${item.title} ${item.description} ${item.source} ${item.url}`.toLowerCase().includes(query));
   });
   // 全屏那边选了「自定义顺序」并拖过卡片 —— 侧栏用同一份顺序，两边看到的先后一致。
   if (sortMode === "custom") {
@@ -986,6 +1019,12 @@ function render() {
       if (ra !== rb) return ra - rb;
       return (b.savedAt || 0) - (a.savedAt || 0);
     });
+  } else if (sortMode === "source") {
+    visible.sort((a, b) => (a.source || "").localeCompare(b.source || ""));
+  } else if (sortMode === "oldest") {
+    visible.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+  } else {
+    visible.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   }
   const token = ++renderToken;
   renderComplete = false;   // 这一轮还没画完，先别拿半张列表的坐标去做定位
@@ -1308,28 +1347,16 @@ function resolveImage(item) {
   return image;
 }
 
-// 一次性搬家：把还躺在收藏列表里的 base64 封面挪到单独的键里。
-// 搬完列表数据回归「纯文字」，读写都快。已搬过（没有 data: 封面）就什么都不做。
+// The worker migrates the latest records in the same queue as ordinary edits.
 async function migrateLegacyCovers(rawItems) {
-  if (!Array.isArray(rawItems)) return null;
-  const moved = {};
-  let changed = false;
-  const next = rawItems.map((it) => {
-    if (it && it.id && typeof it.image === "string" && it.image.startsWith("data:")) {
-      moved[it.id] = it.image;
-      changed = true;
-      return { ...it, image: `local://${it.id}` };
-    }
-    return it;
-  });
-  if (!changed) return null;
+  if (!rawItems?.some(item => item?.image?.startsWith?.("data:"))) return null;
   try {
-    const stored = await chrome.storage.local.get(COVERS_KEY);
-    const merged = { ...(stored[COVERS_KEY] || {}), ...moved };
-    covers = merged;
-    await chrome.storage.local.set({ [STORAGE_KEY]: next, [COVERS_KEY]: merged });
-  } catch { /* 搬不动就先用老数据，不影响显示 */ }
-  return next;
+    const result = await chrome.runtime.sendMessage({ type: "MIGRATE_COLLECTION" });
+    if (!result?.ok) return null;
+    const stored = await chrome.storage.local.get([STORAGE_KEY, COVERS_KEY]);
+    covers = stored[COVERS_KEY] || {};
+    return stored[STORAGE_KEY] || [];
+  } catch { return null; }
 }
 
 // ── 秒开缓存 ────────────────────────────────────────────────
@@ -1356,18 +1383,6 @@ function readSlimCache() {
     return Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
-  }
-}
-
-// 用户上传的封面增删后，把 COVERS_KEY 整体写回存储。
-async function saveCovers(next) {
-  try {
-    await chrome.storage.local.set({ [COVERS_KEY]: next });
-    covers = next;
-    return true;
-  } catch {
-    status.textContent = tr("operationFailed");
-    return false;
   }
 }
 
@@ -1466,11 +1481,12 @@ async function editItem(item) {
     status.textContent = tr("dialogLoadFailed");
     return;
   }
+  const originalCover = resolveImage(item);
   const result = await LaterOnDialog.prompt({
     title: tr("editItem"),
     message: IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
-    cover: { name: "cover", label: tr("cover"), value: resolveImage(item) },
+    cover: { name: "cover", label: tr("cover"), value: originalCover },
     fields: [
       { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
       {
@@ -1499,27 +1515,9 @@ async function editItem(item) {
     patch.description = finalDescription;
     patch.descriptionEdited = true;
   }
-  // 封面：data URL（用户上传）或 ""（移除）。没动过时等于旧值，不会写。
-  // 本体（base64 大图）放进单独的 COVERS_KEY，收藏条目里只记一个 local://<id> 的指针，
-  // 这样收藏列表始终是纯文字小数据，侧栏打开才不会被拖慢。
-  const originalCover = resolveImage(item);
-  if (typeof values.cover === "string" && values.cover !== originalCover) {
-    if (values.cover) {
-      if (!await saveCovers({ ...covers, [item.id]: values.cover })) return;
-      patch.image = `local://${item.id}`;
-    } else {
-      const nextCovers = { ...covers };
-      delete nextCovers[item.id];
-      if (!await saveCovers(nextCovers)) return;
-      patch.image = "";
-    }
-    // 记一笔：这是用户自己定的封面，之后再收藏同一网址时别用自动抓取的把它盖掉。
-    patch.imageEdited = true;
-  }
-  if (!Object.keys(patch).length) return;
-  await updateItem(item.id, patch);
-  // 立刻重画一次：存储的变更广播不一定会回到自己这个页面，靠它会显得「改了没反应」。
-  render();
+  const cover = typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
+  if (!Object.keys(patch).length && cover === undefined) return;
+  await commitItemMutation("update", [item.id], patch, cover);
 }
 
 async function openItem(item) {
@@ -1531,9 +1529,8 @@ async function openItem(item) {
   // 记下「正在读这篇」——全屏界面据此高亮并滚动定位，两个视图保持一致。
   chrome.storage.local.set({ [CURRENT_ITEM_KEY]: item.id });
   const openTab = await globalThis.LaterOnTabs.findOpen(target);
-  if (openTab) {
+  if (openTab && await globalThis.LaterOnTabs.activate(openTab)) {
     if (autoMarkRead && item.status === "unread") await updateItem(item.id, { status: "reading" });
-    await globalThis.LaterOnTabs.activate(openTab);
     // 如果命中的页面在另一个窗口，也让 LaterOn 侧栏跟到那个窗口。
     if (openTab.windowId != null && typeof chrome.sidePanel?.open === "function") {
       await chrome.sidePanel.open({ windowId: openTab.windowId }).catch(() => null);
@@ -1561,14 +1558,37 @@ function safeTarget(url) {
   }
 }
 
-async function commitItemMutation(operation, ids, patch) {
+async function commitItemMutation(operation, ids, patch = {}, cover) {
+  const revision = collectionRevision;
+  const targets = new Set(ids);
   try {
-    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...ids], patch });
-    if (!response?.ok || !Array.isArray(response.items)) throw new Error(response?.error || "Item write failed");
-    items = normalizeItems(response.items);
-    covers = response.covers || {};
-    render();
-    renderProjectFilters();
+    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover });
+    if (!response?.ok) throw new Error(response?.error || "Item write failed");
+    // The storage notification normally updates the view. Apply the local delta when it has not arrived yet.
+    if (collectionRevision === revision && response.affected) {
+      if (operation === "delete") {
+        items = items.filter(item => !targets.has(item.id));
+        for (const id of targets) delete covers[id];
+      } else {
+        items = items.map(item => {
+          if (!targets.has(item.id)) return item;
+          const updated = { ...item, ...patch };
+          if (patch.status) {
+            updated.read = patch.status === "done";
+            updated.doneAt = updated.read ? (item.status === "done" && item.doneAt || response.doneAt) : null;
+          }
+          if (cover !== undefined) {
+            if (cover) covers[item.id] = cover;
+            else delete covers[item.id];
+            updated.image = cover ? `local://${item.id}` : "";
+            updated.imageEdited = true;
+          }
+          return updated;
+        });
+      }
+      render();
+      renderProjectFilters();
+    }
     return response;
   } catch {
     status.textContent = tr("operationFailed");
@@ -1577,7 +1597,7 @@ async function commitItemMutation(operation, ids, patch) {
 }
 
 async function updateItem(id, patch) {
-  return !!(await commitItemMutation("update", [id], patch));
+  return Boolean((await commitItemMutation("update", [id], patch))?.affected);
 }
 
 async function deleteItem(id) {

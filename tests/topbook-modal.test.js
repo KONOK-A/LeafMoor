@@ -58,6 +58,8 @@ const BACKGROUND_SOURCE = [
   grabConst(BACKGROUND, "DOUYIN_SETTLE_MS"),
   grabConst(BACKGROUND, "DOUYIN_POLL_MS"),
   grabConst(BACKGROUND, "SERVER_META_TIMEOUT_MS"),
+  grabConst(BACKGROUND, "SERVER_META_MAX_BYTES"),
+  grabConst(BACKGROUND, "pendingMetadataPreviews"),
   grabFunction(BACKGROUND, "withTimeout"),
   grabFunction(BACKGROUND, "safeHostname"),
   grabFunction(BACKGROUND, "isDouyinUrl"),
@@ -71,7 +73,9 @@ const BACKGROUND_SOURCE = [
   grabFunction(BACKGROUND, "titleHasSiteNoise"),
   grabFunction(BACKGROUND, "mergeDuplicateMetadata"),
   grabFunction(BACKGROUND, "readTabMetadata"),
-  grabFunction(BACKGROUND, "extractTabMetadata")
+  grabFunction(BACKGROUND, "extractTabMetadata"),
+  grabFunction(BACKGROUND, "extractTabMetadataById"),
+  grabFunction(BACKGROUND, "isWebUrl")
 ].join("\n\n");
 
 const ARTICLE_TITLE = "AI 沟通技巧系列 ② 构建启发式 AI #人工智能 #双向费曼 # AI沟通";
@@ -121,13 +125,14 @@ function makeBareSandbox(extra = {}) {
   return sandbox;
 }
 
-function makeSandbox({ injected, serverHtml, tab }) {
+function makeSandbox({ injected, serverHtml, tab, fetchResponse, timeoutMs }) {
   const state = { fetches: [], injections: 0 };
   const chromeStub = {
+    tabs: { get: async () => tab },
     scripting: {
       executeScript: async () => {
         state.injections += 1;
-        return [{ result: injected }];
+        return [{ result: typeof injected === "function" ? await injected() : injected }];
       }
     }
   };
@@ -136,23 +141,26 @@ function makeSandbox({ injected, serverHtml, tab }) {
     // Service Worker 里有 URL / clearTimeout，裸沙盒里没有，得手动补齐。
     URL,
     URLSearchParams,
-    fetch: async (url) => {
+    AbortController,
+    TextDecoder,
+    fetch: async (url, options) => {
       state.fetches.push(String(url));
-      return {
-        ok: true,
-        headers: { get: () => (serverHtml ? "text/html" : "application/json") },
-        text: async () => serverHtml || ""
-      };
+      return fetchResponse
+        ? fetchResponse(options)
+        : new Response(serverHtml || "", { headers: { "content-type": serverHtml ? "text/html" : "application/json" } });
     },
     setTimeout,
     clearTimeout,
     console,
+    usesEnglish: async () => false,
     extractPageMetadataForShortcut() {
       return null; // 仅作为 executeScript 的 func 身份标识，不会真的执行
     }
   };
   vm.createContext(sandbox);
-  vm.runInContext(BACKGROUND_SOURCE, sandbox);
+  const source = timeoutMs == null ? BACKGROUND_SOURCE
+    : BACKGROUND_SOURCE.replace("SERVER_META_TIMEOUT_MS = 8000", `SERVER_META_TIMEOUT_MS = ${timeoutMs}`);
+  vm.runInContext(source, sandbox);
   return { sandbox, state };
 }
 
@@ -163,11 +171,6 @@ const baseTab = {
   favIconUrl: SITE_ICON
 };
 
-async function runExtractTabMetadata(setup) {
-  const { sandbox, state } = makeSandbox(setup);
-  const result = await vm.runInContext("extractTabMetadata(TAB)", sandbox, { timeout: 10000 });
-  return { result, state };
-}
 // TAB 由各用例放进沙盒；这里统一包一层。
 async function extractWith(setup) {
   const { sandbox, state } = makeSandbox(setup);
@@ -177,6 +180,99 @@ async function extractWith(setup) {
 }
 
 (async () => {
+  console.log("\n侧栏预览合并同页请求，不访问服务器");
+  {
+    const { sandbox, state } = makeSandbox({ injected: pageMeta, serverHtml: SERVER_HTML, tab: baseTab });
+    const previews = await Promise.all([
+      sandbox.extractTabMetadataById(baseTab.id, baseTab.url),
+      sandbox.extractTabMetadataById(baseTab.id, baseTab.url)
+    ]);
+    check("预览保持原网页 h1", previews.every(({ metadata }) => metadata?.title === ARTICLE_TITLE));
+    check("相同文档的并发预览只注入一次", state.injections === 1);
+    check("即使缺少封面也不访问服务器", state.fetches.length === 0);
+    const stale = await sandbox.extractTabMetadataById(baseTab.id, "https://example.com/old");
+    check("请求前已导航的标签页不会被注入", stale.ok === false && state.injections === 1);
+  }
+
+  console.log("\n批量收藏等待期间若标签导航，元数据保留原始快照");
+  {
+    const { result } = await extractWith({
+      injected: { ...pageMeta, url: "https://example.com/new", title: "另一个网页", image: "https://example.com/wrong.jpg" },
+      tab: { ...baseTab, title: "原网页的快照" }
+    });
+    check("保留原网址及标题，不使用另一个网页的封面", result.url === ARTICLE_URL && result.title === "原网页的快照" && !result.image);
+  }
+
+  console.log("\n服务端兜底提前结束响应读取");
+  {
+    let readerCalls = 0;
+    let signal;
+    const { result } = await extractWith({
+      tab: baseTab,
+      fetchResponse(options) {
+        signal = options.signal;
+        const chunks = [
+          '<head><meta property="og:title" content="有效标题"></hea',
+          'd><meta property="og:image" content="https://example.com/outside-head.png">'
+        ].map((chunk) => Buffer.from(chunk));
+        return {
+          ok: true,
+          headers: new Headers({ "content-type": "text/html" }),
+          body: {
+            getReader() {
+              return { read: async () => ({ value: chunks[readerCalls], done: readerCalls++ >= chunks.length }) };
+            }
+          }
+        };
+      }
+    });
+    check("找到跨分块的 head 结尾就停止并取消读取", readerCalls === 2 && signal.aborted);
+    check("head 中的元数据可用，正文中的 og:image 不会被用作封面", result.title === "有效标题" && !result.image);
+  }
+  {
+    let readerCalls = 0;
+    const { result } = await extractWith({
+      tab: baseTab,
+      fetchResponse() {
+        const chunk = Buffer.from(`<head>${"多字节数据".repeat(15_000)}<title>超过字节限制的标题</title>`);
+        return {
+          ok: true,
+          headers: new Headers({ "content-type": "text/html" }),
+          body: {
+            getReader() {
+              return { read: async () => ({ value: chunk, done: readerCalls++ > 0 }) };
+            }
+          }
+        };
+      }
+    });
+    check("按 UTF-8 字节限量，超过预算的标题未读入", readerCalls === 1 && result.title === baseTab.title);
+  }
+  {
+    let aborted = false;
+    const { result } = await extractWith({
+      tab: baseTab,
+      timeoutMs: 30,
+      fetchResponse({ signal }) {
+        return {
+          ok: true,
+          headers: new Headers({ "content-type": "text/html" }),
+          body: {
+            getReader() {
+              return {
+                read: () => new Promise((_, reject) => signal.addEventListener("abort", () => {
+                  aborted = true;
+                  reject(signal.reason);
+                }, { once: true }))
+              };
+            }
+          }
+        };
+      }
+    });
+    check("响应正文卡住时取消请求，继续用标签页快照", aborted && result.title === baseTab.title);
+  }
+
   console.log("\n后台兜底：弹窗已渲染（标题已对，封面是图标 → 只补封面）");
   {
     const { result, state } = await extractWith({ injected: pageMeta, serverHtml: SERVER_HTML, tab: baseTab });

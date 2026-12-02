@@ -30,6 +30,7 @@ const chrome = {
 };
 const ctx = vm.createContext({ chrome, console, URL, crypto: webcrypto, setTimeout, clearTimeout, setInterval, clearInterval, importScripts() {} });
 vm.runInContext(fs.readFileSync(path.join(root, 'url-utils.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(root, 'collection-storage.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
 ctx.showActionFeedback = async () => {};
 ctx.notifyTab = async () => {};
@@ -82,6 +83,35 @@ function gateExtraction() {
   assert.deepStrictEqual(titles(), ['b1', 'b2', 'c1', 'c2']);
   for (const prefix of ['b', 'c']) assert(store.laterOnItems.findIndex(it => it.title === prefix+'1') < store.laterOnItems.findIndex(it => it.title === prefix+'2'), '批次内标签顺序保持');
 
+  // 批次在抓取后重新校验项目，且清空前发出的请求不能复活条目。
+  gate = gateExtraction();
+  store.laterOnProjects = [{ id: 'work', name: 'Work' }];
+  batch = ctx.runBatchSave({ tabs: [page('deleted-project')], projectId: 'work' });
+  await gate.ready;
+  await local.set({ laterOnProjects: [] });
+  gate.release();
+  await batch;
+  assert.equal(store.laterOnItems.find(it => it.title === 'deleted-project').projectId, null);
+
+  gate = gateExtraction();
+  batch = ctx.runBatchSave({ tabs: [page('before-clear')] });
+  await gate.ready;
+  await local.set({ laterOnItems: [], laterOnCollectionGeneration: 'after-clear' });
+  gate.release();
+  assert.equal((await batch).ok, false);
+  assert.deepStrictEqual(titles(), []);
+  await ctx.saveItem(page('after-clear'), { silent: true });
+  assert.deepStrictEqual(titles(), ['after-clear']);
+
+  gate = gateExtraction();
+  const pendingSingle = ctx.quickSave(page('single-before-clear'));
+  const rejectedSingle = assert.rejects(pendingSingle, /Collection was cleared/);
+  await gate.ready;
+  await local.set({ laterOnItems: [], laterOnCollectionGeneration: 'second-clear' });
+  gate.release();
+  await rejectedSingle;
+  assert.deepStrictEqual(titles(), []);
+
   // 清理与保存共享后台写队列，期限规则保持原样。
   store.laterOnSettings.autoCleanEnabled = true;
   store.laterOnItems = [{ ...page('expired'), id: 'expired', status: 'done', doneAt: Date.now() - 31 * 86400000 }];
@@ -91,7 +121,7 @@ function gateExtraction() {
   const purgeGate = new Promise(r => { releasePurge = r; });
   local.get = async keys => {
     const result = await originalGet(keys);
-    if (Array.isArray(keys) && keys.includes('laterOnItems') && keys.includes('laterOnSettings')) {
+    if (Array.isArray(keys) && keys.includes('laterOnItems') && keys.includes('laterOnOrder')) {
       purgeEntered(); await purgeGate;
     }
     return result;

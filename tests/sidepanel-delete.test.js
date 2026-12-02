@@ -7,14 +7,14 @@ const helper = source.slice(source.indexOf('async function commitItemMutation(')
 const deletion = source.slice(source.indexOf('async function deleteItem(id)'), source.indexOf('\nfunction formatTime', source.indexOf('async function deleteItem(id)')));
 let loadFailed = false, confirmed = false, writes = 0, loads = 0;
 const context = vm.createContext({
-  items: [{ id: 'a', title: 'A' }], covers: { a: 'cover' }, status: {}, tr: key => key,
+  collectionRevision: 0, items: [{ id: 'a', title: 'A' }], covers: { a: 'cover' }, status: {}, tr: key => key,
   window: {}, render() {}, renderProjectFilters() {}, normalizeItems: list => list,
   ensureDialogLoaded: async () => {
     loads++;
     if (loadFailed) throw Error('load failed');
     context.window.LaterOnDialog = { confirm: async () => confirmed };
   },
-  chrome: { runtime: { sendMessage: async () => { writes++; return { ok: true, items: [], covers: {} }; } } }
+  chrome: { runtime: { sendMessage: async () => { writes++; return { ok: true, affected: 1 }; } } }
 });
 vm.runInContext(helper + deletion, context);
 (async () => {

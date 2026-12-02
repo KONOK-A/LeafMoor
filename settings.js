@@ -22,16 +22,30 @@ async function init() {
   document.title = `LaterOn · ${t("settings")}`;
   const current = await settings.get();
 
-  // 还原控件当前值
-  document.querySelectorAll("[data-setting]").forEach((el) => {
-    const value = current[el.dataset.setting];
-    if (el.type === "checkbox") el.checked = !!value;
-    else if (el.type === "number") el.value = clampDays(value);
-    else if (el.tagName === "SELECT") el.value = value;
-    else if (el.classList.contains("segmented")) {
-      el.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.value === value));
+  function showCurrentSettings(current) {
+    document.querySelectorAll("[data-setting]").forEach(el => {
+      const value = current[el.dataset.setting];
+      if (el.type === "checkbox") el.checked = !!value;
+      else if (el.type === "number") el.value = clampDays(value);
+      else if (el.tagName === "SELECT") el.value = value;
+      else if (el.classList.contains("segmented")) {
+        el.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.value === value));
+      }
+    });
+  }
+  showCurrentSettings(current);
+
+  async function saveSettings(patch) {
+    try {
+      await settings.set(patch);
+      return true;
+    } catch {
+      const saved = await settings.get().catch(() => current);
+      showCurrentSettings(saved);
+      await LaterOnDialog.alert({ tone: "danger", title: t("settings"), message: t("operationFailed") });
+      return false;
     }
-  });
+  }
 
   // 开关 / 下拉：改动即保存
   document.querySelectorAll("[data-setting]").forEach((el) => {
@@ -41,11 +55,11 @@ async function init() {
         // 天数输入：非数字或超出 30–180 就夹回合法范围，并把框里的数改回夹过的值。
         const clamped = clampDays(el.value);
         el.value = clamped;
-        settings.set({ [el.dataset.setting]: clamped });
+        saveSettings({ [el.dataset.setting]: clamped });
         return;
       }
       const value = el.type === "checkbox" ? el.checked : el.value;
-      settings.set({ [el.dataset.setting]: value });
+      saveSettings({ [el.dataset.setting]: value });
     };
     el.addEventListener("change", handler);
   });
@@ -57,9 +71,7 @@ async function init() {
       button.addEventListener("click", async () => {
         seg.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
         button.classList.add("active");
-        await settings.set({ [key]: button.dataset.value });
-        if (key === "language") {
-          await window.LaterOnI18n?.setLanguage(button.dataset.value);
+        if (await saveSettings({ [key]: button.dataset.value }) && key === "language") {
           window.setTimeout(() => window.location.reload(), 0);
         }
       });
@@ -140,67 +152,76 @@ async function init() {
 
   // 导出收藏
   document.querySelector("#exportBtn").addEventListener("click", async () => {
-    const data = await chrome.storage.local.get(["laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder"]);
-    const payload = {
-      type: "lateron-backup",
-      version: 2,
-      exportedAt: Date.now(),
-      items: data.laterOnItems || [],
-      projects: data.laterOnProjects || [],
-      // 自定义封面本体不在 items 里；不导出它，恢复后 local:// 指针会全部变成坏图。
-      covers: data.laterOnCovers || {},
-      order: data.laterOnOrder || {}
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `lateron-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    // 给浏览器一次事件循环去接管下载，再释放 URL；同步释放在部分环境会取消下载。
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    try {
+      const data = await chrome.storage.local.get([
+        "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
+      ]);
+      const payload = {
+        type: "lateron-backup",
+        version: 3,
+        exportedAt: Date.now(),
+        items: data.laterOnItems || [],
+        projects: data.laterOnProjects || [],
+        covers: data.laterOnCovers || {},
+        order: data.laterOnOrder || {},
+        positions: data.laterOnReadingPositions || {}
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `lateron-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      // 给浏览器一次事件循环去接管下载，再释放 URL。
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      await LaterOnDialog.alert({ tone: "danger", title: t("exportFailTitle"), message: t("exportFailMsg") });
+    }
   });
 
-  // 导入收藏（按网址去重合并）
+  // 先预览合并结果，再由后台读最新的收藏并提交。
   const fileInput = document.querySelector("#importFile");
-  document.querySelector("#importBtn").addEventListener("click", () => fileInput.click());
+  const importButton = document.querySelector("#importBtn");
+  importButton.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
     if (!file) return;
+    importButton.disabled = true;
+    let fileUrl;
     try {
-      const parsed = JSON.parse(await file.text());
-      if (!parsed || !Array.isArray(parsed.items)) throw new Error(t("importBadFile"));
-      const existing = await chrome.storage.local.get(["laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder"]);
-      const byUrl = new Map((existing.laterOnItems || []).map((it) => [normalizeUrl(it.url), it]));
-      let skipped = 0;
-      for (const it of parsed.items) {
-        // 备份文件可以被手工修改，不能把任意协议塞进收藏链接。
-        if (!isImportableItem(it)) { skipped += 1; continue; }
-        const key = normalizeUrl(it.url);
-        if (!byUrl.has(key)) byUrl.set(key, it);
+      fileUrl = URL.createObjectURL(file);
+      const request = { type: "IMPORT_COLLECTION_BACKUP", file: fileUrl };
+      const preview = await chrome.runtime.sendMessage(request);
+      if (!preview?.ok) throw new Error(preview?.error);
+      const message = t("importSummary", preview.summary);
+      const title = t("importPreviewTitle");
+      if (!preview.summary.added && !preview.summary.projects) {
+        await LaterOnDialog.alert({ title, message });
+        return;
       }
-      const mergedItems = [...byUrl.values()];
-      const projById = new Map((existing.laterOnProjects || []).map((p) => [p.id, p]));
-      (parsed.projects || []).forEach((p) => { if (!projById.has(p.id)) projById.set(p.id, p); });
-      await chrome.storage.local.set({
-        laterOnItems: mergedItems,
-        laterOnProjects: [...projById.values()],
-        laterOnCovers: { ...(existing.laterOnCovers || {}), ...(parsed.covers || {}) },
-        laterOnOrder: { ...(existing.laterOnOrder || {}), ...(parsed.order || {}) }
+      const confirmed = await LaterOnDialog.confirm({
+        title,
+        message: `${message}\n\n${t("importPreservesLocal")}`,
+        confirmText: t("import")
       });
+      if (!confirmed) return;
+      const result = await chrome.runtime.sendMessage({ ...request, commit: true });
+      if (!result?.ok) throw new Error(result?.error);
       await LaterOnDialog.alert({
         tone: "success",
         title: t("importDoneTitle"),
-        message: t("importDoneMsg", { n: mergedItems.length, skipped: skipped ? t("skippedCount", { n: skipped }) : "" })
+        message: t("importSummary", result.summary)
       });
     } catch (error) {
       await LaterOnDialog.alert({
         tone: "danger",
         title: t("importFailTitle"),
-        message: String(error?.message || error)
+        message: t(error?.message === "invalid-backup" ? "importBadFile" : "importWriteFailed")
       });
     } finally {
+      if (fileUrl) URL.revokeObjectURL(fileUrl);
       fileInput.value = "";
+      importButton.disabled = false;
     }
   });
 
@@ -213,8 +234,11 @@ async function init() {
       confirmText: t("wipeConfirmBtn")
     });
     if (!confirmed) return;
-    await chrome.storage.local.remove(["laterOnCovers", "laterOnOrder", "laterOnCurrentItem", "laterOnReadingPositions"]);
-    await chrome.storage.local.set({ laterOnItems: [] });
+    const result = await chrome.runtime.sendMessage({ type: "CLEAR_COLLECTION" }).catch(() => null);
+    if (!result?.ok) {
+      await LaterOnDialog.alert({ tone: "danger", title: t("wipe"), message: t("operationFailed") });
+      return;
+    }
     try { localStorage.removeItem("laterOnPanelCache"); } catch { /* 清缓存失败不影响清空收藏 */ }
     await LaterOnDialog.alert({
       tone: "success",
@@ -387,30 +411,6 @@ async function renderDiag() {
       const extra = diag.lastCoverTitle ? (isEn() ? ` (${diag.lastCoverTitle})` : `（${diag.lastCoverTitle}）`) : "";
       coverEl.textContent = [relativeTime(diag.lastCoverAt), t("coverLine", { title: titleLabel, cover: coverLabel }) + extra].join(" · ");
     }
-  }
-}
-
-function normalizeUrl(url) {
-  try {
-    const u = new URL(url);
-    u.hash = "";
-    for (const param of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]) {
-      u.searchParams.delete(param);
-    }
-    u.host = u.host.replace(/^www\./, "");
-    return u.toString().replace(/\/$/, "");
-  } catch {
-    return url;
-  }
-}
-
-function isImportableItem(item) {
-  if (!item || typeof item !== "object" || typeof item.id !== "string" || !item.id) return false;
-  try {
-    const url = new URL(item.url);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
   }
 }
 

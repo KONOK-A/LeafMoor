@@ -25,7 +25,10 @@ const COVERS_KEY = "laterOnCovers";
 // 声明在下面会踩到 const 的暂时性死区，整个页面直接白屏。
 const PIN_FILL_PATH = "M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z";
 let items = [];
+let collectionRevision = 0;
 let projects = [];
+let indexedProjects = null;
+let projectsById = new Map();
 let filter = DEFAULT_FILTER;
 let query = "";
 let sort = "newest";
@@ -40,6 +43,7 @@ let settings = {};          // 当前设置（主题等）：卡片上弹浮层�
 let libraryTabId = null;
 let libraryWindowId = null;
 const cardMap = new Map();
+let cardProjects = null;
 // 完整收藏库也可能累积到上千条。第一屏同步画 48 张（桌面宽屏也足够覆盖数屏），
 // 其余分批排进空闲时间，避免一次 render() 长时间占住主线程。
 const LIBRARY_RENDER_BATCH = 48;
@@ -55,12 +59,15 @@ let drag = null;
 let dragHomeFrame = null;   // 原位置留下的那个空虚线框（绝对定位浮层，不占格子）
 let selectMode = false;
 const selectedIds = new Set();
+let visibleItems = [];
+let visibleItemIds = new Set();
 let renamingId = null;        // 正在改名的项目 id（null = 当前没有在改名）
 let renameDraft = "";         // 改名输入框里的内容，重渲染时不会丢
 let renameFocusPending = false;
 let folderMenu = null;        // 项目的「更多 / 右键」菜单
 let folderDragId = null;      // 正在拖拽排序的项目 id（null = 当前没在拖）
 let currentItemId = null;     // 当前正在读的文章 id（来自 CURRENT_ITEM_KEY，两个视图共享）
+let highlightedCard = null;
 // 从侧栏展开全屏时，等目标卡片真正分批渲染出来后再滚过去；普通打开首页不定位。
 let initialLocateItemId = null;
 let covers = {};              // 用户上传的封面：{ 收藏 id: dataURL }（与 COVERS_KEY 对应）
@@ -104,8 +111,16 @@ const tr = (key, vars) => {
   return String(fallback[key] || key).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? `{${k}}`);
 };
 
+function projectFor(id) {
+  if (indexedProjects !== projects) {
+    projectsById = new Map(projects.map((project) => [project.id, project]));
+    indexedProjects = projects;
+  }
+  return projectsById.get(id);
+}
+
 function itemIsArchived(item) {
-  return projects.some((project) => project.id === item.projectId && project.archived);
+  return !!projectFor(item.projectId)?.archived;
 }
 
 function syncDocumentTitle() {
@@ -159,40 +174,17 @@ function resolveImage(item) {
   return image;
 }
 
-// 一次性搬家：把还躺在收藏列表里的 base64 封面挪到单独的键里。
-// 搬完列表数据回归「纯文字」，哪个页面打开都快。已搬过（没有 data: 封面）就什么都不做。
-async function migrateLegacyCovers(rawItems) {
-  if (!Array.isArray(rawItems)) return null;
-  const moved = {};
-  let changed = false;
-  const next = rawItems.map((it) => {
-    if (it && it.id && typeof it.image === "string" && it.image.startsWith("data:")) {
-      moved[it.id] = it.image;
-      changed = true;
-      return { ...it, image: `local://${it.id}` };
-    }
-    return it;
-  });
-  if (!changed) return null;
+// Only request migration when an old record needs it. The worker reads the latest collection.
+async function migrateLegacyItems(rawItems) {
+  if (!rawItems?.some(item => item?.image?.startsWith?.("data:")
+    || (item && (item.status === "done" || (!item.status && item.read)) && !Number(item.doneAt)))) return null;
   try {
-    const stored = await chrome.storage.local.get(COVERS_KEY);
-    const merged = { ...(stored[COVERS_KEY] || {}), ...moved };
-    covers = merged;
-    await chrome.storage.local.set({ [STORAGE_KEY]: next, [COVERS_KEY]: merged });
-  } catch { /* 搬不动就先用老数据，不影响显示 */ }
-  return next;
-}
-
-// 用户上传的封面增删后，把 COVERS_KEY 整体写回存储。
-async function saveCovers(next) {
-  try {
-    await chrome.storage.local.set({ [COVERS_KEY]: next });
-    covers = next;
-    return true;
-  } catch {
-    showToast(tr("operationFailed"));
-    return false;
-  }
+    const result = await chrome.runtime.sendMessage({ type: "MIGRATE_COLLECTION", withDates: true });
+    if (!result?.ok) return null;
+    const stored = await chrome.storage.local.get([STORAGE_KEY, COVERS_KEY]);
+    covers = stored[COVERS_KEY] || {};
+    return stored[STORAGE_KEY] || [];
+  } catch { return null; }
 }
 
 // 三档：未读 / 在读 / 已读（已完成）。点一下「标为已读」按钮 = 标记完成，再点取消；
@@ -243,13 +235,8 @@ async function init() {
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
-  const migrated = await migrateLegacyCovers(result[STORAGE_KEY]);
-  const rawItems = migrated || result[STORAGE_KEY] || [];
-  items = normalizeItems(rawItems);
-  // 补齐的 doneAt 要写回存储，否则下次打开又变回「没有时间」，永远不会被清除。
-  if (items.some((item, i) => item.doneAt && !Number(rawItems[i]?.doneAt))) {
-    chrome.storage.local.set({ [STORAGE_KEY]: items });
-  }
+  const migrated = await migrateLegacyItems(result[STORAGE_KEY]);
+  items = normalizeItems(migrated || result[STORAGE_KEY]);
   projects = sortPinnedFirst(result[PROJECTS_KEY] || []);
   orders = result[ORDER_KEY] || {};
   const launchParams = new URLSearchParams(window.location.search);
@@ -288,19 +275,13 @@ async function init() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[STORAGE_KEY]) {
-    items = normalizeItems(changes[STORAGE_KEY].newValue || []);
+  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY])) {
+    collectionRevision++;
+    if (changes[STORAGE_KEY]) items = normalizeItems(changes[STORAGE_KEY].newValue || []);
+    if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
+    if (changes[PROJECTS_KEY]) projects = sortPinnedFirst(changes[PROJECTS_KEY].newValue || []);
     render();
-    renderProjects();
-  }
-  if (area === "local" && changes[COVERS_KEY]) {
-    covers = changes[COVERS_KEY].newValue || {};
-    render();
-  }
-  if (area === "local" && changes[PROJECTS_KEY]) {
-    projects = sortPinnedFirst(changes[PROJECTS_KEY].newValue || []);
-    render();
-    renderProjects();
+    if (changes[STORAGE_KEY] || changes[PROJECTS_KEY]) renderProjects();
   }
   if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
     const nextProject = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
@@ -362,27 +343,30 @@ document.querySelector("#openSettings")?.addEventListener("click", async (event)
   else chrome.tabs.create({ url });
 });
 
+async function commitProjectMutation(message) {
+  try {
+    const result = await chrome.runtime.sendMessage(message);
+    if (!result?.ok) {
+      if (result?.error === "duplicateProject") showToast(tr("duplicateProject"));
+      else showToast(tr("operationFailed"));
+      return null;
+    }
+    projects = sortPinnedFirst((await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || []);
+    return result;
+  } catch {
+    showToast(tr("operationFailed"));
+    return null;
+  }
+}
+
 async function createProject(nameValue) {
   const name = String(nameValue || "").trim();
   if (!name) return;
-  // 同名就不重复建，直接跳到那个项目。
-  const existing = projects.find((project) => project.name === name);
-  if (existing) {
-    selectProject(existing.id);
-    showToast(tr("projectExists", { name }));
-    return;
-  }
-  const project = { id: crypto.randomUUID(), name, createdAt: Date.now() };
-  projects = [...projects, project];
-  try {
-    await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
-  } catch {
-    projects = projects.filter((entry) => entry.id !== project.id);
-    showToast(tr("createProjectFailed"));
-    return;
-  }
-  selectProject(project.id);
-  showToast(tr("projectCreated", { name }));
+  const result = await commitProjectMutation({ type: "CREATE_PROJECT", name });
+  if (!result) return;
+  selectProject(result.project.id);
+  if (result.existed) { showToast(tr("projectExists", { name: result.project.name })); return; }
+  showToast(tr("projectCreated", { name: result.project.name }));
 }
 
 async function promptCreateProject() {
@@ -401,6 +385,10 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 
 let searchTimer = null;
 searchInput.addEventListener("input", () => {
+  if (selectMode && selectedIds.size && searchInput.value.trim().toLowerCase() !== query) {
+    clearSelection();
+    updateSelectionUI();
+  }
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { query = searchInput.value.trim().toLowerCase(); render(); }, 120);
 });
@@ -429,11 +417,9 @@ grid.addEventListener("click", (event) => {
   const item = items.find((entry) => entry.id === card.dataset.id);
   if (!item) return;
   if (selectMode) {
-    // 多选时卡片上的标题 / 封面还是真链接，不拦住默认行为的话，
-    // 选中的同时浏览器会顺手把文章打开（点了就跑的现状就是这么来的）。
-    // 顺带也拦下了左上角圆点里那个隐藏勾选框的「连带翻转」，避免一次点击翻两次。
+    // 复选框和 label 保留原生激活，由 change 统一同步（包含按空格勾选）。
+    if (event.target.closest(".select-badge")) return;
     event.preventDefault();
-    // 圆点自己接待：browser 的 label 行为在不同环境下表现不一致，靠它翻转很容易落空。
     toggleSelect(item.id, card);
     return;
   }
@@ -446,7 +432,7 @@ grid.addEventListener("click", (event) => {
   // 排除所有真正的交互控件后，其余卡片区域统一按“打开文章”处理。
   else if (!event.target.closest("button, select, input, label, a")) openItem(event, item);
 });
-grid.addEventListener("change", (event) => {
+grid.addEventListener("change", async (event) => {
   if (selectMode) {
     const check = event.target.closest(".select-check");
     if (check) {
@@ -462,7 +448,9 @@ grid.addEventListener("change", (event) => {
   const item = items.find((entry) => entry.id === card.dataset.id);
   if (item) {
     clearSearch();
-    updateItem(item.id, { projectId: select.value || null });
+    if (!await updateItem(item.id, { projectId: select.value || null })) {
+      select.value = select.dataset.projectId;
+    }
   }
 });
 // 卡片上右键 = 这一篇的菜单（打开 / 标记已读 / 编辑 / 移动 / 多选 / 删除）。
@@ -477,32 +465,44 @@ grid.addEventListener("contextmenu", (event) => {
   openItemMenu(item.id, event.clientX, event.clientY);
 });
 
-// ── 卡片上的「所属项目」：点一下弹出选项目浮层（和网页收藏时同一个窗口）────
-// 原生 <select> 的下拉我们不让它弹（mousedown 就拦掉），改成贴着这个按钮弹浮层。
-// 浮层里选中/新建项目后，直接改这篇的 projectId，不用再走原生下拉。
+// 共享浮层处理项目选择。共享脚本缺失时，只为正在操作的原生下拉加载选项。
 const pickerReady = () => typeof window.openFolderPicker === "function";
-grid.addEventListener("mousedown", (event) => {
-  if (!pickerReady()) return; // 共享模块没加载就退回原生下拉
+grid.addEventListener("focusin", (event) => {
   const select = event.target.closest(".project-select");
-  if (select) event.preventDefault();
+  if (select && !selectMode && !pickerReady()) fillNativeProjectSelect(select);
+});
+grid.addEventListener("focusout", (event) => {
+  const select = event.target.closest(".project-select");
+  if (select) showCardProject(select, select.dataset.projectId);
+});
+grid.addEventListener("mousedown", (event) => {
+  const select = event.target.closest(".project-select");
+  if (!select) return;
+  if (selectMode || pickerReady()) event.preventDefault();
+  else fillNativeProjectSelect(select);
 });
 grid.addEventListener("click", (event) => {
   const select = event.target.closest(".project-select");
-  if (!select || !pickerReady()) return;
+  if (!select || event.defaultPrevented || selectMode || !pickerReady()) return;
   event.preventDefault();
   const card = select.closest(".card");
   const item = items.find((entry) => entry.id === card.dataset.id);
-  if (item) openCardProjectPicker(card, item, select);
+  if (item) openCardProjectPicker(item, select);
 });
 grid.addEventListener("keydown", (event) => {
   const select = event.target.closest(".project-select");
-  if (!select || !pickerReady()) return;
+  if (!select) return;
+  if (selectMode) {
+    if (event.key !== "Tab" && event.key !== "Escape") event.preventDefault();
+    return;
+  }
+  if (!pickerReady()) return;
   // 键盘聚焦到下拉时，回车 / 空格 / 方向键也改为打开浮层（而不是原生下拉）。
   if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     const card = select.closest(".card");
     const item = items.find((entry) => entry.id === card.dataset.id);
-    if (item) openCardProjectPicker(card, item, select);
+    if (item) openCardProjectPicker(item, select);
   }
 });
 // ── 拖拽排序（卡片视图和图板视图共用同一套）─────────────────
@@ -709,7 +709,11 @@ function clearReorderPreview() {
 async function commitCardOrder(dropIndex) {
   const draggedId = drag?.id;
   if (!draggedId || dropIndex == null) return;
-  const scoped = items.filter((item) => activeProject === "all" || (activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject));
+  const scoped = items.filter(item => {
+    if (activeProject === "archive") return itemIsArchived(item);
+    if (activeProject === "all") return !itemIsArchived(item);
+    return activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject;
+  });
   // 屏幕上现在这个顺序里，被拖的这张应该排到谁前面（null = 排最后）。
   const visibleIds = [...grid.querySelectorAll(".card")]
     .map((card) => card.dataset.id)
@@ -722,9 +726,11 @@ async function commitCardOrder(dropIndex) {
     ? [...full, draggedId]
     : [...full.slice(0, at), draggedId, ...full.slice(at)];
 
-  const nextOrders = { ...orders, [orderScope()]: nextOrder };
-  orders = nextOrders;
-  await chrome.storage.local.set({ [ORDER_KEY]: nextOrders });
+  const scope = orderScope();
+  const wasCustom = sort === "custom";
+  const response = await chrome.runtime.sendMessage({ type: "ORDER_ITEMS", scope, ids: nextOrder }).catch(() => null);
+  if (!response?.ok) { showToast(tr("operationFailed")); return; }
+  orders = { ...orders, [scope]: response.order };
 
   // 存好之后再收起让位效果。顺序很讲究：先关掉过渡，再抹掉预览用的 transform，
   // 然后 render() 按新顺序排好——三步在同一帧内完成，所以卡片直接从「让开的样子」
@@ -732,11 +738,10 @@ async function commitCardOrder(dropIndex) {
   grid.classList.add("no-transition");
   clearReorderPreview();
   // 原来不是「自定义顺序」的话，拖这一次就说明你想自己排，顺手切过去并说一声。
-  if (sort !== "custom") {
+  if (!wasCustom) {
     sort = "custom";
     sortSelect.value = "custom";
     render();
-    saveSortSetting();
     showToast(tr("customSortEnabled"));
   } else {
     render();
@@ -774,8 +779,10 @@ async function commitBoardOrder(dropIndex) {
   const name = projects.find((project) => project.id === draggedId)?.name || tr("unnamedProject");
   boardGrid.classList.add("no-transition");
   clearReorderPreview();
-  projects = nextProjects;
-  await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
+  if (!await commitProjectMutation({ type: "REORDER_PROJECTS", ids: nextProjects.map(project => project.id) })) {
+    boardGrid.classList.remove("no-transition");
+    return;
+  }
   render();
   renderProjects();   // 侧栏的项目列表跟着换，两边顺序始终一致
   showToast(tr("movedToPosition", { name, n: next.indexOf(draggedId) + 1 }));
@@ -809,12 +816,8 @@ sortSelect.addEventListener("change", () => {
   saveSortSetting();
 });
 async function saveSortSetting() {
-  try {
-    const stored = await chrome.storage.local.get(SETTINGS_KEY);
-    const settings = stored[SETTINGS_KEY] || {};
-    if (settings.defaultSort === sort) return;
-    await chrome.storage.local.set({ [SETTINGS_KEY]: { ...settings, defaultSort: sort } });
-  } catch { /* 存不下就算了，本次会话的排序照常用 */ }
+  const response = await chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", patch: { defaultSort: sort } }).catch(() => null);
+  if (!response?.ok) showToast(tr("operationFailed"));
 }
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
@@ -849,9 +852,10 @@ function orderScope() {
 // 没排过的新收藏（比如刚存的）接在后面，新的在前。
 function scopeOrder(scopedItems) {
   const saved = Array.isArray(orders[orderScope()]) ? orders[orderScope()] : [];
-  const known = saved.filter((id) => scopedItems.some((item) => item.id === id));
+  const scopeIds = new Set(scopedItems.map((item) => item.id));
+  const known = new Set(saved.filter((id) => scopeIds.has(id)));
   const rest = scopedItems
-    .filter((item) => !known.includes(item.id))
+    .filter((item) => !known.has(item.id))
     .sort((a, b) => b.savedAt - a.savedAt)
     .map((item) => item.id);
   return [...known, ...rest];
@@ -875,9 +879,6 @@ function customOrderComparator(scopedItems) {
 }
 
 function render() {
-  for (const id of selectedIds) {
-    if (!items.some((entry) => entry.id === id)) selectedIds.delete(id);
-  }
   syncViewUI();
   if (isBoardView()) { renderBoards(); return; }
   renderCardsView();
@@ -894,12 +895,11 @@ function renderCardsView() {
     if (itemIsArchived(item) && activeProject !== item.projectId) return false;
     return !!query || activeProject === "all" || (activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject);
   });
-  let visible = scopedItems.filter((item) => {
+  const visible = scopedItems.filter((item) => {
     // 「未读」= 还没读完（未读 + 在读）；「已读」= 手动标完成的那批。
     // 这样点开文章（自动进「在读」）不会让它从「未读」里消失——没读完就还算没读。
-    const matchesFilter = filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
-    const haystack = `${item.title} ${item.description} ${item.source} ${item.url}`.toLowerCase();
-    return matchesFilter && (!query || haystack.includes(query));
+    return matchesReadFilter(item)
+      && (!query || `${item.title} ${item.description} ${item.source} ${item.url}`.toLowerCase().includes(query));
   });
   visible.sort(customOrderComparator(scopedItems));
   // 计数要说清是「在哪找的」：搜索时报命中数，并写明是在全部收藏里找的
@@ -909,14 +909,15 @@ function renderCardsView() {
     : tr("scopedCount", { count: scopedItems.length, unfinished: scopedItems.filter((item) => item.status !== "done").length });
 
   // 增量更新：只增删/重排发生变化的卡片，保留已有 DOM（不丢滚动、不重建监听）。
-  const visibleIds = new Set(visible.map((item) => item.id));
+  visibleItems = visible;
+  visibleItemIds = new Set(visible.map((item) => item.id));
+  for (const id of selectedIds) if (!visibleItemIds.has(id)) selectedIds.delete(id);
+  updateSelectionUI();
   for (const [id, card] of cardMap) {
-    if (!visibleIds.has(id)) { card.remove(); cardMap.delete(id); }
+    if (!visibleItemIds.has(id)) { card.remove(); cardMap.delete(id); }
   }
   const token = ++libraryRenderToken;
   renderCards(visible, 0, token);
-  // 同步「正在读」高亮（不丢滚动：只增删/重排发生变化的卡片）。
-  applyCurrentHighlight();
 
   empty.hidden = visible.length > 0;
   if (!visible.length && items.length) {
@@ -955,31 +956,43 @@ function matchesReadFilter(item) {
   return filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
 }
 
+function groupItemsByProject() {
+  const grouped = new Map();
+  for (const item of items) {
+    const id = item.projectId || "";
+    if (!grouped.has(id)) grouped.set(id, []);
+    grouped.get(id).push(item);
+  }
+  return grouped;
+}
+
 // 类目分组：一个项目一块图板。
 // 「待整理」（没归到任何项目的收藏）不占一块，也不在侧栏当筛选项——
 // 那些收藏在「全部项目」的卡片视图里照样看得到，只是不再单独成一类。
 // 顶部「未读 / 已读」筛选照样生效——只影响每组里算进来的篇数和封面。
 function boardGroups() {
-  const groups = projects.filter((project) => !!project.archived === (activeProject === "archive")).map((project) => ({
-    id: project.id,
-    name: project.name,
-    note: project.note || "",
-    cover: project.cover || "",
-    // 用户在图板设置里自己挑的封面组合（收藏 id，按顺序，最多 3 个）。
-    pick: Array.isArray(project.coverPick) ? project.coverPick : [],
-    items: items.filter((item) => item.projectId === project.id && matchesReadFilter(item)),
-    // 这个项目里的全部收藏（不管筛选）。只给「自己挑的封面」用：
-    // 那是用户明确指定的门面，不该因为切一下未读/已读就换一张脸。
-    own: items.filter((item) => item.projectId === project.id)
-  }));
+  const grouped = groupItemsByProject();
+  const groups = projects.filter((project) => !!project.archived === (activeProject === "archive")).map((project) => {
+    const own = grouped.get(project.id) || [];
+    return {
+      id: project.id,
+      name: project.name,
+      note: project.note || "",
+      cover: project.cover || "",
+      pick: Array.isArray(project.coverPick) ? project.coverPick : [],
+      items: own.filter(matchesReadFilter),
+      own
+    };
+  });
   // 按存下来的图板顺序排（拖过就有顺序，没拖过就是项目的创建顺序）。
   const byId = new Map(groups.map((group) => [group.id, group]));
   const ordered = [];
   for (const id of boardOrderIds()) {
     const group = byId.get(id);
     if (group) ordered.push(group);
+    byId.delete(id);
   }
-  for (const group of groups) if (!ordered.includes(group)) ordered.push(group);
+  ordered.push(...byId.values());
   // 真正的空项目也要显示：这里叫“全部项目”，而且用户刚从末尾加号创建的项目
   // 返回首页后必须找得到。只有“本来有内容、但当前阅读筛选下一篇都不剩”的项目才隐藏。
   // 注意：搜索时根本不会走到这里——有搜索词时视图直接切到卡片列表（见 isBoardView），
@@ -988,16 +1001,16 @@ function boardGroups() {
 }
 
 function renderBoards() {
-  for (const [, card] of cardMap) card.remove();
+  ++libraryRenderToken;
+  visibleItems = [];
+  visibleItemIds = new Set();
   cardMap.clear();
   grid.replaceChildren();
+  applyCurrentHighlight();
 
   const groups = boardGroups();
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
   const unfinished = groups.reduce((sum, group) => sum + group.items.filter((item) => item.status !== "done").length, 0);
-  // 没归到项目里的收藏不占图板，但得让人知道还有这么多没归位，
-  // 否则顶上的篇数和卡片视图对不上，会以为收藏丢了。
-  const loose = items.filter((item) => !item.projectId && matchesReadFilter(item)).length;
   // 「全部项目」是项目总览，不把未归类收藏伪装成一个项目统计；
   // 待整理数量只在左侧待整理入口显示。
   countText.textContent = tr("boardCount", { groups: groups.length, total, unfinished });
@@ -1060,7 +1073,7 @@ function createBoardCard(group) {
     cover.dataset.count = String(Math.max(picked.length, 1));
   }
 
-  const name = fragment.querySelector(".board-name");
+  const name = fragment.querySelector(".board-open");
   name.textContent = group.name;
   name.title = group.name;
   const note = boardNote(group);
@@ -1262,23 +1275,13 @@ async function editBoard(projectId) {
     showToast(tr("duplicateProject"));
     return;
   }
-  projects = projects.map((entry) => {
-    if (entry.id !== projectId) return entry;
-    const updated = {
-      ...entry,
-      name: finalName,
-      note: nextNote,
-      // 没动过封面就原样保留（含「没有自定义封面」这个状态）。
-      ...(coverChanged ? { cover: nextCover } : {})
-    };
-    if (pickChanged) {
-      // 全部取消 = 回到「按项目内容自动拼封面」，把字段删掉，别在存储里留个空壳。
-      if (nextPick.length) updated.coverPick = nextPick;
-      else delete updated.coverPick;
-    }
-    return updated;
-  });
-  await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
+  const patch = {
+    ...(nameChanged ? { name: finalName } : {}),
+    ...(noteChanged ? { note: nextNote } : {}),
+    ...(coverChanged ? { cover: nextCover } : {}),
+    ...(pickChanged ? { coverPick: nextPick } : {})
+  };
+  if (!await commitProjectMutation({ type: "UPDATE_PROJECT", id: projectId, patch })) return;
   render();
   // 提示按实际改了什么来写，不啰嗦。
   const changed = [
@@ -1340,10 +1343,14 @@ function nextCoverFallback(currentSrc) {
 
 // 把「正在读」那篇标出来（全屏与侧栏都会用到这个共享标记）。
 function applyCurrentHighlight() {
-  for (const [id, card] of cardMap) {
+  const card = cardMap.get(currentItemId) || null;
+  if (card === highlightedCard) return;
+  highlightedCard?.classList.remove("is-current");
+  if (card) {
     card.dataset.currentLabel = tr("currentReading");
-    card.classList.toggle("is-current", id === currentItemId);
+    card.classList.add("is-current");
   }
+  highlightedCard = card;
 }
 
 // 把「正在读」的卡片滚进可视区域（只在该页面还活着时调用，比如从侧栏点开、
@@ -1417,23 +1424,30 @@ function createCard(item) {
   card.classList.toggle("is-reading", item.status === "reading");
   readToggle.textContent = readToggleLabel(item.status);
   readToggle.setAttribute("aria-label", readToggleLabel(item.status));
-  fillProjectSelect(projectSelect, item.projectId || "");
-  card.classList.toggle("selected", selectedIds.has(item.id));
-  const check = card.querySelector(".select-check");
-  if (check) check.checked = selectedIds.has(item.id);
+  showCardProject(projectSelect, item.projectId);
+  card.querySelector(".select-check").setAttribute("aria-label", tr("selectItem"));
+  syncCardSelection(card);
   return card;
 }
 
-// 给卡片上的「所属项目」下拉填选项：永远先放「待整理」，再放所有项目。
-// ensureId/ensureName 用于「刚从浮层里新建了项目」这种边界——那个 id 可能还没进 projects，
-// 但卡片 select 需要这个选项才能把 .value 设对，否则卡片上会显示成空白。
-function fillProjectSelect(select, ensureId, ensureName) {
-  select.replaceChildren();
-  select.append(new Option(tr("inbox"), ""));
-  projects.filter((project) => !project.archived).forEach((project) => select.append(new Option(project.name, project.id)));
-  if (ensureId && !projects.some((project) => project.id === ensureId)) {
-    select.append(new Option(ensureName || tr("newProject"), ensureId));
+function showCardProject(select, id, fallbackName) {
+  const projectId = id || "";
+  const name = projectFor(projectId)?.name || fallbackName || tr("inbox");
+  select.dataset.projectId = projectId;
+  const selected = select.selectedOptions[0];
+  if (select.options.length === 1 && selected?.value === projectId && selected.textContent === name) return;
+  select.replaceChildren(new Option(name, projectId));
+}
+
+function fillNativeProjectSelect(select) {
+  const projectId = select.dataset.projectId || "";
+  const options = [new Option(tr("inbox"), "")];
+  for (const project of projects) {
+    if (!project.archived || project.id === projectId) options.push(new Option(project.name, project.id));
   }
+  if (projectId && !projectFor(projectId)) options.push(new Option(tr("inbox"), projectId));
+  select.replaceChildren(...options);
+  select.value = projectId;
 }
 
 function updateCard(card, item) {
@@ -1455,10 +1469,10 @@ function updateCard(card, item) {
   if (coverLink?.getAttribute("href") !== target) coverLink.href = target;
   applyCover(card, item);
   const projectSelect = card.querySelector(".project-select");
-  if (projectSelect.value !== (item.projectId || "")) projectSelect.value = item.projectId || "";
-  card.classList.toggle("selected", selectedIds.has(item.id));
-  const check = card.querySelector(".select-check");
-  if (check) check.checked = selectedIds.has(item.id);
+  if (projectSelect.dataset.projectId !== (item.projectId || "") || document.activeElement !== projectSelect || pickerReady()) {
+    showCardProject(projectSelect, item.projectId);
+  }
+  syncCardSelection(card);
 }
 
 // 只在文字真的变了时才写 DOM —— 避免每次重渲染都惊动浏览器重新排版。
@@ -1476,11 +1490,12 @@ const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
 // 改过的会被标记为 titleEdited / descriptionEdited，
 // 之后再次收藏同一网址时，后台不会再拿自动抓取的结果覆盖掉用户手写的版本。
 async function editItem(item) {
+  const originalCover = resolveImage(item);
   const result = await LaterOnDialog.prompt({
     title: tr("editItem"),
     message: IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除，显示回 Logo 占位。
-    cover: { name: "cover", label: tr("cover"), value: resolveImage(item) },
+    cover: { name: "cover", label: tr("cover"), value: originalCover },
     fields: [
       { name: "title", label: tr("title"), value: item.title, maxLength: 200 },
       {
@@ -1509,28 +1524,9 @@ async function editItem(item) {
     patch.description = finalDescription;
     patch.descriptionEdited = true;
   }
-  // 封面：值是 data URL（用户上传的图）或 ""（移除）。和原来不一样才写，
-  // 没动过时 values.cover 就等于传进去的旧值，不会触发无谓的写入。
-  // 本体（base64 大图）放进单独的 COVERS_KEY，收藏条目里只记一个 local://<id> 的指针，
-  // 这样收藏列表始终是纯文字小数据，页面打开才不会被拖慢。
-  const originalCover = resolveImage(item);
-  if (typeof values.cover === "string" && values.cover !== originalCover) {
-    if (values.cover) {
-      if (!await saveCovers({ ...covers, [item.id]: values.cover })) return;
-      patch.image = `local://${item.id}`;
-    } else {
-      const nextCovers = { ...covers };
-      delete nextCovers[item.id];
-      if (!await saveCovers(nextCovers)) return;
-      patch.image = "";
-    }
-    // 记一笔：这是用户自己定的封面，之后再收藏同一网址时别用自动抓取的把它盖掉。
-    patch.imageEdited = true;
-  }
-  if (!Object.keys(patch).length) { showToast(tr("noChanges")); return; }
-  if (!await updateItem(item.id, patch)) return;
-  // 立刻重画一次：存储的变更广播不一定会回到自己这个页面，靠它会显得「改了没反应」。
-  render();
+  const cover = typeof values.cover === "string" && values.cover !== originalCover ? values.cover : undefined;
+  if (!Object.keys(patch).length && cover === undefined) { showToast(tr("noChanges")); return; }
+  if (!await commitItemMutation("update", [item.id], patch, cover)) return;
   showToast(tr("changesSaved"));
 }
 
@@ -1564,40 +1560,16 @@ function sortPinnedFirst(list) {
 async function toggleProjectPin(id) {
   const project = projects.find((entry) => entry.id === id);
   if (!project) return;
-  const next = projects.filter((entry) => entry.id !== id);
-  const moved = { ...project };
-  // 除了该项目之外，还置顶着几个、普通的有几个——两者夹出它能去的下标范围。
-  const plain = next.filter((entry) => !entry.pinned);
-  const pins = next.length - plain.length;
-  if (project.pinned) {
-    // 取消置顶：回到它在普通列表里原来的那个位置（置顶时记下的序号），
-    // 落在「还置顶着的那几个」之后。记不住（数据是别的界面写的）就排在置顶区之后。
-    const back = Number.isInteger(project.pinFrom) ? Math.max(0, Math.min(project.pinFrom, plain.length)) : 0;
-    delete moved.pinned;
-    delete moved.pinFrom;
-    next.splice(pins + back, 0, moved);
-  } else {
-    // 置顶：提到置顶那一拨的最后，并记下它原本排第几，取消时才能原样放回去。
-    // 序号要在「还没把自己摘出去」的列表上算——摘出去之后 findIndex 永远找不到自己。
-    const plainAll = projects.filter((entry) => !entry.pinned);
-    moved.pinned = true;
-    moved.pinFrom = Math.max(0, plainAll.findIndex((entry) => entry.id === id));
-    next.splice(pins, 0, moved);
-  }
-  projects = next;
+  const result = await commitProjectMutation({ type: "TOGGLE_PROJECT_PIN", id });
+  if (!result) return;
   renderProjects();
-  await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
-  showToast(tr(moved.pinned ? "pinDone" : "unpinDone", { name: project.name }));
+  showToast(tr(result.pinned ? "pinDone" : "unpinDone", { name: project.name }));
 }
 
 function renderProjects() {
   syncDocumentTitle();
-  const counts = new Map();
-  let unfiled = 0;
-  for (const item of items) {
-    if (item.projectId) counts.set(item.projectId, (counts.get(item.projectId) || 0) + 1);
-    else unfiled += 1;
-  }
+  const grouped = groupItemsByProject();
+  const unfiled = grouped.get("")?.length || 0;
   document.querySelector("#allCount").textContent = items.filter((item) => !itemIsArchived(item)).length;
   document.querySelector("#openArchive")?.classList.toggle("active", activeProject === "archive");
   document.querySelector("#unfiledCount").textContent = unfiled;
@@ -1637,7 +1609,8 @@ function renderProjects() {
     button.dataset.project = project.id;
     // 每行左侧不是文件夹图标，而是该项目的缩略图（和选项目浮层里的一样）：
     // 项目自带封面就用封面，否则取项目里某篇的封面，都没有就用名字首字做占位色块。
-    const thumb = projectThumb(project.name, projectCoverFor(project.id));
+    const projectItems = grouped.get(project.id) || [];
+    const thumb = projectThumb(project.name, projectCoverFor(project.id, projectItems));
     // 置顶的项目在缩略图右下角挂一枚图钉：一眼能看出「它不是因为名字排第一，是钉住的」。
     if (project.pinned) thumb.append(pinBadge());
     button.append(thumb);
@@ -1670,7 +1643,7 @@ function renderProjects() {
 
     const count = document.createElement("strong");
     count.className = "nav-count";   // 和顶部两个入口同一个小圆标样式
-    count.textContent = counts.get(project.id) || 0;
+    count.textContent = projectItems.length;
     button.append(count);
 
     button.addEventListener("click", () => { if (project.id !== renamingId) selectProject(project.id); });
@@ -1718,19 +1691,14 @@ function renderProjects() {
     renameInput.setSelectionRange(selectAll ? 0 : end, end);
   }
 
-  refreshCardProjectOptions();
-}
-
-// 新建 / 改名 / 删除项目后，让已存在卡片上的「所属项目」下拉同步跟上，
-// 否则下拉里会一直显示旧名字、或者找不到刚建好的项目。
-function refreshCardProjectOptions() {
-  for (const card of cardMap.values()) {
-    const select = card.querySelector(".project-select");
-    if (!select) continue;
-    const current = select.value;
-    select.replaceChildren(new Option(tr("inbox"), ""));
-    projects.filter((project) => !project.archived).forEach((project) => select.append(new Option(project.name, project.id)));
-    if (select.value !== current) select.value = current;
+  // 新建、改名或归档后同步卡片标签。条目变更无需再刷新整批项目选项。
+  if (cardProjects !== projects) {
+    cardProjects = projects;
+    for (const card of cardMap.values()) {
+      const select = card.querySelector(".project-select");
+      if (document.activeElement === select && !selectMode && !pickerReady()) fillNativeProjectSelect(select);
+      else showCardProject(select, select.dataset.projectId);
+    }
   }
 }
 
@@ -1855,8 +1823,8 @@ async function commitFolderOrder() {
   const at = Math.max(min, Math.min(max, index));
   rest.splice(at, 0, dragged);
   if (rest.every((project, i) => project.id === projects[i].id)) return; // 位置没变，不用写库
-  projects = rest;
-  await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
+  if (!await commitProjectMutation({ type: "REORDER_PROJECTS", ids: rest.map(project => project.id) })) return;
+  renderProjects();
   showToast(tr("movedToPosition", { name: dragged.name, n: rest.indexOf(dragged) + 1 }));
 }
 
@@ -1889,10 +1857,9 @@ function endFolderDrag() {
 // 项目封面：优先项目自己上传的封面（data URL），其次用户在「编辑项目」里挑的
 // 封面组合里的第一张，否则取该项目里某篇的封面。
 // 侧栏项目行和卡片上的「所属项目」浮层共用这一个，两处的缩略图才永远一致。
-function projectCoverFor(projectId) {
-  const project = projects.find((entry) => entry.id === projectId);
+function projectCoverFor(projectId, inProject = items.filter((entry) => (entry.projectId || "") === projectId)) {
+  const project = projectFor(projectId);
   if (project?.cover) return project.cover;
-  const inProject = items.filter((entry) => (entry.projectId || "") === projectId);
   // resolveImage 兼容三种来源：本地上传的封面（local://<id> 指针）、旧的 data: 内联、远程 URL。
   // 挑过的就按挑的顺序找第一张能用的——和图板上「第 1 张占大格」保持一致。
   for (const id of (Array.isArray(project?.coverPick) ? project.coverPick : [])) {
@@ -1991,9 +1958,9 @@ async function commitRename(id, input) {
     renderProjects();
     return;
   }
-  projects = projects.map((entry) => entry.id === id ? { ...entry, name } : entry);
+  const result = await commitProjectMutation({ type: "UPDATE_PROJECT", id, patch: { name } });
   renderProjects();
-  await chrome.storage.local.set({ [PROJECTS_KEY]: projects });
+  if (!result) return;
   showToast(tr("renamedTo", { name }));
 }
 
@@ -2001,9 +1968,7 @@ async function toggleProjectArchive(id) {
   const project = projects.find((entry) => entry.id === id);
   if (!project) return;
   const archived = !project.archived;
-  const next = projects.map((entry) => entry.id === id ? { ...entry, archived } : entry);
-  await chrome.storage.local.set({ [PROJECTS_KEY]: next });
-  projects = next;
+  if (!await commitProjectMutation({ type: "UPDATE_PROJECT", id, patch: { archived } })) return;
   selectProject(archived ? "archive" : id);
   showToast(tr(archived ? "projectArchived" : "projectRestored"));
 }
@@ -2021,23 +1986,18 @@ async function deleteProject(id) {
     confirmText: tr("deleteProject")
   });
   if (!confirmed) return;
-  projects = projects.filter((entry) => entry.id !== id);
-  const deletedIds = new Set(items.filter((item) => item.projectId === id).map((item) => item.id));
-  items = items.filter((item) => !deletedIds.has(item.id));
-  covers = Object.fromEntries(Object.entries(covers).filter(([itemId]) => !deletedIds.has(itemId)));
-  orders = Object.fromEntries(Object.entries(orders)
-    .filter(([scope]) => scope !== id)
-    .map(([scope, ids]) => [scope, ids.filter((itemId) => !deletedIds.has(itemId))]));
-  const patch = { [PROJECTS_KEY]: projects, [STORAGE_KEY]: items, [COVERS_KEY]: covers, [ORDER_KEY]: orders };
-  if (deletedIds.has(currentItemId)) patch[CURRENT_ITEM_KEY] = null;
-  await chrome.storage.local.set(patch);
-  if (activeProject === id) {
-    activeProject = "all";
-    await chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: "all" });
+  const revision = collectionRevision;
+  const result = await commitProjectMutation({ type: "DELETE_PROJECT", id });
+  if (!result) return;
+  if (collectionRevision === revision) {
+    const deleted = new Set(items.filter(item => item.projectId === id).map(item => item.id));
+    items = items.filter(item => item.projectId !== id);
+    for (const item of items) deleted.delete(item.id);
+    for (const itemId of deleted) delete covers[itemId];
   }
-  renderProjects();
-  render();
-  showToast(tr(affected ? "projectDeletedWithItems" : "projectDeleted", { name: project.name, n: affected }));
+  if (activeProject === id) selectProject("all");
+  else { renderProjects(); render(); }
+  showToast(tr(result.affected ? "projectDeletedWithItems" : "projectDeleted", { name: project.name, n: result.affected }));
 }
 
 function openFolderMenu(projectId, x, y) {
@@ -2193,22 +2153,23 @@ async function openItem(event, item) {
   const windowId = await resolveWindowId();
   const openTab = await globalThis.LaterOnTabs.findOpen(target, { excludeTabId: libraryTabId });
   const destinationWindowId = openTab?.windowId ?? windowId;
-  if (!(await openSidePanel(destinationWindowId))) {
+  let panelOpened = await openSidePanel(destinationWindowId);
+  // 标签可能已关闭或导航到别处。复用失败时继续在收藏库所在窗口打开原文。
+  if (openTab && await globalThis.LaterOnTabs.activate(openTab)) {
+    if (panelOpened && autoMarkRead && item.status === "unread") await updateItem(item.id, { status: "reading" });
+    return;
+  }
+  if (destinationWindowId !== windowId) panelOpened = await openSidePanel(windowId);
+  if (!panelOpened) {
     // 侧栏打不开（极少数情况）：至少别让这次点击落空。
     showToast(tr("sidePanelFallback"));
-    if (openTab) await globalThis.LaterOnTabs.activate(openTab);
-    else await chrome.tabs.create({ url: target, openerTabId: libraryTabId || undefined });
+    await chrome.tabs.create({ url: target, openerTabId: libraryTabId || undefined });
     return;
   }
 
   // 等侧栏脚本就绪后再跳转，避免侧栏刚打开时读到「正在导航」的空页面；超时也照样跳。
-  await waitForSidePanelReady(destinationWindowId);
+  await waitForSidePanelReady(windowId);
   if (autoMarkRead && item.status === "unread") await updateItem(item.id, { status: "reading" });
-  // 同一网页已经开着时直接回到它；不牺牲当前收藏库标签，也不制造重复页面。
-  if (openTab) {
-    await globalThis.LaterOnTabs.activate(openTab);
-    return;
-  }
   if (libraryTabId) await chrome.tabs.update(libraryTabId, { url: target });
   else await chrome.tabs.create({ url: target });
 }
@@ -2263,14 +2224,37 @@ async function waitForSidePanelReady(windowId) {
   return false;
 }
 
-async function commitItemMutation(operation, ids, patch) {
+async function commitItemMutation(operation, ids, patch = {}, cover) {
+  const revision = collectionRevision;
+  const targets = new Set(ids);
   try {
-    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...ids], patch });
-    if (!response?.ok || !Array.isArray(response.items)) throw new Error(response?.error || "Item write failed");
-    items = normalizeItems(response.items);
-    covers = response.covers || {};
-    render();
-    renderProjects();
+    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover });
+    if (!response?.ok) throw new Error(response?.error || "Item write failed");
+    // The storage notification normally updates the view. Apply the local delta when it has not arrived yet.
+    if (collectionRevision === revision && response.affected) {
+      if (operation === "delete") {
+        items = items.filter(item => !targets.has(item.id));
+        for (const id of targets) delete covers[id];
+      } else {
+        items = items.map(item => {
+          if (!targets.has(item.id)) return item;
+          const updated = { ...item, ...patch };
+          if (patch.status) {
+            updated.read = patch.status === "done";
+            updated.doneAt = updated.read ? (item.status === "done" && item.doneAt || response.doneAt) : null;
+          }
+          if (cover !== undefined) {
+            if (cover) covers[item.id] = cover;
+            else delete covers[item.id];
+            updated.image = cover ? `local://${item.id}` : "";
+            updated.imageEdited = true;
+          }
+          return updated;
+        });
+      }
+      render();
+      renderProjects();
+    }
     return response;
   } catch {
     showToast(tr("operationFailed"));
@@ -2279,24 +2263,18 @@ async function commitItemMutation(operation, ids, patch) {
 }
 
 async function updateItem(id, patch) {
-  return !!(await commitItemMutation("update", [id], patch));
+  return Boolean((await commitItemMutation("update", [id], patch))?.affected);
 }
 
 // 卡片上点「所属项目」弹出的浮层：锚定在那个 <select> 按钮旁边。
 // 复用 picker-ui.js 的 openFolderPicker（和网页收藏时选「收藏到哪个项目」是同一个窗口），
 // 只是这里不弹整屏遮罩，而是贴着按钮出现；选中后直接改这篇的 projectId。
 function projectPickerFolders() {
-  const counts = new Map();
-  let unfiled = 0;
-  for (const entry of items) {
-    if (entry.projectId) counts.set(entry.projectId, (counts.get(entry.projectId) || 0) + 1);
-    else unfiled += 1;
-  }
-  // 每行左侧的封面缩略图用 projectCoverFor —— 和侧栏项目行是同一份逻辑，两处永远一致。
-  return [
-    { id: "", name: tr("inbox"), count: unfiled, cover: projectCoverFor("") },
-    ...projects.filter((project) => !project.archived).map((project) => ({ id: project.id, name: project.name, count: counts.get(project.id) || 0, cover: projectCoverFor(project.id) }))
-  ];
+  const grouped = groupItemsByProject();
+  return [{ id: "", name: tr("inbox") }, ...projects.filter((project) => !project.archived)].map(({ id, name }) => {
+    const projectItems = grouped.get(id) || [];
+    return { id, name, count: projectItems.length, cover: projectCoverFor(id, projectItems) };
+  });
 }
 
 async function createProjectFromPicker(name) {
@@ -2304,7 +2282,7 @@ async function createProjectFromPicker(name) {
   return response?.project || null;
 }
 
-function openCardProjectPicker(card, item, select) {
+function openCardProjectPicker(item, select) {
   window.openFolderPicker({
     anchor: select,
     theme: settings.theme || "system",
@@ -2316,16 +2294,13 @@ function openCardProjectPicker(card, item, select) {
     // onCreateProject 按约定返回「项目对象 {id,name}」（不是后台那层 {ok,project} 包装）。
     onCreateProject: createProjectFromPicker,
     onPick: async (projectId, name) => {
-      // 选中的项目可能刚新建、select 里还没有这一项：先补上选项再更新，
-      // 否则 updateCard 设不上 .value（选项不存在时会悄悄失败，卡片上仍是旧项目）。
-      if (![...select.options].some((option) => option.value === projectId)) {
-        fillProjectSelect(select, projectId, name);
-      }
-      if (!await updateItem(item.id, { projectId })) return;
-      const latest = items.find((entry) => entry.id === item.id);
+      if (!await updateItem(item.id, { projectId: projectId || null })) return;
       clearSearch();
-      updateCard(card, latest);
       render();
+      // 新项目的存储广播可能尚未到达，先用浮层刚选定的名称。
+      const latest = items.find((entry) => entry.id === item.id);
+      const currentSelect = cardMap.get(item.id)?.querySelector(".project-select");
+      if (currentSelect && latest?.projectId === projectId) showCardProject(currentSelect, projectId, name);
       showToast(projectId ? tr("movedTo", { name }) : tr("movedToInbox"));
     }
   });
@@ -2351,10 +2326,7 @@ async function deleteItem(id) {
 // ── 批量操作 ─────────────────────────────────────────────
 function clearSelection() {
   selectedIds.clear();
-  // 选择是一次性会话状态，不能只清 Set：卡片 DOM 是复用的，
-  // 留下 .selected / checked 就会变成“看起来选中，实际没选中”的幽灵勾选。
-  grid.querySelectorAll(".card.selected").forEach((card) => card.classList.remove("selected"));
-  grid.querySelectorAll(".select-check:checked").forEach((check) => { check.checked = false; });
+  grid.querySelectorAll(".card.selected").forEach(syncCardSelection);
 }
 
 function setSelectMode(on) {
@@ -2364,7 +2336,9 @@ function setSelectMode(on) {
   if (!next || !selectMode) clearSelection();
   selectMode = next;
   grid.classList.toggle("selecting", next);
-  document.querySelector("#selectMode")?.classList.toggle("active", next);
+  const button = document.querySelector("#selectMode");
+  button?.classList.toggle("active", next);
+  button?.setAttribute("aria-pressed", String(next));
   const bar = document.querySelector("#bulkBar");
   if (bar) bar.classList.toggle("is-open", next);
   updateSelectionUI();
@@ -2381,12 +2355,18 @@ document.addEventListener("pointerdown", (event) => {
 }, true);
 
 function toggleSelect(id, card, force) {
+  if (!visibleItemIds.has(id)) return;
   const willSelect = force !== undefined ? force : !selectedIds.has(id);
   if (willSelect) selectedIds.add(id); else selectedIds.delete(id);
-  card.classList.toggle("selected", willSelect);
-  const check = card.querySelector(".select-check");
-  if (check) check.checked = willSelect;
+  syncCardSelection(card);
   updateSelectionUI();
+}
+
+function syncCardSelection(card) {
+  const selected = selectedIds.has(card.dataset.id);
+  card.classList.toggle("selected", selected);
+  const check = card.querySelector(".select-check");
+  if (check && check.checked !== selected) check.checked = selected;
 }
 
 function updateSelectionUI() {
@@ -2394,7 +2374,10 @@ function updateSelectionUI() {
   const countEl = document.querySelector("#bulkCount");
   if (countEl) countEl.textContent = tr("selectCount", { count });
   const allBtn = document.querySelector("#bulkSelectAll");
-  if (allBtn) allBtn.textContent = count > 0 && count >= grid.children.length ? tr("deselectAll") : tr("selectAll");
+  if (allBtn) {
+    allBtn.disabled = visibleItems.length === 0;
+    allBtn.textContent = count > 0 && count === visibleItems.length ? tr("deselectAll") : tr("selectAll");
+  }
 }
 
 async function bulkUpdate(patch) {
@@ -2402,32 +2385,25 @@ async function bulkUpdate(patch) {
   if (await commitItemMutation("update", new Set(selectedIds), patch)) finishBulk();
 }
 
-async function bulkMove(projectId) {
-  if (!selectedIds.size) return;
-  const result = await commitItemMutation("update", new Set(selectedIds), { projectId });
-  if (result) finishBulk();
-  return result;
-}
-
 function openBulkProjectPicker() {
   if (!selectedIds.size || typeof window.openFolderPicker !== "function") return;
   const anchor = document.querySelector("#bulkProject");
   if (!anchor) return;
-  const count = selectedIds.size;
-  const selectedProjects = new Set(
-    items.filter((item) => selectedIds.has(item.id)).map((item) => item.projectId || "")
-  );
+  const picked = selectedItemsInViewOrder();
+  const ids = picked.map((item) => item.id);
+  const selectedProjects = new Set(picked.map((item) => item.projectId || ""));
   window.openFolderPicker({
     anchor,
     theme: settings.theme || "system",
     language: document.documentElement.lang,
     folders: projectPickerFolders(),
     selected: selectedProjects.size === 1 ? [...selectedProjects][0] : "",
-    titleText: tr("bulkMoveTitle", { n: count }),
+    titleText: tr("bulkMoveTitle", { n: ids.length }),
     onCreateProject: createProjectFromPicker,
     onPick: async (projectId, name) => {
-      const result = await bulkMove(projectId || null);
+      const result = await commitItemMutation("update", ids, { projectId: projectId || null });
       if (!result) return;
+      finishBulk();
       showToast(tr("bulkMoved", { n: result.affected, name: name || tr("inbox") }));
     }
   });
@@ -2452,9 +2428,7 @@ async function bulkDelete() {
 }
 
 function selectedItemsInViewOrder() {
-  const byId = new Map(items.map((item) => [item.id, item]));
-  const orderedIds = [...grid.querySelectorAll(".card[data-id]")].map((card) => card.dataset.id);
-  return orderedIds.filter((id) => selectedIds.has(id)).map((id) => byId.get(id)).filter(Boolean);
+  return visibleItems.filter((item) => selectedIds.has(item.id));
 }
 
 async function bulkOpenInNewWindow() {
@@ -2480,11 +2454,11 @@ function finishBulk() {
 
 document.querySelector("#selectMode")?.addEventListener("click", () => setSelectMode(!selectMode));
 document.querySelector("#bulkSelectAll")?.addEventListener("click", () => {
-  const allSelected = selectedIds.size >= grid.children.length && grid.children.length > 0;
-  [...grid.children].forEach((card) => {
-    const item = items.find((entry) => entry.id === card.dataset.id);
-    if (item) toggleSelect(item.id, card, !allSelected);
-  });
+  if (!selectMode || !visibleItems.length) return;
+  const allSelected = selectedIds.size === visibleItems.length;
+  selectedIds.clear();
+  if (!allSelected) for (const id of visibleItemIds) selectedIds.add(id);
+  cardMap.forEach(syncCardSelection);
   updateSelectionUI();
 });
 document.querySelector("#bulkRead")?.addEventListener("click", () => bulkUpdate({ status: "done" }));

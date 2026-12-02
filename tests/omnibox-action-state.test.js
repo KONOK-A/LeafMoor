@@ -94,6 +94,7 @@ const sandbox = {
   String, Number, Boolean, Error, setTimeout, clearTimeout
 };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, "collection-storage.js"), "utf8"), sandbox, { filename: "collection-storage.js" });
 vm.runInContext(code, sandbox, { filename: "background.js" });
 
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));

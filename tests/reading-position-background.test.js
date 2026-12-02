@@ -15,11 +15,13 @@ const tab = { id: 7, active: true, windowId: 1, url: "https://example.com/articl
 const listeners = { storage: [], runtime: [] };
 const injected = [];
 const sent = [];
+const reads = [];
 const chrome = {
   storage: {
     local: {
       async get(keys) {
         const list = Array.isArray(keys) ? keys : [keys];
+        reads.push(list);
         return Object.fromEntries(list.map((key) => [key, store[key]]));
       },
       async set(patch) { Object.assign(store, patch); }
@@ -29,14 +31,23 @@ const chrome = {
   tabs: {
     get: async () => tab,
     query: async () => [tab],
-    sendMessage: async (tabId, message) => { sent.push({ tabId, message }); },
+    sendMessage: async (tabId, message, options) => { sent.push({ tabId, message, options }); },
     onUpdated: { addListener(fn) { listeners.updated = fn; } },
     onActivated: { addListener(fn) { listeners.activated = fn; } }
   },
-  scripting: { executeScript: async (details) => { injected.push(details); } },
+  scripting: { async executeScript(details) {
+    injected.push(details);
+    return [{ documentId: "document-7", result: tab.url }];
+  } },
   runtime: { onMessage: { addListener(fn) { listeners.runtime.push(fn); } } }
 };
-const sandbox = { chrome, URL, console, Promise, Object, Array, Set, Map, String, Number, Math };
+let queue = Promise.resolve();
+function queueItemWrite(task) {
+  const next = queue.then(task);
+  queue = next.catch(() => {});
+  return next;
+}
+const sandbox = { chrome, URL, console, Promise, Object, Array, Set, Map, String, Number, Math, queueItemWrite };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(urlSource, sandbox, { filename: "url-utils.js" });
@@ -50,18 +61,51 @@ const check = (label, ok, extra = "") => {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 (async () => {
+  const unsaved = { id: 8, url: "https://example.com/unsaved" };
+  listeners.updated(unsaved.id, { url: unsaved.url }, unsaved);
+  listeners.updated(unsaved.id, { status: "complete" }, unsaved);
+  await tick();
+  check("未收藏网页的 URL 与加载完成事件只建立一次轻量索引",
+    reads.length === 1 && reads[0].join() === "laterOnItems", JSON.stringify(reads));
+  check("未收藏网页不注入、不发送阅读位置", injected.length === 0 && sent.length === 0);
+
+  listeners.updated(tab.id, { status: "complete" }, tab);
+  listeners.activated({ tabId: tab.id });
+  await tick();
+  check("同一收藏文档只注入一次位置脚本", injected.length === 1 && injected[0]?.files?.[0] === "content-reading-position.js", JSON.stringify(injected[0]));
+  check("把保存的位置和语言发给网页", sent[0]?.message?.itemId === "a" && sent[0]?.message?.y === 720 && sent[0]?.message?.language === "en", JSON.stringify(sent[0]));
+  check("只给实际注入的文档发送位置消息", sent[0]?.options?.documentId === "document-7");
+
+  const sender = { url: tab.url, tab, frameId: 0, documentId: "document-7" };
+  const save = (itemId, y, source = sender) => new Promise((resolve) =>
+    listeners.runtime[0]({ type: "SAVE_READING_POSITION", itemId, y }, source, resolve));
+
+  await save("a", 965);
+  check("后台只保存纵向像素位置", store.laterOnReadingPositions.a === 965, JSON.stringify(store.laterOnReadingPositions));
+  await save("a", 1100, { ...sender, url: "https://elsewhere.test/another-document" });
+  check("其他页面不能更改此收藏的位置", store.laterOnReadingPositions.a === 965);
+  await save("a", 990, { ...sender, url: unsaved.url });
+  check("站内路由变化后以同源标签页的新网址验证位置保存", store.laterOnReadingPositions.a === 990);
+
+  listeners.storage.forEach((fn) => fn({ laterOnItems: { oldValue: store.laterOnItems, newValue: [{ ...store.laterOnItems[0], status: "done" }] } }, "local"));
+  await tick();
+  check("仅修改阅读状态不会重新初始化当前页面", injected.length === 1 && sent.length === 1);
+
+  listeners.updated(tab.id, { status: "loading" }, tab);
   listeners.updated(tab.id, { status: "complete" }, tab);
   await tick();
-  check("只给已收藏网页注入位置脚本", injected[0]?.files?.[0] === "content-reading-position.js", JSON.stringify(injected[0]));
-  check("把保存的位置和语言发给网页", sent[0]?.message?.itemId === "a" && sent[0]?.message?.y === 720 && sent[0]?.message?.language === "en", JSON.stringify(sent[0]));
+  check("同一网址完整重载后重新绑定位置脚本", injected.length === 2);
 
-  await new Promise((resolve) => listeners.runtime[0]({ type: "SAVE_READING_POSITION", itemId: "a", y: 965 }, {}, resolve));
-  check("后台只保存纵向像素位置", store.laterOnReadingPositions.a === 965, JSON.stringify(store.laterOnReadingPositions));
-
+  const oldItems = store.laterOnItems;
   store.laterOnItems = [];
-  listeners.storage.forEach((fn) => fn({ laterOnItems: { newValue: [] } }, "local"));
+  listeners.storage.forEach((fn) => fn({ laterOnItems: { oldValue: oldItems, newValue: [] } }, "local"));
   await tick();
   check("收藏删除后位置记录也会清理", Object.keys(store.laterOnReadingPositions).length === 0, JSON.stringify(store.laterOnReadingPositions));
+
+  store.laterOnCollectionGeneration = "after-clear";
+  store.laterOnItems = oldItems;
+  const staleSave = await save("a", 500);
+  check("清空后导入同一条目，旧页面不能写回原位置", staleSave?.ok === false && !store.laterOnReadingPositions.a);
 
   console.log(failures ? `\n❌ 有 ${failures} 项失败` : "\n🎉 全部通过");
   if (failures) process.exitCode = 1;

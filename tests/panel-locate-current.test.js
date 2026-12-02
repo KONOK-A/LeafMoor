@@ -54,7 +54,7 @@ function makeItem(overrides = {}) {
 //  - 每张卡片按它在列表里的序号算出 top（第 n 张 = HEAD_H + n * CARD_H - 当前滚动距离）
 //  - window.scrollTo 真的会改变「滚动距离」，这样事后能量出它到底进没进视野
 //  - dropSmooth=true 时「平滑滚动」什么都不做，用来模拟浏览器把这次滚动丢掉了
-function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyBottom = STICKY_H }) {
+function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyBottom = STICKY_H, requestPreview }) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => errors.push(String(error?.message || error)));
@@ -140,7 +140,7 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
     windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
     runtime: {
       getURL: (path) => `chrome-extension://lateron/${path}`,
-      sendMessage: () => Promise.resolve({ ok: false }),
+      sendMessage: requestPreview || (() => Promise.resolve({ ok: false })),
       onMessage: { addListener() {} }
     }
   };
@@ -175,6 +175,10 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
     updateTab(changeInfo, tab = {}) {
       activeTab = { ...activeTab, ...tab, active: true };
       updatedListener?.(activeTab.id, changeInfo, activeTab);
+    },
+    updateOtherWindow() {
+      activatedListener?.({ tabId: 88, windowId: 8 });
+      updatedListener?.(88, { status: "complete" }, { id: 88, windowId: 8, active: true });
     }
   };
 }
@@ -322,7 +326,7 @@ function bigStore(currentIndex, overrides = {}) {
   await tick(50);
   [...envRace.document.querySelectorAll('.project-filter')].find(button => button.querySelector('.project-name')?.textContent === '工作').click();
   await tick(50);
-  finishMetadata({ ok: true, metadata: { title: "旧网页迟到的资料" } });
+  finishMetadata({ ok: true, metadata: { title: "旧网页迟到的资料", url: "https://example.com/inbox" } });
   await tick(100);
   check("迟到的网页资料不会切回等待整理", envRace.store.laterOnActiveProject === "work", envRace.store.laterOnActiveProject);
   envRace.window.chrome.runtime.sendMessage = () => Promise.resolve({ ok: false });
@@ -342,6 +346,33 @@ function bigStore(currentIndex, overrides = {}) {
   check("YouTube 短链接与播放列表网址能定位同一已添加视频", envVideo.store.laterOnActiveProject === "video-project" && envVideo.isHighlighted("video"));
   const videoSave = envVideo.document.querySelector("#saveCurrent");
   check("已打开的同一 YouTube 视频显示已添加而不是添加", videoSave.disabled && videoSave.classList.contains("saved"));
+
+  const previews = [];
+  const previewTab = { id: 30, windowId: 7, active: true, url: "https://example.com/loading", status: "loading" };
+  const envPreview = boot({
+    store: bigStore(null),
+    activeTab: previewTab,
+    requestPreview: (message) => new Promise((resolve) => previews.push({ message, resolve }))
+  });
+  await tick(100);
+  check("页面加载期间只显示标签页信息", previews.length === 0);
+  envPreview.updateTab({ status: "complete" }, { status: "complete" });
+  await tick(30);
+  envPreview.updateTab({ status: "complete" });
+  envPreview.updateOtherWindow();
+  await tick(30);
+  check("同一页的完成事件不会重复预览，其他窗口也不会触发预览", previews.length === 1);
+  const currentTitle = () => envPreview.document.querySelector("#currentTitle").textContent;
+  previews[0].resolve({ ok: true, metadata: { title: "当前网页资料", url: previewTab.url } });
+  await tick(30);
+  check("合并后仍能展示当前网页的预览", currentTitle() === "当前网页资料");
+  envPreview.updateTab({ status: "loading" }, { status: "loading" });
+  envPreview.updateTab({ status: "complete" }, { status: "complete" });
+  await tick(30);
+  check("同一网址重新加载后会取新预览", previews.length === 2);
+  previews[1].resolve({ ok: true, metadata: { title: "重新加载后的资料", url: previewTab.url } });
+  await tick(30);
+  check("重新加载后的资料可以替换旧预览", currentTitle() === "重新加载后的资料");
 
   // ═══ ⑧ 侧栏拖宽 / 顶部栏变高后仍然不会遮住卡片 ═══
   console.log("\n── ⑧ 顶部吸顶区变高 → 按实际可见区域重新居中 ──");

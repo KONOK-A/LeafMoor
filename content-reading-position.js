@@ -1,12 +1,18 @@
 // 注入到“已收藏网页”的轻量脚本：记住 scrollY，并在再次打开时询问是否继续。
 // 重复注入是安全的；SPA 切换到另一篇收藏时由 INIT 消息更新目标。
 (function () {
-  // 扩展更新 / 开发时重新加载后，旧内容脚本不会随网页一起消失，但它持有的
-  // chrome.runtime 已经失效。再次注入时先彻底撤掉旧实例，不能仅凭全局标记 return。
-  try { globalThis.__laterOnReadingPosition?.dispose?.(); } catch {}
+  const previous = globalThis.__laterOnReadingPosition;
+  // 同一文档的再次注入要保留待写位置。扩展重载后才替换失效实例。
+  try {
+    if (previous?.isLive?.()) return location.href;
+    previous?.dispose?.();
+  } catch {}
 
+  const runtime = chrome.runtime;
   const state = {
     itemId: null,
+    url: "",
+    collectionGeneration: null,
     savedY: 0,
     armed: false,
     saveTimer: null,
@@ -14,7 +20,8 @@
     promptTimer: null,
     generation: 0,
     disposed: false,
-    dispose: null
+    dispose,
+    isLive: () => !state.disposed && !!runtime.id
   };
   globalThis.__laterOnReadingPosition = state;
 
@@ -39,18 +46,17 @@
     window.removeEventListener("wheel", userStartedReading);
     window.removeEventListener("touchstart", userStartedReading);
     window.removeEventListener("pointerdown", userStartedReading);
-    window.removeEventListener("keydown", userStartedReading);
-    window.removeEventListener("pagehide", sendPosition);
-    try { chrome.runtime.onMessage.removeListener(handleInit); } catch {}
+    window.removeEventListener("keydown", onReadingKeyDown);
+    window.removeEventListener("pagehide", finishPendingSave);
+    try { runtime.onMessage.removeListener(handleInit); } catch {}
   }
-  state.dispose = dispose;
 
   // `chrome.runtime.sendMessage(...).catch(...)` 只处理 Promise 拒绝；扩展上下文失效时
   // sendMessage 本身会在返回 Promise 之前同步 throw。必须把调用也放进 try/catch。
   function safeSendMessage(message) {
     if (state.disposed) return Promise.resolve(null);
     try {
-      const pending = chrome.runtime.sendMessage(message);
+      const pending = runtime.sendMessage(message);
       return Promise.resolve(pending).catch((error) => {
         if (isContextInvalidError(error)) dispose();
         return null;
@@ -65,18 +71,29 @@
 
   function safeRuntimeUrl(path) {
     if (state.disposed) return "";
-    try { return chrome.runtime.getURL(path); }
+    try { return runtime.getURL(path); }
     catch { dispose(); return ""; }
   }
 
+  function canTrack() {
+    return !state.disposed && state.itemId && state.url === location.href;
+  }
+
   function sendPosition() {
-    if (state.disposed || !state.armed || !state.itemId) return;
+    if (!state.armed || !canTrack()) return;
     const y = Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0));
-    safeSendMessage({ type: "SAVE_READING_POSITION", itemId: state.itemId, y });
+    const message = { type: "SAVE_READING_POSITION", itemId: state.itemId, y };
+    if (state.collectionGeneration !== null) message.collectionGeneration = state.collectionGeneration;
+    safeSendMessage(message);
+  }
+
+  function finishPendingSave() {
+    clearTimeout(state.saveTimer);
+    sendPosition();
   }
 
   function scheduleSave() {
-    if (state.disposed || !state.armed || !state.itemId) return;
+    if (!state.armed || !canTrack()) return;
     clearTimeout(state.saveTimer);
     const generation = state.generation;
     const itemId = state.itemId;
@@ -86,26 +103,32 @@
   }
 
   function userStartedReading(event) {
-    if (state.disposed) return;
+    if (!canTrack()) return;
     if (state.prompt && event?.composedPath?.().includes(state.prompt)) return;
     state.armed = true;
     removePrompt();
     scheduleSave();
   }
 
+  function onReadingKeyDown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target?.closest?.("input, textarea, select, button, [contenteditable]:not([contenteditable='false'])")) return;
+    const scrollKeys = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
+    if (scrollKeys.includes(event.key)) userStartedReading(event);
+  }
+
   function continueFromSavedPosition() {
-    if (state.disposed) return;
+    if (!canTrack()) { removePrompt(); return; }
     const target = state.savedY;
     const generation = state.generation;
-    const itemId = state.itemId;
     removePrompt();
     window.scrollTo({ top: target, behavior: "smooth" });
     // 图片和异步正文可能继续撑高页面；短暂复查两次，仍只恢复同一个 scrollY。
     setTimeout(() => {
-      if (state.generation === generation && state.itemId === itemId) window.scrollTo({ top: target, behavior: "auto" });
+      if (state.generation === generation && canTrack()) window.scrollTo({ top: target, behavior: "auto" });
     }, 450);
     setTimeout(() => {
-      if (state.generation !== generation || state.itemId !== itemId) return;
+      if (state.generation !== generation || !canTrack()) return;
       window.scrollTo({ top: target, behavior: "auto" });
       state.armed = true;
       sendPosition();
@@ -127,6 +150,7 @@
         .box{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(24,23,21,.94);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;backdrop-filter:blur(18px);animation:lateron-in .28s cubic-bezier(.22,1,.36,1) both}
         .mark{display:block;width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 4px 10px rgba(0,0,0,.22)}
         button{all:unset;box-sizing:border-box;cursor:pointer}
+        button:focus-visible{outline:2px solid #fff;outline-offset:2px}
         .resume{padding:12px 20px;border-radius:999px;font:650 15px/1.2 inherit;letter-spacing:.01em;white-space:nowrap}
         .resume:hover{background:rgba(255,255,255,.11)}
         .close{display:grid;place-items:center;width:34px;height:34px;margin-left:2px;border-radius:50%;color:rgba(255,255,255,.58)}
@@ -145,16 +169,24 @@
     shadow.querySelector(".close").addEventListener("click", removePrompt);
     (document.documentElement || document.body).appendChild(host);
     state.prompt = host;
-    state.promptTimer = setTimeout(removePrompt, 12000);
+    state.promptTimer = setTimeout(() => {
+      if (document.activeElement !== host) removePrompt();
+    }, 12000);
   }
 
   function handleInit(message) {
     if (state.disposed) return;
     if (message?.type !== "LATERON_READING_POSITION_INIT") return;
+    if (message.url && message.url !== location.href) return;
+    const itemId = message.itemId || null;
+    const collectionGeneration = message.collectionGeneration ?? null;
+    state.url = location.href;
+    if (state.itemId === itemId && state.collectionGeneration === collectionGeneration) return;
     clearTimeout(state.saveTimer);
     removePrompt();
     state.generation += 1;
-    state.itemId = message.itemId || null;
+    state.itemId = itemId;
+    state.collectionGeneration = collectionGeneration;
     state.savedY = Math.max(0, Number(message.y) || 0);
     state.armed = false;
     if (!state.itemId) return;
@@ -168,13 +200,14 @@
   }
 
   try {
-    chrome.runtime.onMessage.addListener(handleInit);
+    runtime.onMessage.addListener(handleInit);
     window.addEventListener("scroll", scheduleSave, { passive: true });
     window.addEventListener("wheel", userStartedReading, { passive: true });
     window.addEventListener("touchstart", userStartedReading, { passive: true });
     window.addEventListener("pointerdown", userStartedReading, { passive: true });
-    window.addEventListener("keydown", userStartedReading, { passive: true });
-    window.addEventListener("pagehide", sendPosition);
+    window.addEventListener("keydown", onReadingKeyDown, { passive: true });
+    window.addEventListener("pagehide", finishPendingSave);
+    return location.href;
   } catch {
     dispose();
   }

@@ -9,6 +9,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const event = () => ({ addListener() {} });
 const store = { laterOnItems: [], laterOnSettings: {} };
 let failWrite = false;
+let onMessage;
 const local = {
   async get(keys) {
     const names = typeof keys === 'string' ? [keys] : keys;
@@ -17,34 +18,39 @@ const local = {
   async set(patch) {
     if (failWrite && patch.laterOnItems) { failWrite = false; throw new Error('fixture write failure'); }
     Object.assign(store, clone(patch));
-  }
+  },
+  async remove(key) { delete store[key]; }
 };
 const chrome = {
   storage: { local, onChanged: event() },
   alarms: { create() {}, onAlarm: event() },
   contextMenus: { removeAll(cb) { cb?.(); }, create() {}, onClicked: event() },
   commands: { onCommand: event() },
-  runtime: { onInstalled: event(), onStartup: event(), onMessage: event(), getURL: p => `chrome-extension://fixture/${p}` },
+  runtime: { onInstalled: event(), onStartup: event(), onMessage: { addListener(fn) { onMessage = fn; } }, getURL: p => `chrome-extension://fixture/${p}` },
   tabs: { onUpdated: event(), onRemoved: event(), onCreated: event() },
   action: {}, sidePanel: { setPanelBehavior() {} }
 };
 const ctx = vm.createContext({ chrome, console, URL, crypto: webcrypto, setTimeout, clearTimeout, setInterval, clearInterval, importScripts() {} });
 vm.runInContext(fs.readFileSync(path.join(root, 'url-utils.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(root, 'collection-storage.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
 ctx.showActionFeedback = async () => {};
 ctx.notifyTab = async () => {};
+ctx.invalidatePendingSaves = async () => {};
 const page = name => ({ url: `https://fixture.test/${name}`, title: name, image: "", id: name });
 (async () => {
   store.laterOnItems = [page('delete'), page('keep'), page('recent')];
   store.laterOnCovers = { delete: 'data:delete', keep: 'data:keep' };
   store.laterOnOrder = { all: ['delete', 'keep'], project: ['delete', 'recent'] };
   store.laterOnCurrentItem = 'delete';
+  store.laterOnReadingPositions = { delete: 450, keep: 650 };
   let result = await ctx.mutateItems({ operation: 'delete', ids: ['delete', 'missing'] });
   assert.strictEqual(result.affected, 1);
   assert.deepStrictEqual(store.laterOnItems.map(it => it.id), ['keep', 'recent']);
   assert.deepStrictEqual(store.laterOnCovers, { keep: 'data:keep' });
   assert.deepStrictEqual(store.laterOnOrder, { all: ['keep'], project: ['recent'] });
   assert.strictEqual(store.laterOnCurrentItem, null);
+  assert.deepStrictEqual(store.laterOnReadingPositions, { keep: 650 });
 
   store.laterOnItems = [page('keep'), page('delete')];
   await Promise.all([
@@ -67,5 +73,62 @@ const page = name => ({ url: `https://fixture.test/${name}`, title: name, image:
   await ctx.mutateItems({ operation: 'update', ids: ['done'], patch: { status: 'done' } });
   assert.strictEqual(store.laterOnItems[0].doneAt, 123, '已读日期不因重复标记重置');
   await assert.rejects(ctx.mutateItems({ operation: 'invalid', ids: [] }), /Invalid/);
+  store.laterOnProjects = [{ id: "removed", name: "Removed" }, { id: "work", name: "Work" }];
+  store.laterOnItems = [{ ...page("inside"), projectId: "removed" }];
+  await Promise.all([
+    ctx.saveItem(page("new"), { silent: true }),
+    ctx.deleteProject("removed")
+  ]);
+  assert.deepStrictEqual(store.laterOnItems.map(it => it.title), ["new"]);
+  await assert.rejects(ctx.mutateItems({ operation: "update", ids: [store.laterOnItems[0].id], patch: { projectId: "removed" } }), /no longer available/);
+
+  store.laterOnItems = [{ ...page("cover"), image: "local://cover" }];
+  store.laterOnCovers = { cover: "data:image/jpeg;base64,old" };
+  const beforeCover = clone(store);
+  failWrite = true;
+  await assert.rejects(ctx.mutateItems({ operation: "update", ids: ["cover"], cover: "" }), /fixture write failure/);
+  assert.deepStrictEqual(store, beforeCover, "a failed update must preserve the old cover and its reference");
+  result = await ctx.mutateItems({ operation: "update", ids: ["cover"], cover: "data:image/jpeg;base64,new" });
+  assert.deepStrictEqual(clone(result), { ok: true, affected: 1 }, "a mutation returns a compact acknowledgement");
+  assert.strictEqual(store.laterOnCovers.cover, "data:image/jpeg;base64,new");
+  assert.strictEqual(store.laterOnItems[0].image, "local://cover");
+
+  store.laterOnReadingPositions = { cover: 800 };
+  store.laterOnDiag = { lastCoverTitle: "Example" };
+  const beforeClear = clone(store);
+  failWrite = true;
+  await assert.rejects(ctx.clearCollection(), /fixture write failure/);
+  assert.deepStrictEqual(store, beforeClear, "clear does not leave partial data on failure");
+  const requestClear = (url) => new Promise(resolve => {
+    if (onMessage({ type: "CLEAR_COLLECTION" }, { url }, resolve) !== true) resolve(undefined);
+  });
+  assert.strictEqual(await requestClear(chrome.runtime.getURL("library.html")), undefined);
+  assert.deepStrictEqual(store, beforeClear, "another extension page cannot clear the collection");
+  assert.strictEqual((await requestClear(chrome.runtime.getURL("settings.html"))).ok, true);
+  assert.deepStrictEqual(store.laterOnItems, []);
+  assert.deepStrictEqual(store.laterOnCovers, {});
+  assert.deepStrictEqual(store.laterOnReadingPositions, {});
+  assert.deepStrictEqual(store.laterOnDiag, {});
+  assert.strictEqual(store.laterOnProjects.length, 1, "clear preserves projects");
+  assert.ok(store.laterOnCollectionGeneration);
+  store.laterOnSettings.autoCleanEnabled = true;
+  store.laterOnItems = [page("ordered")];
+  await Promise.all([ctx.updateCollectionSettings({ autoCleanEnabled: false }), ctx.updateItemOrder("unfiled", ["ordered"])]);
+  assert.strictEqual(store.laterOnSettings.autoCleanEnabled, false, "a concurrent order write keeps the new cleanup setting");
+  assert.strictEqual(store.laterOnSettings.defaultSort, "custom");
+
+  const duplicateId = "dup";
+  store.laterOnItems = [
+    { ...page("old"), id: duplicateId, status: "done", doneAt: Date.now() - 40 * 86400000 },
+    { ...page("keep"), id: duplicateId, status: "unread" }
+  ];
+  store.laterOnCovers = { [duplicateId]: "data:existing" };
+  store.laterOnSettings.autoCleanEnabled = true;
+  await assert.rejects(ctx.mutateItems({ operation: "delete", ids: [duplicateId] }), /same ID/);
+  assert.strictEqual(store.laterOnItems.length, 2);
+  await ctx.purgeExpiredItems();
+  assert.deepStrictEqual(store.laterOnItems.map(item => item.title), ["keep"]);
+  assert.strictEqual(store.laterOnCovers[duplicateId], "data:existing");
+
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

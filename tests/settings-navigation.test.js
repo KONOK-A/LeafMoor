@@ -134,6 +134,7 @@ function makeChrome(window, store, extra = {}) {
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
     window.chrome = makeChrome(window, { laterOnSettings: { theme: "light" }, laterOnItems: [], laterOnProjects: [] }, logs);
+    require('./helpers/item-mutation')(window);
     window.eval(themeSource);
 
     // 记录「是不是走了浏览器后退」：jsdom 不会真的导航，所以这里替身 Tracking。
@@ -171,6 +172,7 @@ function makeChrome(window, store, extra = {}) {
     // 上一次进来时钻在某个项目里：点品牌标识要把它复位，否则「首页」还是那个项目。
     const store = { laterOnSettings: { theme: "light" }, laterOnItems: [], laterOnProjects: [], laterOnActiveProject: "work" };
     window.chrome = makeChrome(window, store, logs);
+    require('./helpers/item-mutation')(window);
     window.eval(themeSource);
     window.eval(settingsSource);
     await tick();
@@ -205,6 +207,7 @@ function makeChrome(window, store, extra = {}) {
     const { window } = dom;
     const store = { laterOnSettings: { autoCleanDays: 90 } };
     window.chrome = makeChrome(window, store);
+    require('./helpers/item-mutation')(window);
     window.eval(themeSource);
     window.eval(settingsSource);
     await tick();

@@ -1,59 +1,11 @@
-importScripts("url-utils.js", "reading-position-background.js");
+importScripts("url-utils.js", "collection-storage.js", "reading-position-background.js", "collection-backup.js");
 const normalizeUrl = LaterOnUrl.normalize;
 
 const STORAGE_KEY = "laterOnItems";
+const COLLECTION_GENERATION_KEY = "laterOnCollectionGeneration";
 const PROJECTS_KEY = "laterOnProjects";
 const SETTINGS_KEY = "laterOnSettings";
 const CURRENT_ITEM_KEY = "laterOnCurrentItem";
-// 后台保存只串行化读改写这一小段；网页抓取和提示不占用队列。
-// 每次提交都读取最新列表，避免批量抓取期间的单篇保存被旧快照覆盖。
-let itemWriteQueue = Promise.resolve();
-function queueItemWrite(task) {
-  const pending = itemWriteQueue.then(task);
-  itemWriteQueue = pending.catch(() => {});
-  return pending;
-}
-// 网页修改与删除共用添加/自动清理的队列，始终从最新存储按 id 修改。
-async function mutateItems({ operation, ids, patch = {} }) {
-  if (!["delete", "update"].includes(operation) || !Array.isArray(ids) || ids.some(id => typeof id !== "string")) {
-    throw new Error("Invalid item mutation");
-  }
-  return queueItemWrite(async () => {
-    const stored = await chrome.storage.local.get([STORAGE_KEY, COVERS_KEY, ORDER_KEY, CURRENT_ITEM_KEY]);
-    const original = stored[STORAGE_KEY] || [];
-    const targets = new Set(ids);
-    let affected = 0;
-    const nextItems = operation === "delete"
-      ? original.filter(item => { if (!targets.has(item.id)) return true; affected++; return false; })
-      : original.map(item => {
-        if (!targets.has(item.id)) return item;
-        affected++;
-        const next = { ...patch };
-        delete next.id;
-        if (next.status) {
-          next.read = next.status === "done";
-          next.doneAt = next.status === "done"
-            ? (item.status === "done" && Number(item.doneAt) ? item.doneAt : Date.now())
-            : null;
-        }
-        return { ...item, ...next };
-      });
-    const nextCovers = { ...(stored[COVERS_KEY] || {}) };
-    const write = { [STORAGE_KEY]: nextItems };
-    if (operation === "delete") {
-      for (const id of targets) delete nextCovers[id];
-      write[COVERS_KEY] = nextCovers;
-      write[ORDER_KEY] = Object.fromEntries(Object.entries(stored[ORDER_KEY] || {}).map(
-        ([scope, list]) => [scope, Array.isArray(list) ? list.filter(id => !targets.has(id)) : list]
-      ));
-      if (targets.has(stored[CURRENT_ITEM_KEY])) write[CURRENT_ITEM_KEY] = null;
-    }
-    // 一次提交网页、封面、顺序及当前阅读标记；失败时不返回成功结果。
-    await chrome.storage.local.set(write);
-    return { ok: true, items: nextItems, covers: nextCovers, affected };
-  });
-}
-
 async function usesEnglish() {
   try { return (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY]?.language === "en"; }
   catch { return false; }
@@ -63,7 +15,7 @@ const ORDER_KEY = "laterOnOrder";
 // 用户自己上传的封面（体积大）：单独一个键存放 { 收藏 id: dataURL }，
 // 收藏条目里只记 local://<id> 指针；清除过期收藏时要把对应封面也删掉。
 const COVERS_KEY = "laterOnCovers";
-// 「一键收藏」待处理的那一批标签页：临时存在 session 里（关掉浏览器就没了，不占磁盘）。
+// 待处理的收藏批次只在当前浏览器会话保留。
 const PENDING_KEY = "laterOnPendingBatch";
 // 上次用过的项目：下次弹窗时默认选中它。
 const LAST_PROJECT_KEY = "laterOnLastProjectId";
@@ -83,9 +35,15 @@ async function ensureTranslationCss(tabId) {
 // 页面跳转后注入的样式会失效、标签关闭后记录也没意义，这里及时清掉标记，
 // 保证下次提示时样式能重新注入（否则药丸会变成没有样式的裸文本）。
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === "loading" || typeof changeInfo.url === "string") injectedCssTabs.delete(tabId);
+  if (changeInfo.status === "loading" || typeof changeInfo.url === "string") {
+    injectedCssTabs.delete(tabId);
+    pendingMetadataPreviews.delete(tabId);
+  }
 });
-chrome.tabs.onRemoved.addListener((tabId) => injectedCssTabs.delete(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  injectedCssTabs.delete(tabId);
+  pendingMetadataPreviews.delete(tabId);
+});
 
 // ── 工具栏图标反馈 ──────────────────────────────────────────
 // 品牌图标保持干净，不再常驻显示“当前网页已收藏”的 ✓；只有用户主动收藏时的
@@ -209,13 +167,13 @@ chrome.omnibox?.onInputEntered?.addListener((text, disposition) => {
 // 这里把「是否收到按键 / 执行结果 / 报错」记到本地，设置页会展示出来，
 // 一眼就能判断到底是按键没到达扩展，还是扩展执行时出错了。
 const DIAG_KEY = "laterOnDiag";
-async function recordDiag(patch) {
-  try {
-    const stored = await chrome.storage.local.get(DIAG_KEY);
+function recordDiag(patch, expectedGeneration) {
+  return queueItemWrite(async () => {
+    const keys = expectedGeneration === undefined ? [DIAG_KEY] : [DIAG_KEY, COLLECTION_GENERATION_KEY];
+    const stored = await chrome.storage.local.get(keys);
+    if (expectedGeneration !== undefined && (stored[COLLECTION_GENERATION_KEY] ?? 0) !== expectedGeneration) return;
     await chrome.storage.local.set({ [DIAG_KEY]: { ...(stored[DIAG_KEY] || {}), ...patch } });
-  } catch {
-    // 诊断信息写不进去不影响主流程。
-  }
+  }).catch(() => {});
 }
 
 // ── 右键菜单：不依赖快捷键的备用入口 ────────────────────────
@@ -289,61 +247,6 @@ chrome.runtime.onStartup.addListener(() => {
 // ── 自动清除过期的「已读」收藏 ────────────────────────────────
 // 默认关闭。开启后，从「标为已读的那一天」起算，超过设定天数就自动删掉。
 const CLEAN_ALARM = "laterOnAutoClean";
-const DAY_MS = 24 * 60 * 60 * 1000;
-const CLEAN_MIN_DAYS = 30;
-const CLEAN_MAX_DAYS = 180;
-const CLEAN_DEFAULT_DAYS = 30;
-
-function normalizeCleanDays(value) {
-  const days = Number(value);
-  if (!Number.isFinite(days)) return CLEAN_DEFAULT_DAYS;
-  return Math.min(CLEAN_MAX_DAYS, Math.max(CLEAN_MIN_DAYS, Math.round(days)));
-}
-
-// 兼容老数据：1.40 之前没有 status 字段，只有 read 布尔。
-function isDoneItem(item) {
-  if (!item) return false;
-  if (item.status) return item.status === "done";
-  return item.read === true;
-}
-
-async function purgeExpiredItems() {
-  return queueItemWrite(purgeExpiredItemsNow);
-}
-
-async function purgeExpiredItemsNow() {
-  try {
-    const stored = await chrome.storage.local.get([STORAGE_KEY, ORDER_KEY, SETTINGS_KEY, COVERS_KEY]);
-    const settings = stored[SETTINGS_KEY];
-    if (settings?.autoCleanEnabled !== true) return 0;
-    const items = stored[STORAGE_KEY] || [];
-    const days = normalizeCleanDays(settings.autoCleanDays);
-    const cutoff = Date.now() - days * DAY_MS;
-    // 没有 doneAt 的（本版本之前就标成已读的老收藏）一律不动，避免升级后误删一片。
-    const expiredIds = new Set(
-      items.filter((item) => isDoneItem(item) && Number(item.doneAt) > 0 && Number(item.doneAt) < cutoff)
-        .map((item) => item.id)
-    );
-    if (!expiredIds.size) return 0;
-    const kept = items.filter((item) => !expiredIds.has(item.id));
-    const orders = stored[ORDER_KEY] || {};
-    const nextOrders = {};
-    for (const [scope, list] of Object.entries(orders)) {
-      nextOrders[scope] = Array.isArray(list) ? list.filter((id) => !expiredIds.has(id)) : list;
-    }
-    // 过期收藏删掉了，它们自己上传的封面也要跟着删，别在存储里占地方。
-    const covers = stored[COVERS_KEY] || {};
-    const nextCovers = {};
-    for (const [id, data] of Object.entries(covers)) {
-      if (!expiredIds.has(id)) nextCovers[id] = data;
-    }
-    await chrome.storage.local.set({ [STORAGE_KEY]: kept, [ORDER_KEY]: nextOrders, [COVERS_KEY]: nextCovers });
-    return expiredIds.size;
-  } catch {
-    return 0;
-  }
-}
-
 // 定时跑：服务worker 会被浏览器回收，用 alarms 才能在后台稳定触发。
 // 每 12 小时扫一次（粒度足够，删除时间差半天不影响体验）。
 if (chrome.alarms) {
@@ -356,8 +259,14 @@ if (chrome.alarms) {
 purgeExpiredItems().catch(() => {});
 // 开启自动清除或调整天数后立即生效（不用等下一次定时）。
 chrome.storage.onChanged?.addListener((changes, area) => {
-  if (area === "local" && changes[SETTINGS_KEY]) purgeExpiredItems().catch(() => {});
-  if (area === "local" && changes[SETTINGS_KEY]) resetActionAppearance().catch(() => {});
+  const change = area === "local" && changes[SETTINGS_KEY];
+  if (!change) return;
+  const previous = change.oldValue || {};
+  const next = change.newValue || {};
+  if (next.autoCleanEnabled === true && (previous.autoCleanEnabled !== true || previous.autoCleanDays !== next.autoCleanDays)) {
+    purgeExpiredItems().catch(() => {});
+  }
+  if (previous.language !== next.language) resetActionAppearance().catch(() => {});
 });
 
 // ── 新标签页劫持（已移除）──
@@ -366,7 +275,7 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_SAVE_ALL) {
-    saveAllTabsInWindow("menu").catch((error) => reportFailure(error));
+    saveAllTabsInWindow("menu", tab?.windowId).catch((error) => reportFailure(error));
   } else if (info.menuItemId === MENU_SAVE_PAGE && tab?.id) {
     quickSave(tab, "menu").catch((error) => reportFailure(error));
   }
@@ -381,25 +290,51 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 ensureLegacyCleanup().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.type === "MUTATE_ITEMS") {
-    mutateItems(message)
+  if (!message || typeof message.type !== "string") return;
+  const page = _sender?.url?.split(/[?#]/, 1)[0];
+  const handlers = {
+    MUTATE_ITEMS: () => mutateItems(message),
+    DELETE_PROJECT: () => deleteProject(message.id),
+    UPDATE_PROJECT: () => updateProject(message.id, message.patch),
+    REORDER_PROJECTS: () => reorderProjects(message.ids),
+    TOGGLE_PROJECT_PIN: () => toggleProjectPin(message.id),
+    ORDER_ITEMS: () => updateItemOrder(message.scope, message.ids),
+    MIGRATE_COLLECTION: () => migrateCollectionItems(message.withDates === true),
+    CLEAR_COLLECTION: () => clearCollection(),
+    UPDATE_SETTINGS: () => updateCollectionSettings(message.patch)
+  };
+  if (Object.hasOwn(handlers, message?.type)) {
+    const allowed = message.type === "CLEAR_COLLECTION"
+      ? page === chrome.runtime.getURL("settings.html")
+      : (message.type === "UPDATE_SETTINGS" && page === chrome.runtime.getURL("settings.html"))
+        || page === chrome.runtime.getURL("library.html")
+        || (page === chrome.runtime.getURL("sidepanel.html")
+          && ["MUTATE_ITEMS", "MIGRATE_COLLECTION", "ORDER_ITEMS"].includes(message.type));
+    if (!allowed) return;
+    Promise.resolve().then(handlers[message.type])
       .then(sendResponse)
       .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   }
-  if (message.type === "SAVE_ITEM") {
-    saveItem(message.item)
+  if (message.type === "IMPORT_COLLECTION_BACKUP") {
+    LaterOnCollectionBackup.importFile(message, _sender)
       .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: error.message }));
+      .catch(() => sendResponse({ ok: false, error: "backup-write-failed" }));
     return true;
   }
   if (message.type === "OPEN_LIBRARY") {
+    if (page !== chrome.runtime.getURL("sidepanel.html")) return;
     openLibrary(message.context)
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
   // 「选择项目」窗口点了确认：先回执让它马上关闭，再在后台继续收藏。
+  if (message.type === "GET_BATCH_PICKER") {
+    getBatchPicker(message.batchId, _sender).then(sendResponse)
+      .catch(() => pickerUnavailable().then(sendResponse));
+    return true;
+  }
   if (message.type === "CONFIRM_BATCH_SAVE") {
     let replied = false;
     const reply = (payload) => {
@@ -411,47 +346,43 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // 窗口已经关掉时端口可能已断开，忽略即可。
       }
     };
-    confirmBatchSave(message.projectId || null, reply)
+    confirmBatchSave(message.batchId, _sender, message.projectId || null, reply)
       .then((result) => reply(result && result.ok === false ? result : { ok: true }))
       .catch((error) => reply({ ok: false, error: String(error?.message || error) }));
     return true;
   }
   if (message.type === "CANCEL_BATCH_SAVE") {
-    cancelPendingBatch()
+    cancelPendingBatch(message.batchId, _sender)
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
-  // 网页里的选项目浮层点了「新建」：统一由后台写库，保证数据和收藏库一致。
+  // 确认窗口和收藏库共用后台的项目写入流程。
   if (message.type === "CREATE_PROJECT") {
-    createProject(message.name)
-      .then(sendResponse)
+    (async () => {
+      const libraryUrl = chrome.runtime.getURL("library.html");
+      if (_sender?.url?.split(/[?#]/)[0] !== libraryUrl &&
+          !await queueItemWrite(() => getPendingBatch(message.batchId, _sender))) {
+        return pickerUnavailable();
+      }
+      return createProject(message.name);
+    })().then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
-  // 弹窗 / 侧栏要显示「当前网页」的标题封面摘要时，统一由后台来抓。
-  // 这样全网只有一份提取逻辑，不会出现「改了一处、另一处还是旧行为」。
+  // 侧栏预览只读取已加载的文档。主动收藏另行补全缺失的元数据。
   if (message.type === "EXTRACT_METADATA") {
-    extractTabMetadataById(message.tabId)
-      .then((response) => {
-        // 记一笔「封面是从哪一层拿到的」，方便在设置页排查抓不到封面的站点。
-        if (response?.ok) {
-          recordDiag({
-            lastCoverFrom: response.metadata?.imageFrom || "none",
-            lastTitleFrom: response.metadata?.titleFrom || "none",
-            lastCoverTitle: String(response.metadata?.title || "").slice(0, 60),
-            lastCoverAt: Date.now()
-          });
-        }
-        sendResponse(response);
-      })
+    if (page !== chrome.runtime.getURL("sidepanel.html")) return;
+    extractTabMetadataById(message.tabId, message.url)
+      .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
   // 侧边栏 / 工具栏小窗口里的「收藏当前网页」按钮。
   // 交给后台统一处理，这样它们和快捷键走的是同一条链路——
-  // 设置里打开「收藏单篇前先选项目」时，点按钮同样会先弹浮层，而不是直接收藏。
+  // 开启「收藏单篇前先选项目」后，按钮也会打开项目选择窗口。
   if (message.type === "QUICK_SAVE_TAB") {
+    if (page !== chrome.runtime.getURL("sidepanel.html")) return;
     (async () => {
       try {
         const tab = message.tabId
@@ -462,7 +393,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           return;
         }
         const result = await quickSave(tab, message.source || "panel");
-        // result.pending 为真 = 已经弹出选项目浮层，真正的收藏要等用户确认。
+        // pending 表示项目选择窗口已经打开，收藏会在用户确认后开始。
         sendResponse({ ok: true, ...(result || {}) });
       } catch (error) {
         sendResponse({ ok: false, error: String(error?.message || error) });
@@ -488,7 +419,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 async function handleCommand(command, commandTab) {
   // 「收藏当前窗口所有标签页」不依赖当前激活页是否为网页，单独处理。
   if (command === "save-all-tabs") {
-    await saveAllTabsInWindow();
+    await saveAllTabsInWindow("shortcut", commandTab?.windowId);
     return;
   }
 
@@ -513,21 +444,17 @@ async function handleCommand(command, commandTab) {
 }
 
 async function quickSave(tab, source = "shortcut") {
+  const generation = await getCollectionGeneration();
   const en = await usesEnglish();
-  // 设置里打开了「收藏单篇前先选项目」：跟整窗收藏走同一套流程——
-  // 只在当前网页里弹出选项目浮层，用户选好之后再真正开始收藏。
   if (await shouldAskFolderForSingle()) {
-    const storedItems = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] || [];
-    const knownUrls = new Set(storedItems.map((entry) => normalizeUrl(entry.url)));
-    const savedCount = knownUrls.has(normalizeUrl(tab.url || "")) ? 1 : 0;
     await recordDiag({
       lastTrigger: source,
       lastStage: "等待选择项目",
       lastStageAt: Date.now(),
       lastRunAt: Date.now(),
       lastTabCount: 1
-    });
-    return askFolderThenSave({ tabs: [tab], source, activeTab: tab, savedCount });
+    }, generation);
+    return askFolderThenSave({ tabs: [tab], source, activeTab: tab, generation });
   }
 
   // 统一走 extractTabMetadata：它会在抓取前处理抖音「站内切换视频」的滞后问题，
@@ -543,20 +470,20 @@ async function quickSave(tab, source = "shortcut") {
     source: meta.source || safeHostname(fallbackUrl),
     url: meta.url || fallbackUrl
   };
-  const saved = await saveItem(baseItem);
+  const saved = await saveItem(baseItem, { generation });
   // 记一笔封面来源（设置页的「自检」会显示），万一某个站点抓不到封面就知道卡在哪层。
   await recordDiag({
     lastCoverFrom: meta.imageFrom || "none",
     lastTitleFrom: meta.titleFrom || "none",
     lastCoverTitle: String(baseItem.title || "").slice(0, 60),
     lastCoverAt: Date.now()
-  });
+  }, generation);
   const message = saved.refreshed
-    ? (en ? `Details updated: ${pillTitle(baseItem.title)}` : `已更新信息：${pillTitle(baseItem.title)}`)
+    ? (en ? "Page details updated" : "已更新网页信息")
     : saved.duplicated
       ? (en ? "This page is already added" : "这个网页已经添加过了")
-      : (en ? `Added: ${pillTitle(baseItem.title)}` : `已添加：${pillTitle(baseItem.title)}`);
-  await showPagePills(tab.id, [message]).catch(() => {});
+      : (en ? "Page added" : "已添加网页");
+  await notifyTab(tab, message);
   // 把结果回传，好让侧边栏 / 工具栏小窗口的按钮显示正确的字样。
   return { ok: true, duplicated: !!saved.duplicated, refreshed: !!saved.refreshed, updated: !!saved.updated };
 }
@@ -607,7 +534,7 @@ async function reportFailure(error) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id && isWebUrl(tab.url)) {
-      await showPagePills(tab.id, [en ? `Failed: ${pillTitle(message)}` : `操作失败：${pillTitle(message)}`]);
+      await showPagePills(tab.id, [en ? "Couldn’t add the page. Try again." : "添加网页失败，请重试"]);
     }
   } catch {
     // 页面不支持注入时只保留角标提示。
@@ -663,12 +590,6 @@ async function showPagePills(tabId, messages) {
     },
     args: [shown, overflow, en ? `${overflow} more added` : `还有 ${overflow} 篇已添加`]
   });
-}
-
-// 把一条标题压缩成适合放进药丸的单行短文本。
-function pillTitle(text) {
-  const clean = (text || "").replace(/\s+/g, " ").trim();
-  return clean.length > 44 ? `${clean.slice(0, 44)}…` : clean;
 }
 
 // 判断一条已有收藏的文案是不是「没意义的占位值」——空、或者只是站点通用名
@@ -776,8 +697,10 @@ async function resolveProject(projectId) {
 }
 
 async function saveItem(item, options = {}) {
+  const generation = options.generation ?? await getCollectionGeneration();
   const saved = await queueItemWrite(async () => {
-    const result = await chrome.storage.local.get(STORAGE_KEY);
+    const result = await chrome.storage.local.get([STORAGE_KEY, COLLECTION_GENERATION_KEY]);
+    if ((result[COLLECTION_GENERATION_KEY] ?? 0) !== generation) throw new Error("Collection was cleared");
     const items = result[STORAGE_KEY] || [];
     const normalizedUrl = normalizeUrl(item.url);
     const index = items.findIndex((entry) => normalizeUrl(entry.url) === normalizedUrl);
@@ -816,17 +739,18 @@ async function saveItem(item, options = {}) {
 
 // ── 一键收藏所有标签 ────────────────────────────────────────
 // 入口：快捷键 Alt+Shift+1 或右键菜单。
-// 默认先在当前网页里弹出「选择项目」浮层，选好项目后再真正开始收藏，
+// 默认先打开扩展的项目选择窗口，选好项目后再开始收藏，
 // 这样收进来的文章直接归到对应项目，不用事后手动整理。
 // 若在设置里关掉了「先选项目」，则直接用上次用过的项目开始收藏。
-async function saveAllTabsInWindow(source = "shortcut") {
-  // 每一步都记一笔：万一中途卡住或失败，去设置页就能看出停在哪一步。
-  const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch });
+async function saveAllTabsInWindow(source = "shortcut", windowId) {
+  let generation;
+  const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch }, generation);
 
   try {
+    generation = await getCollectionGeneration();
     await stage({ lastStage: "开始", lastRunAt: Date.now() });
 
-    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const tabs = await chrome.tabs.query(windowId == null ? { currentWindow: true } : { windowId });
     const targets = tabs.filter((tab) => isWebUrl(tab.url));
     await stage({ lastStage: "读取标签页", lastTabCount: targets.length });
 
@@ -840,7 +764,7 @@ async function saveAllTabsInWindow(source = "shortcut") {
         lastError: "当前窗口没有可添加的网页",
         lastErrorAt: Date.now(),
         lastResultAt: Date.now()
-      });
+      }, generation);
       await showActionError();
       return { ok: false, added: 0, duplicated: 0 };
     }
@@ -852,35 +776,26 @@ async function saveAllTabsInWindow(source = "shortcut") {
     // 免得拿一个不存在的 id 去收藏、或在浮层里默认选中一个已经没了的项目。
     const remembered = await resolveProject(savedProject);
 
-    // 这一批里有多少个网页已经收藏过？
-    // 用来在浮层里提前说清楚：「已收藏的会被一起搬过来」，免得用户以为重复的会被跳过、
-    // 回头还得手动整理一遍。（按网址去重后统计，同一篇在多个标签页里只算一个。）
-    const storedItems = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] || [];
-    const knownUrls = new Set(storedItems.map((entry) => normalizeUrl(entry.url)));
-    const batchUrls = new Set(targets.map((tab) => normalizeUrl(tab.url)));
-    let savedCount = 0;
-    for (const url of batchUrls) if (knownUrls.has(url)) savedCount += 1;
-
     // 用户关掉了「先选项目」：直接用上次用过的项目开始。
     if (settings.askFolderOnBatch === false) {
       await stage({ lastStage: "开始添加（未启用项目选择）" });
       return runBatchSave({
         tabs: targets,
         source,
-        notifyTabId: activeTab?.id,
+        notifySource: activeTab,
         projectId: remembered.id,
-        projectName: remembered.name
+        generation
       });
     }
 
     await stage({ lastStage: "等待选择项目", lastTabCount: targets.length });
-    return askFolderThenSave({ tabs: targets, source, activeTab, savedCount, remembered });
+    return askFolderThenSave({ tabs: targets, source, activeTab, remembered, generation });
   } catch (error) {
     await recordDiag({
       lastStage: "失败",
       lastError: String(error?.message || error),
       lastErrorAt: Date.now()
-    }).catch(() => {});
+    }, generation).catch(() => {});
     await showActionError();
     return { ok: false, added: 0, duplicated: 0 };
   }
@@ -893,440 +808,285 @@ async function shouldAskFolderForSingle() {
   return settings.askFolderOnSingle === true && settings.askFolderOnSingleOptIn === true;
 }
 
-// 把这一批标签页暂存起来，弹出「选项目」浮层，等用户选好再真正收藏。
-// 单篇收藏和整窗收藏共用这一段，所以两条路径的体验完全一致：
-// 都是先选项目 → 再抓取收藏 → 已收藏过的会被搬进所选项目。
-async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, savedCount = 0, remembered = null }) {
-  const targets = tabs || [];
-  const last = remembered || (await resolveProject((await chrome.storage.local.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY] || ""));
-
-  // 先把这一批标签页暂存起来，等用户在浮层里选好项目（或新建一个）再真正开始。
-  await chrome.storage.session.set({
-    [PENDING_KEY]: {
-      createdAt: Date.now(),
-      source,
-      notifyTabId: activeTab?.id ?? null,
-      projectId: last.id || "",
-      savedCount,
-      tabs: targets.map((tab) => ({
-        id: tab.id,
-        url: tab.url,
-        title: tab.title || tab.url,
-        favIconUrl: tab.favIconUrl || "",
-        discarded: !!tab.discarded,
-        status: tab.status || "",
-        windowId: tab.windowId
-      }))
-    }
-  });
-
-  // 选择项目只允许使用网页内浮层，不再创建任何独立窗口。
-  // 首次注入可能正撞上页面跳转，短暂等一下再重试一次；共享 UI 会先移除旧宿主，
-  // 因此即使第一次稍后恢复，页面上最终也只会保留一个浮层。
-  const pickerPayload = { tabs: targets, projectId: last.id, savedCount };
-  let shown = await showPickerOverlay(activeTab, pickerPayload);
-  if (!shown && activeTab?.id && isWebUrl(activeTab.url)) {
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    shown = await showPickerOverlay(activeTab, pickerPayload);
-  }
-  if (!shown) {
-    const en = await usesEnglish();
-    const message = isWebUrl(activeTab?.url)
-      ? (en ? "Couldn’t open the project picker. Wait for the page to finish loading and try again." : "没能打开项目选择框，请等页面加载完成后再试")
-      : (en ? "The project picker can’t open on this page. Switch to a regular web page and try again." : "当前页面不支持网页内选择框，请切到普通网页后再试");
-    await recordDiag({
-      lastStage: "网页内选择框未打开",
-      lastStageAt: Date.now(),
-      lastError: message,
-      lastErrorAt: Date.now()
-    });
-    // 能注入提示时沿用收藏通知药丸；连提示也注入不了时才用工具栏角标示警。
-    const explained = activeTab?.id && isWebUrl(activeTab.url)
-      ? await withTimeout(
-          showPagePills(activeTab.id, [{ text: message, kind: "skip" }]).then(() => true),
-          900,
-          false
-        )
-      : false;
-    if (!explained) await showActionError();
-    return { ok: false, pending: false, tabCount: targets.length, error: message };
-  }
-  return { ok: true, pending: true, tabCount: targets.length };
+async function getCollectionGeneration() {
+  const stored = await chrome.storage.local.get(COLLECTION_GENERATION_KEY);
+  return stored[COLLECTION_GENERATION_KEY] ?? 0;
 }
 
-// 真正执行「一篇一篇收藏」。
-// 处理方式：**一篇一篇来**（顺序执行），而不是同时开好几个。原因有三：
-//  1. 同时抓取多个页面会互相抢资源，有的页面还没渲染完就被读取，封面/摘要就会抓不到；
-//  2. 顺序处理可以「完成一篇就立刻通知一篇」，进度马上看得见，感知上快得多；
-//  3. 某一篇卡住（未加载完、被冻结）只影响它自己，不会拖住后面的标签。
-// 与单篇收藏一样抓取标题 / 摘要 / 封面 / 图标；不抓取正文；已收藏过的网址自动去重。
-async function runBatchSave({ tabs, source = "shortcut", notifyTabId = null, projectId = null, projectName = "" }) {
-  const en = await usesEnglish();
-  // 每一步都记一笔：万一中途卡住或失败，去设置页就能看出停在哪一步。
-  const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch });
-  // 通知统一发到「按下快捷键那一刻的活动标签页」——因为选择项目的小窗口会抢走焦点，
-  // 此时「当前活动标签页」已经变成那个弹窗了。
-  const notify = (text, kind = "") => notifyTab(notifyTabId, text, kind);
-  // 这一批要存进哪个项目（用于提示文案）。
-  const folderLabel = projectName || (en ? "Inbox" : "等待整理");
-  // 只收一篇时（设置里打开了「收藏单篇前先选项目」）提示从简：
-  // 跟以前「一键收藏」一样只弹一条结果，不再多出「开始收藏」「全部完成」两条。
-  const single = (tabs || []).length === 1;
+const BATCH_PICKER_TTL = 10 * 60 * 1000;
+const BATCH_SAVE_CHUNK_SIZE = 4;
 
-  try {
-    const targets = tabs || [];
-    if (!targets.length) {
-      await recordDiag({
-        lastStage: "结束（没有可添加的网页）",
-        lastError: "这一批里没有可添加的网页",
-        lastErrorAt: Date.now(),
-        lastResultAt: Date.now()
-      });
-      await showActionError();
-      return { ok: false, added: 0, duplicated: 0 };
-    }
-
-    // 用上一条新增记录定位插入处，保持标签顺序，同时保留期间的新收藏。
-    const base = Date.now();
-    let previousAddedId = null;
-    let added = 0;
-    let duplicated = 0;
-    let movedCount = 0;
-    let enriched = 0;
-    let degraded = 0;
-
-    // 收多篇时才播报「开始」；收一篇时静悄悄抓，最后只弹一条结果提示。
-    if (!single) await notify(en ? `Adding ${targets.length} tabs → ${folderLabel}` : `开始添加 ${targets.length} 个标签页 → ${folderLabel}`);
-
-    for (let i = 0; i < targets.length; i += 1) {
-      const tab = targets[i];
-      await stage({
-        lastStage: "逐个添加中",
-        lastProgress: `${i + 1}/${targets.length}`,
-        lastAdded: added,
-        lastDuplicated: duplicated
-      });
-
-      // ① 抓取这一篇的标题 / 摘要 / 封面 / 图标（最多等 3 秒）。
-      const meta = await extractTabMetadata(tab);
-
-      // 单篇收藏时记一笔封面来源，设置页的「最近一次抓取来源」才不会断更。
-      if (single) {
-        await recordDiag({
-          lastCoverFrom: meta.imageFrom || "none",
-          lastTitleFrom: meta.titleFrom || "none",
-          lastCoverTitle: String(meta.title || "").slice(0, 60),
-          lastCoverAt: Date.now()
-        });
-      }
-
-      const saved = await queueItemWrite(async () => {
-        const stored = await chrome.storage.local.get(STORAGE_KEY);
-        const items = stored[STORAGE_KEY] || [];
-        const key = normalizeUrl(meta.url);
-        const existing = items.find((entry) => normalizeUrl(entry.url) === key);
-        if (existing) {
-          const refreshed = mergeDuplicateMetadata(existing, meta);
-          const target = projectId || null;
-          const moved = (existing.projectId || null) !== target;
-          if (moved) existing.projectId = target;
-          if (refreshed || moved) await chrome.storage.local.set({ [STORAGE_KEY]: items });
-          return { record: existing, duplicated: true, refreshed, moved };
-        }
-        const record = {
-          id: crypto.randomUUID(),
-          title: meta.title || meta.url,
-          description: meta.description || "暂无摘要",
-          image: meta.image || "",
-          favicon: meta.favicon || "",
-          source: meta.source || safeHostname(meta.url),
-          projectId,
-          url: meta.url,
-          savedAt: base - i,
-          status: "unread"
-        };
-        const previousIndex = previousAddedId ? items.findIndex((entry) => entry.id === previousAddedId) : -1;
-        items.splice(previousIndex + 1, 0, record);
-        await chrome.storage.local.set({ [STORAGE_KEY]: items });
-        return { record, duplicated: false };
-      });
-      const { record, refreshed, moved } = saved;
-      if (saved.duplicated) {
-        duplicated += 1;
-        if (isIncomplete(record)) degraded += 1;
-        if (refreshed || moved) {
-          if (refreshed) enriched += 1;
-          if (moved) movedCount += 1;
-          const title = pillTitle(record.title || meta.title);
-          const text = moved
-            ? (en
-              ? (refreshed ? `Moved to “${folderLabel}” and updated: ${title}` : `Moved to “${folderLabel}”: ${title}`)
-              : (refreshed ? `已移到「${folderLabel}」并更新信息：${title}` : `已移到「${folderLabel}」：${title}`))
-            : (en ? `Details updated: ${title}` : `已更新信息：${title}`);
-          await notify(text, moved ? "move" : "");
-        } else {
-          await notify(en ? `Already added: ${pillTitle(meta.title)}` : `已添加过：${pillTitle(meta.title)}`, "skip");
-        }
-        continue;
-      }
-      previousAddedId = record.id;
-
-      added += 1;
-      if (isIncomplete(record)) degraded += 1;
-      // ③ 成功一篇就通知一篇，并顺手更新角标数字（切到别的标签页也看得到进度）。
-      await showActionFeedback(`+${added}`, "#2f9e44", 2600);
-      await notify(en ? `Added: ${pillTitle(record.title)}` : `已添加：${pillTitle(record.title)}`);
-    }
-
-    // 收尾：角标停一会儿再清掉，页面上再补一条总结。
-    await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", 2600);
-
-    // 收尾总结：把「新收进来的」和「已收藏过、这次搬了家 / 本来就在这儿」的都说清楚。
-    const summary = (() => {
-      if (added > 0) {
-        const parts = [en ? `${added} added` : `新增 ${added} 篇`];
-        if (movedCount > 0) parts.push(en ? `${movedCount} existing pages moved to “${folderLabel}”` : `${movedCount} 篇已添加网页移入「${folderLabel}」`);
-        const stayed = duplicated - movedCount;
-        if (stayed > 0) parts.push(en ? `${stayed} already in “${folderLabel}”` : `${stayed} 篇本来就在「${folderLabel}」`);
-        return en ? `Done: ${parts.join(" · ")}` : `全部完成：${parts.join("，")}`;
-      }
-      if (movedCount > 0) return en ? `Done: moved ${movedCount} existing pages to “${folderLabel}”` : `全部完成：把 ${movedCount} 篇已添加网页移入「${folderLabel}」`;
-      if (enriched > 0) return en ? `Done: updated ${enriched} pages` : `全部完成：更新了 ${enriched} 篇的信息`;
-      return en ? "All of these pages were already added" : "这些网页都已经添加过了";
-    })();
-    // 收一篇时结果已经在上面那条提示里说清楚了，不再重复播报总结。
-    if (!single) {
-      await notify(summary);
-      if (degraded > 0) {
-        await notify(en ? `${degraded} saves have no cover or summary` : `有 ${degraded} 篇没有封面或摘要`, "skip");
-      }
-    }
-
-    await stage({
-      lastStage: "完成",
-      lastAdded: added,
-      lastDuplicated: duplicated,
-      lastMoved: movedCount,
-      lastEnriched: enriched,
-      lastDegraded: degraded,
-      lastError: "",
-      lastResultAt: Date.now()
-    });
-    return { ok: true, added, duplicated, moved: movedCount, enriched, degraded };
-  } catch (error) {
-    // 任何一步抛错都要留下痕迹，避免再次出现「按了没反应、也不知道为什么」。
-    await recordDiag({
-      lastStage: "失败",
-      lastError: String(error?.message || error),
-      lastErrorAt: Date.now()
-    }).catch(() => {});
-    await showActionError();
-    return { ok: false, added: 0, duplicated: 0 };
-  }
+function pickerUrl(batchId) {
+  return chrome.runtime.getURL("batch-picker.html") + "#" + batchId;
 }
 
-// ── 网页内的「选择项目」浮层 ──────────────────────────────
-// 在用户当前所在的网页里直接弹出一个居中浮层（不新开窗口），选好项目再开始收藏。
-// 内容全部放在 Shadow DOM 里，页面自身的 CSS 影响不到它，所以视觉可以和扩展界面
-// 完全保持一致（同一套圆角、阴影、渐变按钮、深色模式）。
-// 页面正在跳转、冻结或渲染进程短暂无响应时，executeScript 可能一直不返回。
-// 选项目浮层不能跟着无限等待：到点就交回 false，让调用方重试网页内浮层。
-const PICKER_INJECT_TIMEOUT_MS = 1600;
-const PICKER_VERIFY_TIMEOUT_MS = 700;
-const pickerRunByTab = new Map();
-
-async function showPickerOverlay(tab, payload) {
-  if (!tab?.id || !isWebUrl(tab.url)) return false;
-  const runId = (pickerRunByTab.get(tab.id) || 0) + 1;
-  pickerRunByTab.set(tab.id, runId);
-  try {
-    const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY, COVERS_KEY]);
-    const projects = stored[PROJECTS_KEY] || [];
-    const items = stored[STORAGE_KEY] || [];
-    const settings = stored[SETTINGS_KEY] || {};
-    const covers = stored[COVERS_KEY] || {};
-
-    // 每个项目下已有多少篇：给用户一个参考。
-    const counts = new Map();
-    let unfiled = 0;
-    for (const item of items) {
-      if (item.projectId) counts.set(item.projectId, (counts.get(item.projectId) || 0) + 1);
-      else unfiled += 1;
-    }
-    // 项目的封面：优先用用户「编辑项目」时上传的自定义封面（data URL，离线也能显示），
-    // 没有才取该项目里第一篇「有图」的收藏。浮层里每行左侧就显示这张缩略图——
-    // 和全屏左侧栏项目行是同一套逻辑（library.js 的 projectCoverFor），两处永远一致。
-    const coverFor = (projectId) => {
-      const project = projects.find((p) => p.id === projectId);
-      if (project?.cover) return project.cover;
-      const inProject = items.filter((it) => (it.projectId || "") === projectId);
-      for (const it of inProject) {
-        // 条目上存的是 local://<id> 指针，真正的图在 covers 里；老数据可能还是 data: / 远程 URL。
-        if (it.id && covers[it.id]) return covers[it.id];
-        const image = typeof it.image === "string" ? it.image : "";
-        if (image.startsWith("local://")) {
-          const data = covers[image.slice(8)];
-          if (data) return data;
-        } else if (image) {
-          return image;
-        }
-      }
-      return null;
-    };
-    const folders = [
-      { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: unfiled, cover: coverFor("") },
-      ...projects.filter((project) => !project.archived).map((project) => ({ id: project.id, name: project.name, count: counts.get(project.id) || 0, cover: coverFor(project.id) }))
-    ];
-
-    // 默认选中上次用过的项目；它如果已被删掉就退回「待整理」。
-    let selected = payload?.projectId || "";
-    if (selected && !folders.some((folder) => folder.id === selected)) selected = "";
-
-    const pickerPayload = {
-      theme: settings.theme || "light",
-      language: settings.language === "en" ? "en" : "zh-CN",
-      selected,
-      savedCount: payload?.savedCount || 0,
-      folders,
-      pages: (payload?.tabs || []).map((entry) => ({ title: entry.title || entry.url, url: entry.url }))
-    };
-    // files 注入不能直接带 args：先把很小的配置放进一个一次性 JSON 节点，
-    // 再执行真正的 UI 文件。用 DOM 传递比依赖两次注入共享全局变量更稳。
-    // 配置节点和 UI 文件可以并行注入：content-folder-picker.js 会监听配置就绪事件，
-    // 即使两条注入的先后顺序不同，也能在两者都到位后立即打开浮层。
-    const [payloadInjected, uiInjected] = await Promise.all([
-      withTimeout(
-        chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: (value, id) => {
-            const previous = Number(globalThis.__laterOnPickerRunId || 0);
-            if (previous > id) return;
-            globalThis.__laterOnPickerRunId = id;
-            const nodeId = "lateron-picker-payload-data";
-            document.getElementById(nodeId)?.remove();
-            const node = document.createElement("script");
-            node.id = nodeId;
-            node.type = "application/json";
-            node.textContent = JSON.stringify(value);
-            document.documentElement.appendChild(node);
-            document.dispatchEvent(new CustomEvent("lateron-picker-payload-ready"));
-          },
-          args: [pickerPayload, runId]
-        }),
-        PICKER_INJECT_TIMEOUT_MS,
-        null
-      ),
-      withTimeout(
-        chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          // picker-ui.js 先注入（提供 window.openFolderPicker），content-folder-picker.js 再调用它。
-          files: ["picker-ui.js", "content-folder-picker.js"]
-        }),
-        PICKER_INJECT_TIMEOUT_MS,
-        null
-      )
-    ]);
-    if (!Array.isArray(uiInjected)) return false;
-    if (!Array.isArray(payloadInjected)) return false;
-    if (pickerRunByTab.get(tab.id) !== runId) return false;
-
-    // executeScript 成功只代表文件执行完，不代表浮层一定留在页面上。
-    // 页面恰好导航、DOM 被站点重建、共享 UI 初始化失败时，主动确认宿主确实存在；
-    // 看不到就返回 false，由调用方再尝试一次同一种网页内浮层。
-    const verified = await withTimeout(
-      chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: () => !!document.getElementById("lateron-folder-picker")?.shadowRoot
-      }),
-      PICKER_VERIFY_TIMEOUT_MS,
-      null
-    );
-    return Array.isArray(verified) && verified.some((entry) => entry?.result === true);
-  } catch {
-    // 页面受保护 / 权限不足 / 标签已关闭：返回失败，不创建其它形态的选择窗口。
-    return false;
-  }
-}
-
-// 新建项目（浮层和收藏库共用同一份数据，形状保持一致）。
-async function createProject(name) {
-  const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 28);
-  if (!clean) return { ok: false, error: (await usesEnglish()) ? "Project name can’t be empty" : "项目名称不能为空" };
-
-  const stored = await chrome.storage.local.get(PROJECTS_KEY);
-  const projects = stored[PROJECTS_KEY] || [];
-  // 同名项目不重复创建，直接选用已有那个，避免列表里出现两个「工作」。
-  const existing = projects.find((project) => project.name === clean && !project.archived);
-  if (existing) return { ok: true, project: existing, existed: true };
-
-  const project = { id: crypto.randomUUID(), name: clean, createdAt: Date.now() };
-  await chrome.storage.local.set({ [PROJECTS_KEY]: [...projects, project] });
-  return { ok: true, project, existed: false };
-}
-
-// 体积较大的网页执行代码已移到 content-folder-picker.js，仅在实际使用时注入目标网页。
-
-// 取出「等待选择项目」的那一批标签页，并记录用户选的项目。
-// 返回 null 表示没有待处理的批次（重复点击 / 已过期）。
-async function claimPendingBatch(projectId) {
+async function pendingBatches() {
   const stored = await chrome.storage.session.get(PENDING_KEY);
-  const pending = stored[PENDING_KEY];
-  if (!pending || !pending.tabs?.length) return null;
-  if (Date.now() - (pending.createdAt || 0) > 10 * 60 * 1000) {
-    await chrome.storage.session.remove(PENDING_KEY);
+  return stored[PENDING_KEY] || {};
+}
+
+async function savePendingBatches(batches) {
+  if (Object.keys(batches).length) await chrome.storage.session.set({ [PENDING_KEY]: batches });
+  else await chrome.storage.session.remove(PENDING_KEY);
+}
+
+// 清空时移除待确认的批次，已开始抓取的批次会在写入前检查持久化代次。
+async function invalidatePendingSaves() {
+  try { await chrome.storage.session?.remove(PENDING_KEY); } catch {}
+}
+
+async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, remembered, generation }) {
+  generation ??= await getCollectionGeneration();
+  const batchId = crypto.randomUUID();
+  const preferred = remembered ?? await resolveProject((await chrome.storage.local.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY]);
+  const targets = tabs.map(({ id, url, title, favIconUrl, discarded, status, windowId }) =>
+    ({ id, url, title, favIconUrl, discarded, status, windowId }));
+  try {
+    await queueItemWrite(async () => {
+      if (generation !== await getCollectionGeneration()) throw new Error("Collection was cleared");
+      const batches = await pendingBatches();
+      const now = Date.now();
+      for (const [key, batch] of Object.entries(batches)) {
+        if (batch.expiresAt <= now || batch.generation !== generation) delete batches[key];
+      }
+      const picker = await chrome.windows.create({
+        url: pickerUrl(batchId), type: "popup", width: 510, height: 710, focused: true
+      });
+      if (picker?.id == null) throw new Error("Could not open project picker");
+      // 窗口打开后可能马上请求数据。待处理表的读写共用同一队列。
+      batches[batchId] = {
+        expiresAt: now + BATCH_PICKER_TTL, generation, source,
+        notifySource: activeTab ? { id: activeTab.id, url: activeTab.url, windowId: activeTab.windowId } : null,
+        pickerWindowId: picker.id, pickerTabId: picker.tabs?.[0]?.id, projectId: preferred.id || "", tabs: targets
+      };
+      try {
+        await savePendingBatches(batches);
+      } catch (error) {
+        try { await chrome.windows.remove(picker.id); } catch {}
+        throw error;
+      }
+    });
+    return { ok: true, pending: true, tabCount: targets.length };
+  } catch {
+    const en = await usesEnglish();
+    const error = en ? "Couldn’t open the project picker. Try again." : "没能打开项目选择窗口，请重试";
+    await recordDiag({ lastStage: "选择窗口未打开", lastStageAt: Date.now(), lastError: error, lastErrorAt: Date.now() }, generation);
+    await showActionError();
+    await notifyTab(activeTab, error, "skip");
+    return { ok: false, pending: false, tabCount: targets.length, error };
+  }
+}
+
+async function getPendingBatch(batchId, sender, batches) {
+  if (typeof batchId !== "string" || !/^[a-f0-9-]{36}$/.test(batchId) ||
+      sender?.frameId !== 0 || sender?.url !== pickerUrl(batchId) || sender?.tab?.id == null) return null;
+  batches ??= await pendingBatches();
+  const batch = batches[batchId];
+  if (!batch || batch.pickerWindowId !== sender.tab.windowId ||
+      (batch.pickerTabId != null && batch.pickerTabId !== sender.tab.id)) return null;
+  if (batch.expiresAt <= Date.now() || batch.generation !== await getCollectionGeneration()) {
+    delete batches[batchId];
+    await savePendingBatches(batches);
     return null;
   }
-  await chrome.storage.session.remove(PENDING_KEY);
+  return batch;
+}
 
-  // 用户选的项目在这段时间里可能被删掉了（浮层最长会停留 10 分钟），
-  // 这里再校验一次：不存在就退回「待整理」，不给收藏留下悬空的归属。
-  const chosen = await resolveProject(projectId);
-
-  if (chosen.id) await chrome.storage.local.set({ [LAST_PROJECT_KEY]: chosen.id });
-  else await chrome.storage.local.remove(LAST_PROJECT_KEY);
-
+async function pickerUnavailable() {
+  const en = await usesEnglish();
   return {
-    tabs: pending.tabs,
-    source: pending.source || "shortcut",
-    notifyTabId: pending.notifyTabId ?? null,
-    projectId: chosen.id,
-    projectName: chosen.name
+    ok: false,
+    error: en ? "This selection has expired. Start the save again." : "这次选择已失效，请重新发起收藏。",
+    language: en ? "en" : "zh-CN"
   };
 }
 
-async function cancelPendingBatch() {
-  const stored = await chrome.storage.session.get(PENDING_KEY);
-  const had = !!stored[PENDING_KEY];
-  await chrome.storage.session.remove(PENDING_KEY);
-  if (had) await recordDiag({ lastStage: "已取消（没有添加任何页面）", lastResultAt: Date.now() });
-  return { ok: true, cancelled: had };
+function getBatchPicker(batchId, sender) {
+  return queueItemWrite(async () => {
+    const batches = await pendingBatches();
+    const batch = await getPendingBatch(batchId, sender, batches);
+    if (!batch) return pickerUnavailable();
+    if (batch.pickerTabId == null) {
+      batch.pickerTabId = sender.tab.id;
+      await savePendingBatches(batches);
+    }
+    const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY]);
+    const settings = stored[SETTINGS_KEY] || {};
+    const projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
+    const counts = new Map();
+    const unmatched = new Set(batch.tabs.map((tab) => normalizeUrl(tab.url)));
+    let savedCount = 0;
+    for (const item of stored[STORAGE_KEY] || []) {
+      const projectId = item.projectId || "";
+      counts.set(projectId, (counts.get(projectId) || 0) + 1);
+      if (unmatched.size && unmatched.delete(normalizeUrl(item.url))) savedCount++;
+    }
+    const folders = [
+      { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
+      ...projects.map(({ id, name }) => ({ id, name, count: counts.get(id) || 0 }))
+    ];
+    return { ok: true, payload: {
+      theme: settings.theme || "light", language: settings.language === "en" ? "en" : "zh-CN",
+      selected: projects.some((project) => project.id === batch.projectId) ? batch.projectId : "",
+      savedCount, folders, pages: batch.tabs.map(({ title, url }) => ({ title: title || url, url }))
+    } };
+  });
 }
 
-// 确认收藏：先回执（好让选项目的小窗口立刻关闭），再在后台继续一篇一篇地收藏。
-async function confirmBatchSave(projectId, onAccepted) {
-  const claimed = await claimPendingBatch(projectId);
-  if (!claimed) return { ok: false, error: (await usesEnglish()) ? "This batch has already been processed" : "这一批标签页已经处理过了" };
-  if (typeof onAccepted === "function") onAccepted({ ok: true, tabCount: claimed.tabs.length });
+function cancelPendingBatch(batchId, sender) {
+  return queueItemWrite(async () => {
+    const batches = await pendingBatches();
+    if (!await getPendingBatch(batchId, sender, batches)) return pickerUnavailable();
+    delete batches[batchId];
+    await savePendingBatches(batches);
+    return { ok: true, cancelled: true };
+  });
+}
+
+chrome.windows?.onRemoved?.addListener((windowId) => {
+  queueItemWrite(async () => {
+    const batches = await pendingBatches();
+    const batchId = Object.keys(batches).find((id) => batches[id].pickerWindowId === windowId);
+    if (!batchId) return;
+    delete batches[batchId];
+    await savePendingBatches(batches);
+  }).catch(() => {});
+});
+
+async function confirmBatchSave(batchId, sender, projectId, onAccepted) {
+  const claimed = await queueItemWrite(async () => {
+    const batches = await pendingBatches();
+    const batch = await getPendingBatch(batchId, sender, batches);
+    if (!batch) return null;
+    const chosen = await resolveProject(projectId);
+    if (chosen.id) await chrome.storage.local.set({ [LAST_PROJECT_KEY]: chosen.id });
+    else await chrome.storage.local.remove(LAST_PROJECT_KEY);
+    delete batches[batchId];
+    await savePendingBatches(batches);
+    return { ...batch, projectId: chosen.id };
+  });
+  if (!claimed) return pickerUnavailable();
+  onAccepted({ ok: true, tabCount: claimed.tabs.length });
   return runBatchSave(claimed);
 }
 
-// 把通知发到指定标签页；标签已关闭或不是普通网页时，退回「当前活动标签页」。
-function notifyTab(tabId, text, kind = "") {
-  if (tabId == null) return notifyOnActiveTab(text, kind);
-  return chrome.tabs
-    .get(tabId)
-    .then((tab) => (tab?.id != null && isWebUrl(tab.url) ? showPagePills(tab.id, [{ text, kind }]) : notifyOnActiveTab(text, kind)))
-    .catch(() => notifyOnActiveTab(text, kind));
+// 网页通知只包含状态和数量，并且只发给原来的标签页。
+async function notifyTab(source, text, kind = "") {
+  if (source?.id == null || !isWebUrl(source.url)) return;
+  try {
+    const tab = await chrome.tabs.get(source.id);
+    if (tab?.url === source.url && tab.windowId === source.windowId) {
+      await showPagePills(tab.id, [{ text, kind }]);
+    }
+  } catch {
+    // 原标签页已关闭、已导航或不允许注入时，保留扩展角标反馈。
+  }
 }
 
-// 在当前窗口的「活动标签页」上弹一条药丸通知。
-// 若当前停在 Chrome 内部页面（新标签页 / 设置页等）无法注入，则只保留角标提示。
-async function notifyOnActiveTab(text, kind = "") {
+async function runBatchSave({ tabs, source = "shortcut", notifySource = null, projectId = null, generation }) {
+  generation ??= await getCollectionGeneration();
+  const en = await usesEnglish();
+  const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch }, generation);
+  const notify = (text, kind = "") => notifyTab(notifySource, text, kind);
+  const single = tabs.length === 1;
+  let added = 0;
+  let duplicated = 0;
+  let movedCount = 0;
+  let enriched = 0;
+  let degraded = 0;
+  let previousAddedId = null;
+  const base = Date.now();
+
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id && isWebUrl(tab.url)) await showPagePills(tab.id, [{ text, kind }]);
-  } catch {
-    // 内部页面不允许注入，忽略即可。
+    if (!tabs.length) throw new Error("No web pages to add");
+    if (!single) await notify(en ? `Adding ${tabs.length} tabs` : `开始添加 ${tabs.length} 个标签页`);
+
+    for (let start = 0; start < tabs.length; start += BATCH_SAVE_CHUNK_SIZE) {
+      const slice = tabs.slice(start, start + BATCH_SAVE_CHUNK_SIZE);
+      const metadata = await Promise.all(slice.map((tab) => extractTabMetadata(tab)));
+      const results = await queueItemWrite(async () => {
+        const stored = await chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
+        if ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return null;
+        const items = stored[STORAGE_KEY] || [];
+        const targetProject = (stored[PROJECTS_KEY] || []).find((project) => project.id === projectId && !project.archived);
+        const target = targetProject?.id || null;
+        if (projectId && !target && stored[LAST_PROJECT_KEY] === projectId) {
+          await chrome.storage.local.remove(LAST_PROJECT_KEY);
+        }
+        const byUrl = new Map();
+        for (const entry of items) {
+          const url = normalizeUrl(entry.url);
+          if (!byUrl.has(url)) byUrl.set(url, entry);
+        }
+
+        let changed = false;
+        let insertAt = previousAddedId ? items.findIndex((item) => item.id === previousAddedId) + 1 : 0;
+        const committed = metadata.map((meta, offset) => {
+          const key = normalizeUrl(meta.url);
+          const existing = byUrl.get(key);
+          if (existing) {
+            const refreshed = mergeDuplicateMetadata(existing, meta);
+            const moved = (existing.projectId || null) !== target;
+            if (moved) existing.projectId = target;
+            changed ||= refreshed || moved;
+            return { duplicated: true, moved, refreshed, incomplete: isIncomplete(existing) };
+          }
+          const record = {
+            id: crypto.randomUUID(), title: meta.title || meta.url, description: meta.description || "暂无摘要",
+            image: meta.image || "", favicon: meta.favicon || "", source: meta.source || safeHostname(meta.url),
+            projectId: target, url: meta.url, savedAt: base - start - offset, status: "unread"
+          };
+          items.splice(insertAt++, 0, record);
+          previousAddedId = record.id;
+          byUrl.set(key, record);
+          changed = true;
+          return { duplicated: false, incomplete: isIncomplete(record) };
+        });
+        if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: items });
+        return committed;
+      });
+      if (!results) return { ok: false, added, duplicated };
+      if (single) {
+        const meta = metadata[0];
+        await stage({
+          lastCoverFrom: meta.imageFrom || "none", lastTitleFrom: meta.titleFrom || "none",
+          lastCoverTitle: String(meta.title || "").slice(0, 60), lastCoverAt: Date.now()
+        });
+      }
+      for (const result of results) {
+        if (result.duplicated) duplicated++;
+        else added++;
+        if (result.moved) movedCount++;
+        if (result.refreshed) enriched++;
+        if (result.incomplete) degraded++;
+      }
+      const processed = start + results.length;
+      if (processed < tabs.length) {
+        await stage({ lastStage: "逐批添加中", lastProgress: `${processed}/${tabs.length}`, lastAdded: added, lastDuplicated: duplicated });
+        await showActionFeedback(`${processed}/${tabs.length}`, "#2f9e44", 2600);
+      }
+    }
+
+    await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", 2600);
+    const stayed = duplicated - movedCount;
+    const parts = [];
+    if (added) parts.push(en ? `${added} added` : `新增 ${added} 篇`);
+    if (movedCount) parts.push(en ? `${movedCount} moved` : `移动 ${movedCount} 篇`);
+    if (stayed) parts.push(en ? `${stayed} already added` : `${stayed} 篇已添加过`);
+    if (enriched) parts.push(en ? `${enriched} updated` : `更新 ${enriched} 篇信息`);
+    await notify(parts.join(en ? " · " : "，"));
+    if (!single && degraded > 0) await notify(en ? `${degraded} saves have no cover or summary` : `有 ${degraded} 篇没有封面或摘要`, "skip");
+
+    await stage({
+      lastStage: "完成", lastAdded: added, lastDuplicated: duplicated,
+      lastMoved: movedCount, lastEnriched: enriched, lastDegraded: degraded, lastError: "", lastResultAt: Date.now()
+    });
+    return { ok: true, added, duplicated, moved: movedCount, enriched, degraded };
+  } catch (error) {
+    await stage({ lastStage: "失败", lastError: String(error?.message || error), lastErrorAt: Date.now() });
+    await showActionError();
+    await notify(en ? "Couldn’t finish saving. Try again." : "有网页未能保存，请重试", "skip");
+    return { ok: false, added, duplicated };
   }
 }
 
@@ -1355,21 +1115,24 @@ function withTimeout(promise, ms, fallback) {
 // 超时就退回浏览器已有的信息（标题 + 图标），绝不拖住后面的标签。
 const EXTRACT_TIMEOUT_MS = 3000;
 
-// 供弹窗 / 侧栏调用：读取指定标签页的标题 / 摘要 / 封面 / 图标。
-// 失败时返回 ok:false，调用方自己退回「标签页基础信息」。
-async function extractTabMetadataById(tabId) {
-  const en = await usesEnglish();
-  if (!tabId) return { ok: false, error: en ? "Missing tab" : "缺少标签页" };
-  let tab = null;
-  try {
-    tab = await chrome.tabs.get(tabId);
-  } catch {
-    tab = null;
-  }
-  if (!tab) return { ok: false, error: en ? "This tab couldn’t be found" : "找不到这个标签页" };
-  if (!isWebUrl(tab.url)) return { ok: false, error: en ? "This page can’t be added. Open a regular web page and try again." : "这个页面无法添加，请打开一个普通网页后重试。" };
-  const metadata = await extractTabMetadata(tab);
-  return { ok: true, metadata: { ...metadata, url: tab.url } };
+const pendingMetadataPreviews = new Map();
+
+async function extractTabMetadataById(tabId, expectedUrl) {
+  if (!Number.isInteger(tabId) || !isWebUrl(expectedUrl)) return { ok: false };
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || tab.url !== expectedUrl || tab.status === "loading") return { ok: false };
+
+  const pending = pendingMetadataPreviews.get(tabId);
+  if (pending?.url === expectedUrl) return pending.promise;
+
+  const preview = { url: expectedUrl };
+  preview.promise = extractTabMetadata(tab, { allowServerFallback: false }).then((metadata) =>
+    pendingMetadataPreviews.get(tabId) === preview ? { ok: true, metadata } : { ok: false }
+  ).finally(() => {
+    if (pendingMetadataPreviews.get(tabId) === preview) pendingMetadataPreviews.delete(tabId);
+  });
+  pendingMetadataPreviews.set(tabId, preview);
+  return preview.promise;
 }
 
 // ── 抖音：滑动切换视频后，先等 DOM「跟上」当前网址再抓 ──────────────
@@ -1476,16 +1239,36 @@ function isIconLikeImage(url) {
 // 返回的 HTML 里却带着这篇内容正确的 og 标签（SSR 渲染）。
 // 所以当「页面里抓到的明显是站点通用值」时，由 background 重新请求一次网址补救。
 const SERVER_META_TIMEOUT_MS = 8000;
+const SERVER_META_MAX_BYTES = 200_000;
 
 async function refetchMetaFromServer(url) {
   if (!/^https?:\/\//i.test(url || "")) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SERVER_META_TIMEOUT_MS);
   try {
-    const response = await withTimeout(fetch(url, { credentials: "omit" }), SERVER_META_TIMEOUT_MS, null);
-    if (!response || !response.ok) return null;
-    if (!/text\/html/i.test(response.headers.get("content-type") || "")) return null;
-    // og 标签都在文档头部，前 200KB 足够。
-    const html = (await withTimeout(response.text(), SERVER_META_TIMEOUT_MS, "")) || "";
-    const head = html.slice(0, 200000);
+    const response = await fetch(url, { credentials: "omit", redirect: "error", signal: controller.signal });
+    if (!response.ok || !response.body || !/text\/html/i.test(response.headers.get("content-type") || "")) return null;
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let remaining = SERVER_META_MAX_BYTES;
+    let head = "";
+    while (remaining > 0) {
+      const { done, value } = await reader.read();
+      if (done) {
+        head += decoder.decode();
+        break;
+      }
+      const chunk = value.subarray(0, remaining);
+      remaining -= chunk.byteLength;
+      const scanFrom = Math.max(0, head.length - 7);
+      head += decoder.decode(chunk, { stream: remaining > 0 });
+      const closingHead = head.slice(scanFrom).toLowerCase().indexOf("</head>");
+      if (closingHead >= 0) {
+        head = head.slice(0, scanFrom + closingHead);
+        break;
+      }
+    }
 
     const decode = (text) =>
       (text || "")
@@ -1530,6 +1313,9 @@ async function refetchMetaFromServer(url) {
     };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
   }
 }
 
@@ -1565,7 +1351,7 @@ async function applyServerMetaRescue(result) {
   return result;
 }
 
-async function extractTabMetadata(tab) {
+async function extractTabMetadata(tab, { allowServerFallback = true } = {}) {
   const fallback = {
     title: tab.title || tab.url,
     titleFrom: "tab",
@@ -1576,11 +1362,12 @@ async function extractTabMetadata(tab) {
     source: safeHostname(tab.url),
     url: tab.url
   };
+  const finish = (metadata) => allowServerFallback ? applyServerMetaRescue(metadata) : metadata;
 
   // 休眠（内存被回收）或从未加载过的标签，注入脚本注定要等到超时，
   // 这种情况直接用浏览器已有的标题和图标，省下几秒白等。
   // 就算注入失败，服务端兜底也还能补救（弹窗类站点的标签页标题同样是错的）。
-  if (tab.discarded || tab.status === "unloaded") return applyServerMetaRescue(fallback);
+  if (tab.discarded || tab.status === "unloaded") return finish(fallback);
 
   // 抖音滑动切换视频后，标题面板与封面会滞后于网址；先等它对齐，否则会抓到上一条视频。
   // 等待 + 事后复核共用同一个截止时间，所以最多只耽搁 DOUYIN_SETTLE_MS。
@@ -1590,11 +1377,13 @@ async function extractTabMetadata(tab) {
 
   for (;;) {
     const data = await readTabMetadata(tab);
-    if (!data) return applyServerMetaRescue(fallback);
+    // 批量保存沿用发起时的标签页快照。排队期间跳转的新页面不得覆盖原网页的资料。
+    if (data?.url !== tab.url) return finish(fallback);
 
     // 复核：提取脚本会回报它实际读到的视频 id（面板上的那个）。
     // 跟网址一对，就知道读到的标题/封面是不是这条视频的。对不上就趁剩下的时间再读一次。
-    if (expectedId && data.videoId && data.videoId !== expectedId && Date.now() < deadline) {
+    if (expectedId && data.videoId && data.videoId !== expectedId) {
+      if (Date.now() >= deadline) return finish(fallback);
       await new Promise((resolve) => setTimeout(resolve, DOUYIN_POLL_MS));
       continue;
     }
@@ -1609,7 +1398,7 @@ async function extractTabMetadata(tab) {
       source: data.source || fallback.source,
       url: tab.url
     };
-    return applyServerMetaRescue(result);
+    return finish(result);
   }
 }
 
@@ -1630,30 +1419,25 @@ async function readTabMetadata(tab) {
   }
 }
 
-async function ensureLegacyCleanup() {
-  const flagKey = "laterOnCleanupV165";
-  const stored = await chrome.storage.local.get(flagKey);
-  if (stored[flagKey]) return;
-  await cleanupLegacyContent();
-  // “最近在看”已撤下；升级时顺手删除曾经保存的 id 列表，不留下无用数据。
-  await chrome.storage.local.remove("laterOnRecentItems");
-  await chrome.storage.local.set({ [flagKey]: true });
+function ensureLegacyCleanup() {
+  return queueItemWrite(async () => {
+    const flagKey = "laterOnCleanupV165";
+    const stored = await chrome.storage.local.get(flagKey);
+    if (stored[flagKey]) return;
+    const items = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] || [];
+    let changed = false;
+    // 已停用网页正文和「最近在看」，清除早期版本残留的数据。
+    const cleaned = items.map(item => {
+      if (!("contentHtml" in item) && !("wordCount" in item) && !("byline" in item)) return item;
+      const { contentHtml, wordCount, byline, ...rest } = item;
+      changed = true;
+      return rest;
+    });
+    await chrome.storage.local.remove("laterOnRecentItems");
+    await chrome.storage.local.set({ [flagKey]: true, ...(changed ? { [STORAGE_KEY]: cleaned } : {}) });
+  });
 }
 
-// 一次性迁移清理：1.14.0 起不再保存网页正文，把旧版本可能残留的
-// contentHtml / wordCount / byline 字段从已有收藏上移除，释放本地空间。
-async function cleanupLegacyContent() {
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  const items = result[STORAGE_KEY] || [];
-  let changed = false;
-  const cleaned = items.map((item) => {
-    if (!("contentHtml" in item) && !("wordCount" in item) && !("byline" in item)) return item;
-    const { contentHtml: _contentHtml, wordCount: _wordCount, byline: _byline, ...rest } = item;
-    changed = true;
-    return rest;
-  });
-  if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: cleaned });
-}
 
 function safeHostname(url) {
   try {

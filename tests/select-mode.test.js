@@ -59,6 +59,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   let failNextWrite = false;
   const navigations = [];
   const createdWindows = [];
+  const storageListeners = [];
   window.chrome = {
     storage: {
       local: {
@@ -73,7 +74,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
           for (const [key, value] of Object.entries(patch)) store[key] = JSON.parse(JSON.stringify(value));
         }
       },
-      onChanged: { addListener: () => {} }
+      onChanged: { addListener: (listener) => storageListeners.push(listener) }
     },
     tabs: {
       query: async (filter = {}) => filter.windowId === 8
@@ -141,6 +142,13 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   check("再点一下就取消勾选", isSelected("item-a") === false);
   check("勾选框也同步取消", checkBoxOf("item-a").checked === false);
   check("计数回到 0", bulkCount() === "已选 0 篇", bulkCount());
+
+  checkBoxOf("item-a").click();
+  check("原生复选框激活后自身状态与卡片同步", checkBoxOf("item-a").checked && isSelected("item-a"));
+  checkBoxOf("item-a").click();
+  click(cardOf("item-a").querySelector(".project-select"));
+  check("多选中点击所属项目只勾选卡片", isSelected("item-a") && !document.querySelector("#lateron-folder-picker"));
+  click(badgeOf("item-a"));
 
   console.log("\n── 点卡片本身：只勾选，不许打开文章 ──");
   const beforeNavigations = navigations.length;
@@ -265,6 +273,45 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   check("清理被删网页封面并保留未选封面", !store.laterOnCovers["item-a"] && !store.laterOnCovers["item-b"] && store.laterOnCovers["item-c"] === "cover-c");
   check("删除后界面移除对应卡片并退出多选", !cardOf('item-a') && !cardOf('item-b') && !grid.classList.contains('selecting'));
   check("删除提示数量正确", /已删除 2 篇/.test(document.querySelector('#toast').textContent), document.querySelector('#toast').textContent);
+
+  const idleTasks = [];
+  window.requestIdleCallback = (callback) => idleTasks.push(callback);
+  const largeList = Array.from({ length: 55 }, (_, i) => ({
+    ...ITEMS[0], id: `large-${i}`, title: `合成收藏 ${i}`,
+    url: `https://example.com/large/${i}`, projectId: "work", savedAt: ITEMS[0].savedAt - i
+  }));
+  store.laterOnItems = largeList;
+  for (const listener of storageListeners) listener({ laterOnItems: { newValue: largeList } }, "local");
+  check("大量收藏先画 48 篇", grid.children.length === 48);
+  click(document.querySelector("#selectMode"));
+  click(document.querySelector("#bulkSelectAll"));
+  check("全选覆盖还没渲染的 7 篇", bulkCount() === "已选 55 篇", bulkCount());
+  click(document.querySelector("#bulkOpenWindow"));
+  check("批量打开包含还没渲染的条目，并按结果顺序打开",
+    createdWindows.at(-1).url.at(-1) === largeList.at(-1).url);
+  while (idleTasks.length) idleTasks.shift()();
+  check("续画的卡片保持勾选", grid.children.length === 55 && checkBoxOf("large-54").checked);
+  check("初次分批渲染显示真实项目，每张只创建一个选项", [...grid.querySelectorAll(".project-select")]
+    .every((select) => select.value === "work" && select.selectedOptions[0]?.textContent === "工作" && select.options.length === 1));
+  await tick();
+
+  click(document.querySelector("#selectMode"));
+  click(cardOf("large-0"));
+  cardOf("large-0").dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+  const search = document.querySelector("#searchInput");
+  check("Ctrl+K 从多选卡片聚焦搜索", document.activeElement === search);
+  search.value = largeList[54].url;
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await tick(160);
+  check("键盘搜索不保留隐藏的勾选", !cardOf("large-0") && !checkBoxOf("large-54").checked && bulkCount() === "已选 0 篇");
+  click(document.querySelector("#bulkSelectAll"));
+  check("搜出另一篇后全选实际勾中当前结果", checkBoxOf("large-54").checked && bulkCount() === "已选 1 篇");
+  click(document.querySelector("#bulkDelete"));
+  await tick();
+  click(document.querySelector('.lod-root:not([hidden]) .lod-ok'));
+  await tick(300);
+  check("删除只作用于明确勾选的搜索结果", store.laterOnItems.some((item) => item.id === "large-0")
+    && !store.laterOnItems.some((item) => item.id === "large-54"));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);
   if (failures) process.exitCode = 1;

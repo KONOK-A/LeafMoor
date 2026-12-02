@@ -165,11 +165,13 @@ window.eval(librarySource);
   check("取消保留项目和内容", store.laterOnProjects.some(p => p.id === "p3") && store.laterOnItems.some(i => i.id === "i1"));
   pending = window.deleteProject("p3");
   await tick(30);
+  // Simulate a completed save whose storage event has not reached this window yet.
+  store.laterOnItems = [...store.laterOnItems, { ...store.laterOnItems[1], id: "new", url: "https://a.com/new" }];
   click(document.querySelector(".lod-ok"));
   await pending;
   await tick();
   check("删除项目及其内容", !store.laterOnProjects.some(p => p.id === "p3") && !store.laterOnItems.some(i => i.id === "i1"));
-  check("待整理内容保持原样", store.laterOnItems.length === 1 && store.laterOnItems[0].id === "i2" && store.laterOnItems[0].projectId === null);
+  check("待整理内容保持原样", store.laterOnItems.map(item => item.id).join(",") === "i2,new" && store.laterOnItems.every(item => item.projectId === null));
   check("清理封面和排序", !store.laterOnCovers.i1 && store.laterOnCovers.i2 === "kept-cover" && !store.laterOnOrder.p3 && store.laterOnOrder.all.join() === "i2");
   check("清理当前阅读标记", store.laterOnCurrentItem === null);
   check("离开已删除项目", store.laterOnActiveProject === "all");

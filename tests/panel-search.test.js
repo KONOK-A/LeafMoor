@@ -36,8 +36,8 @@ const item = (id, extra) => ({
 });
 const store = {
   laterOnItems: [
-    item("a1", { title: "Alpha 深度工作法", projectId: "work" }),
-    item("a2", { title: "Beta 不相干", projectId: "work", savedAt: now - 1000 }),
+    item("a1", { title: "Alpha 深度工作法", projectId: "work", source: "Zebra" }),
+    item("a2", { title: "Beta 不相干", projectId: "work", savedAt: now - 1000, source: "Acorn" }),
     item("b1", { title: "Gamma 深度工作笔记", projectId: "read", savedAt: now - 2000 }),
     item("u1", { title: "Delta 有深度的思考", projectId: null, savedAt: now - 3000 }),
     item("d1", { title: "Epsilon 深度已完成", projectId: "read", savedAt: now - 4000, status: "done", read: true })
@@ -140,6 +140,16 @@ window.eval(sidepanelSource);
   await search("");
   check("回到这个项目的 2 篇", ids().join(",") === "a1,a2", ids().join(","));
   check("篇数回到 2 篇", countText() === "2 篇", countText());
+
+  await search("https://example.com/b1");
+  check("按完整网址跨项目搜索", ids().join(",") === "b1");
+  await search("");
+  for (const [mode, expected] of [["oldest", "a2,a1"], ["newest", "a1,a2"], ["source", "a2,a1"]]) {
+    await window.chrome.storage.local.set({ laterOnSettings: { defaultSort: mode } });
+    await tick();
+    const order = [...document.querySelectorAll("#items .item")].map(el => el.dataset.id).join(",");
+    check(`共享排序 ${mode} 生效`, order === expected, order);
+  }
 
   console.log("\n── 搜不到东西时 ──");
   await search("这个词肯定没有");

@@ -20,8 +20,11 @@ RUNTIME_FILES = (
     "manifest.json",
     "article-cover-placeholder.png",
     "background.js",
+    "batch-picker.html",
+    "batch-picker.js",
     "boot.js",
-    "content-folder-picker.js",
+    "collection-backup.js",
+    "collection-storage.js",
     "content-metadata.js",
     "content-translation.js",
     "dialog.css",
@@ -139,7 +142,10 @@ def build() -> Path:
                 entry = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 entry.external_attr = 0o644 << 16
-                package.writestr(entry, path.read_bytes(), compresslevel=9)
+                data = path.read_bytes()
+                if path.suffix in {".js", ".html", ".css", ".json"} or name == "LICENSE":
+                    data = data.replace(b"\r\n", b"\n")
+                package.writestr(entry, data, compresslevel=9)
         validate_archive(temporary, {relative_name(path) for path in files})
         temporary.replace(archive)
     finally:

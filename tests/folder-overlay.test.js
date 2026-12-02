@@ -1,26 +1,13 @@
-// DOM 冒烟测试：把真实的「网页内选项目浮层」放进一个假 DOM 里跑一遍，
-// 确认它真的渲染出来、内容正确、交互（选择 / 新建 / 取消 / 键盘）都对。
-// 用 jsdom 而不是真浏览器，只是为了让这个检查能在命令行里快速反复跑。
+// 验证扩展内共享的项目选择界面、创建项目和键盘操作。
 const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 
-const SOURCE = path.resolve(__dirname, "..", "content-folder-picker.js");
-const src = fs.readFileSync(SOURCE, "utf8");
-
-// 真实浮层 UI 抽到了 picker-ui.js 的 openFolderPicker（和全屏卡片上那个浮层同一份）。
-const UI_SOURCE = path.resolve(__dirname, "..", "picker-ui.js");
-const uiSrc = fs.readFileSync(UI_SOURCE, "utf8");
-
-// 从 content-folder-picker.js 里取出真实的浮层入口函数源码（预览和测试都用这一份，避免脱节）。
-const matched = /^function showFolderPickerOverlay\([^)]*\)[\s\S]*?^\}/m.exec(src);
-if (!matched) throw new Error("没有在 content-folder-picker.js 里找到 showFolderPickerOverlay");
-const fnSource = matched[0];
-
-const dom = new JSDOM("<!doctype html><html><body><h1>某个网页</h1><p>正文</p></body></html>", {
+const uiSrc = fs.readFileSync(path.resolve(__dirname, "..", "picker-ui.js"), "utf8");
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "https://example.com/article"
+  url: "chrome-extension://lateron/batch-picker.html"
 });
 const { window } = dom;
 const { document } = window;
@@ -45,7 +32,11 @@ window.chrome = {
 // Node 新版 vm 把 Window 当 sandbox 时不再可靠地暴露 document，测试会在应用代码运行前误报。
 // 先加载共享 UI（openFolderPicker），再加载调用它的薄封装。
 window.eval(uiSrc);
-window.eval(`window.__overlay = ${fnSource};`);
+window.__overlay = (options) => window.openFolderPicker({
+  ...options,
+  onPick: (projectId) => window.chrome.runtime.sendMessage({ type: "CONFIRM_BATCH_SAVE", projectId }),
+  onCancel: () => window.chrome.runtime.sendMessage({ type: "CANCEL_BATCH_SAVE" })
+});
 
 let failures = 0;
 const check = (label, ok, extra = "") => {
@@ -69,7 +60,7 @@ const PAGES = [
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
 
   const host = document.getElementById("lateron-folder-picker");
-  check("浮层挂进了页面（没有新开窗口）", !!host);
+  check("扩展窗口显示项目选择器", !!host);
   check("浮层用 Shadow DOM 隔离页面样式", !!host?.shadowRoot);
   check("带上了极高层级，不会被网页内容盖住", /2147483600/.test(host.shadowRoot.querySelector("style").textContent));
 
@@ -156,50 +147,6 @@ const PAGES = [
   await tick(300);
   check("确认后浮层自动退场", !document.getElementById("lateron-folder-picker"));
 
-  console.log("\n── 播放守卫：浮层开着时不让网页的视频被空格按停 ──");
-  const video = document.createElement("video");
-  document.body.append(video);
-  // jsdom 不会真的播放，这里手动假装「正在播放」。
-  Object.defineProperty(video, "paused", { get: () => false, configurable: true });
-  let resumeCount = 0;
-  video.play = () => { resumeCount += 1; return Promise.resolve(); };
-
-  window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
-  video.dispatchEvent(new window.Event("pause"));
-  await tick(10);
-  check("浮层开着时被意外暂停的视频会立刻恢复", resumeCount === 1, `恢复了 ${resumeCount} 次`);
-  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  await tick(300);
-  video.dispatchEvent(new window.Event("pause"));
-  check("浮层关掉后就不再替网页恢复播放", resumeCount === 1, `恢复了 ${resumeCount} 次`);
-  video.remove();
-
-  console.log("\n── 键盘只归浮层，不漏给网页（空格暂停视频的冲突）──");
-  window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
-  const gateInput = document.getElementById("lateron-folder-picker").shadowRoot.querySelector(".lon-new-input");
-  const pageSeen = [];
-  const pageListener = (event) => pageSeen.push(event.key);
-  document.addEventListener("keydown", pageListener);
-  document.addEventListener("keyup", pageListener);
-
-  gateInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true, cancelable: true }));
-  gateInput.dispatchEvent(new window.KeyboardEvent("keyup", { key: " ", bubbles: true, composed: true, cancelable: true }));
-  check("起名时按空格，网页听不到（视频不会被暂停）", !pageSeen.includes(" "), JSON.stringify(pageSeen));
-
-  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-  check("浮层开着、焦点不在输入框时空格也听不到", !pageSeen.includes(" "), JSON.stringify(pageSeen));
-
-  const cancelsBeforeGate = sent.filter((m) => m.type === "CANCEL_BATCH_SAVE").length;
-  gateInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-  await tick(300);
-  check("焦点在输入框里按 Esc 也能退出浮层", !document.getElementById("lateron-folder-picker"));
-  check("Esc 确实发出了取消请求", sent.filter((m) => m.type === "CANCEL_BATCH_SAVE").length === cancelsBeforeGate + 1);
-
-  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-  check("浮层关闭后不再拦键盘（网页恢复正常收按键）", pageSeen.includes(" "), JSON.stringify(pageSeen));
-  document.removeEventListener("keydown", pageListener);
-  document.removeEventListener("keyup", pageListener);
-
   console.log("\n── 交互：Esc 取消 ──");
   window.__overlay({ theme: "dark", selected: "", folders: FOLDERS, pages: PAGES });
   const host2 = document.getElementById("lateron-folder-picker");
@@ -211,16 +158,7 @@ const PAGES = [
   check("Esc 发出了取消请求", sent.filter((m) => m.type === "CANCEL_BATCH_SAVE").length === cancelBefore + 1);
   check("Esc 之后浮层被移除", !document.getElementById("lateron-folder-picker"));
 
-  console.log("\n── 重复触发 ──");
-  window.__overlay({ theme: "light", selected: "", folders: FOLDERS, pages: PAGES });
-  window.__overlay({ theme: "light", selected: "", folders: FOLDERS, pages: PAGES });
-  check("重复触发只会留一个浮层（不会叠起来）", document.querySelectorAll("#lateron-folder-picker").length === 1, `${document.querySelectorAll("#lateron-folder-picker").length} 个`);
-
   console.log("\n── 摘要文案：这批里有没有已经收藏过的 ──");
-  // 先把上一个浮层正常关掉（用 Esc，这样键盘监听也会一起摘掉），再分别弹两种情况的浮层。
-  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  await tick(300);
-  check("（准备）上一步的浮层已关掉", !document.getElementById("lateron-folder-picker"));
 
   const openLayer = (extra) => {
     window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES, ...extra });
@@ -233,7 +171,7 @@ const PAGES = [
   await tick(300);
 
   const sumPlain = openLayer({});
-  check("没有已添加的页面时，用普通说法", /选好项目后就会开始逐个添加/.test(sumPlain), sumPlain);
+  check("没有已添加的页面时，用普通说法", /选好项目后就会开始添加/.test(sumPlain), sumPlain);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
@@ -247,7 +185,7 @@ const PAGES = [
   const singleShadow = openSingle({});
   check("标题改成「把这个网页添加到哪个项目？」", singleShadow.querySelector(".lon-title").textContent === "把这个网页添加到哪个项目？", singleShadow.querySelector(".lon-title").textContent);
   check("说明文案不再提「标签页」", /选好项目后就会添加这个网页/.test(singleShadow.querySelector(".lon-summary").textContent), singleShadow.querySelector(".lon-summary").textContent);
-  check("页面清单被收起（就是眼前这个网页，不必再列一遍）", singleShadow.querySelector(".lon-pages").hidden === true);
+  check("确认窗口显示单篇收藏的标题", singleShadow.querySelector(".lon-pages").open && singleShadow.querySelector(".lon-page-title").textContent === "文章一");
   check("项目列表和确认按钮照常可用", singleShadow.querySelectorAll(".lon-folder").length === 3 && singleShadow.querySelector(".lon-primary").textContent === "添加到「工作」", singleShadow.querySelector(".lon-primary").textContent);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);

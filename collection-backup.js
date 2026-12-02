@@ -1,0 +1,230 @@
+// Merge versioned backups in the same writer queue as saves, deletes and edits.
+(() => {
+  const keys = {
+    items: "laterOnItems",
+    projects: "laterOnProjects",
+    covers: "laterOnCovers",
+    order: "laterOnOrder",
+    positions: "laterOnReadingPositions"
+  };
+  const statuses = new Set(["unread", "reading", "done"]);
+  const reservedProjectIds = new Set(["all", "unfiled", "archive"]);
+  const unsafeIds = new Set(["__proto__", "constructor", "prototype"]);
+  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const validId = (id) => typeof id === "string" && !!id.trim() && !unsafeIds.has(id);
+  const stringValue = (value) => typeof value === "string" ? value : "";
+  const timestamp = (value) => Number.isFinite(value) && value > 0 ? value : 0;
+
+  function isWebUrl(value) {
+    if (typeof value !== "string") return false;
+    try { return ["https:", "http:"].includes(new URL(value).protocol); }
+    catch { return false; }
+  }
+
+  function isRasterData(value) {
+    return typeof value === "string" &&
+      /^data:image\/(?:jpeg|png|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value);
+  }
+
+  function safeImage(value) {
+    return isWebUrl(value) || isRasterData(value) ? value : "";
+  }
+
+  function countIds(records) {
+    const counts = new Map();
+    for (const record of records) {
+      if (validId(record?.id)) counts.set(record.id, (counts.get(record.id) || 0) + 1);
+    }
+    return counts;
+  }
+
+  function validBackup(value) {
+    return isRecord(value) && Array.isArray(value.items) &&
+      (value.type === undefined || value.type === "lateron-backup") &&
+      (value.version === undefined || [1, 2, 3].includes(value.version)) &&
+      (value.projects === undefined || Array.isArray(value.projects)) &&
+      ["covers", "order", "positions"].every((key) => value[key] === undefined || isRecord(value[key]));
+  }
+
+  function restoreProjects(incoming, current) {
+    const counts = countIds(incoming);
+    const projects = new Map(current.map((project) => [project.id, project]));
+    const restored = [];
+    for (const project of incoming) {
+      if (counts.get(project?.id) !== 1 || reservedProjectIds.has(project.id) ||
+          projects.has(project.id) || !stringValue(project.name).trim()) continue;
+      const next = {
+        id: project.id,
+        name: project.name,
+        note: stringValue(project.note),
+        cover: safeImage(project.cover),
+        createdAt: timestamp(project.createdAt),
+        archived: project.archived === true,
+        pinned: project.pinned === true
+      };
+      if (next.pinned && Number.isSafeInteger(project.pinFrom) && project.pinFrom >= 0) next.pinFrom = project.pinFrom;
+      projects.set(next.id, next);
+      restored.push({ source: project, project: next });
+    }
+    return { projects, restored };
+  }
+
+  function restoreItem(source, id, projectId, incomingCovers, covers) {
+    const status = statuses.has(source.status) ? source.status : (source.read === true ? "done" : "unread");
+    let image = safeImage(source.image);
+    const uploaded = source.image === `local://${source.id}` ? incomingCovers[source.id] : image;
+    if (isRasterData(uploaded)) {
+      covers[id] = uploaded;
+      image = `local://${id}`;
+    }
+    return {
+      id,
+      url: source.url,
+      title: stringValue(source.title) || source.url,
+      description: stringValue(source.description),
+      source: stringValue(source.source),
+      favicon: safeImage(source.favicon),
+      image,
+      projectId,
+      status,
+      read: status === "done",
+      savedAt: timestamp(source.savedAt),
+      doneAt: status === "done" ? timestamp(source.doneAt) || null : null,
+      titleEdited: source.titleEdited === true,
+      descriptionEdited: source.descriptionEdited === true,
+      imageEdited: source.imageEdited === true
+    };
+  }
+
+  function matchesScope(item, scope, projects) {
+    if (scope === "all") return !projects.get(item.projectId)?.archived;
+    if (scope === "unfiled") return !item.projectId;
+    if (scope === "archive") return projects.get(item.projectId)?.archived === true;
+    return item.projectId === scope;
+  }
+
+  function restoreOrder(incoming, current, items, importedById, projects) {
+    const order = { ...current };
+    const localById = new Map(items.map((item) => [item.id, item]));
+    for (const [scope, ids] of Object.entries(incoming)) {
+      if (!Array.isArray(ids) || (!reservedProjectIds.has(scope) && !projects.has(scope))) continue;
+      const added = new Set();
+      for (const id of ids) {
+        const item = importedById.get(id);
+        if (item && matchesScope(item, scope, projects)) added.add(item.id);
+      }
+      if (!added.size) continue;
+      // 保留本机已有顺序。原来没自定义过的条目仍按最新优先。
+      const existing = new Set(
+        (Array.isArray(current[scope]) ? current[scope] : []).filter((id) => {
+          const item = localById.get(id);
+          return item && matchesScope(item, scope, projects);
+        })
+      );
+      const remaining = items.filter((item) => !existing.has(item.id) && matchesScope(item, scope, projects));
+      remaining.sort((a, b) => timestamp(b.savedAt) - timestamp(a.savedAt));
+      order[scope] = [...existing, ...remaining.map((item) => item.id), ...added];
+    }
+    return order;
+  }
+
+  function merge(backup, stored, commit) {
+    const localItems = stored[keys.items] || [];
+    const localProjects = stored[keys.projects] || [];
+    const { projects, restored } = restoreProjects(backup.projects || [], localProjects);
+    const urls = new Set(localItems.map((item) => LaterOnUrl.normalize(item.url)));
+    const localOrder = stored[keys.order] || {};
+    const incomingIds = countIds(backup.items);
+    const covers = { ...(stored[keys.covers] || {}) };
+    const positions = { ...(stored[keys.positions] || {}) };
+    // 旧版可能残留已删条目的关联数据。新条目不能继承这些关联。
+    const usedIds = new Set([
+      ...localItems.map((item) => item.id), ...Object.keys(covers), ...Object.keys(positions)
+    ]);
+    for (const ids of [...Object.values(localOrder), ...localProjects.map((project) => project.coverPick)]) {
+      if (Array.isArray(ids)) for (const id of ids) usedIds.add(id);
+    }
+    const importedById = new Map();
+    const summary = { added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0 };
+
+    for (const item of backup.items) {
+      if (incomingIds.get(item?.id) !== 1 || !isWebUrl(item.url)) {
+        summary.skipped += 1;
+        continue;
+      }
+      const url = LaterOnUrl.normalize(item.url);
+      if (urls.has(url)) {
+        summary.duplicates += 1;
+        continue;
+      }
+      urls.add(url);
+      summary.added += 1;
+      const collision = usedIds.has(item.id);
+      if (collision) summary.remapped += 1;
+      if (!commit) continue;
+
+      let id = item.id;
+      if (collision) {
+        do { id = crypto.randomUUID(); }
+        while (usedIds.has(id) || incomingIds.has(id));
+      }
+      usedIds.add(id);
+      const projectId = projects.has(item.projectId) ? item.projectId : null;
+      importedById.set(item.id, restoreItem(item, id, projectId, backup.covers || {}, covers));
+      const y = backup.positions?.[item.id];
+      if (Number.isFinite(y) && y >= 0) positions[id] = y;
+    }
+
+    if (!commit || (!summary.added && !summary.projects)) return { summary };
+    for (const { source, project } of restored) {
+      if (!Array.isArray(source.coverPick)) continue;
+      const picks = source.coverPick.map((id) => importedById.get(id))
+        .filter((item) => item?.projectId === project.id).map((item) => item.id);
+      if (picks.length) project.coverPick = [...new Set(picks)].slice(0, 3);
+    }
+    const mergedProjects = [...localProjects, ...restored.map(({ project }) => project)];
+    return {
+      summary,
+      write: {
+        [keys.items]: [...localItems, ...importedById.values()],
+        ...(restored.length ? {
+          [keys.projects]: [
+            ...mergedProjects.filter((project) => project.pinned),
+            ...mergedProjects.filter((project) => !project.pinned)
+          ]
+        } : {}),
+        [keys.covers]: covers,
+        [keys.order]: restoreOrder(backup.order || {}, localOrder, localItems, importedById, projects),
+        [keys.positions]: positions
+      }
+    };
+  }
+
+  async function importFile(message, sender) {
+    // 上传封面可能让备份超过扩展消息大小上限。设置页发送本地 blob URL，
+    // 后台只允许读取设置页提交的、本扩展来源的文件。
+    const settingsUrl = chrome.runtime.getURL("settings.html");
+    const ownBlobPrefix = `blob:${chrome.runtime.getURL("")}`;
+    if (sender?.id !== chrome.runtime.id || sender?.url?.split(/[?#]/, 1)[0] !== settingsUrl ||
+        typeof message.file !== "string" || !message.file.startsWith(ownBlobPrefix)) {
+      return { ok: false, error: "invalid-backup" };
+    }
+    let backup;
+    try {
+      const response = await fetch(message.file);
+      if (response.ok) backup = await response.json();
+    } catch { /* 播报统一的无效备份提示。 */ }
+    if (!validBackup(backup)) return { ok: false, error: "invalid-backup" };
+
+    const commit = message.commit === true;
+    const readAndMerge = async () => {
+      const stored = await chrome.storage.local.get(Object.values(keys));
+      const { summary, write } = merge(backup, stored, commit);
+      if (write) await chrome.storage.local.set(write);
+      return { ok: true, summary };
+    };
+    return commit ? queueItemWrite(readAndMerge) : readAndMerge();
+  }
+
+  globalThis.LaterOnCollectionBackup = { importFile };
+})();

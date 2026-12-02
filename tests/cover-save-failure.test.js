@@ -1,26 +1,71 @@
-const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const installWorker = require("./helpers/item-mutation");
+
+function readFunction(source, name) {
+  const start = source.indexOf("async function " + name + "(");
+  assert.ok(start >= 0, name);
+  const end = source.indexOf("\n}", start) + 2;
+  return source.slice(start, end);
+}
+
 (async () => {
-  for (const name of ['library.js', 'sidepanel.js']) {
-    const source = fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-    const start = source.indexOf('async function saveCovers(next) {');
-    const end = source.indexOf('\n}', start) + 2;
-    let fail = true, stored = { a: 'old' }, message;
-    const context = vm.createContext({ covers: stored, COVERS_KEY: 'covers', tr: key => key,
-      showToast: text => { message = text; }, status: {},
-      chrome: { storage: { local: { set: async patch => { if (fail) throw Error('write failure'); stored = patch.covers; } } } }
+  for (const file of ["library.js", "sidepanel.js"]) {
+    const source = fs.readFileSync(path.join(__dirname, "..", file), "utf8").replace(/\r\n/g, "\n");
+    const oldCover = "data:image/jpeg;base64,old";
+    const newCover = "data:image/jpeg;base64,new";
+    const store = {
+      laterOnItems: [{ id: "a", title: "Old", description: "Summary", image: "local://a" }],
+      laterOnCovers: { a: oldCover }
+    };
+    let failWrite = false;
+    let dialogReady;
+    let tellDialog;
+    let visible;
+    let notice;
+    const context = vm.createContext({
+      chrome: { storage: { local: {
+        async get(keys) { return structuredClone(Object.fromEntries(keys.map(key => [key, store[key]]))); },
+        async set(patch) {
+          if (failWrite) throw new Error("write failure");
+          Object.assign(store, structuredClone(patch));
+        }
+      } }, runtime: {} },
+      collectionRevision: 0, items: structuredClone(store.laterOnItems), covers: { ...store.laterOnCovers },
+      status: {}, tr: key => key, IS_EMPTY_SUMMARY: /^$/,
+      showToast(text) { notice = text; }, renderProjects() {}, renderProjectFilters() {},
+      render() { visible = structuredClone({ item: context.items[0], cover: context.covers.a }); },
+      resolveImage() { return context.covers.a; }, ensureDialogLoaded: async () => {},
+      LaterOnDialog: { prompt(options) {
+        return new Promise(resolve => { tellDialog = resolve; dialogReady(options); });
+      } }
     });
-    vm.runInContext(source.slice(start, end), context);
-    assert.strictEqual(await context.saveCovers({ a: 'new' }), false);
-    assert.strictEqual(context.covers.a, 'old');
-    assert.strictEqual(stored.a, 'old');
-    assert.strictEqual(message || context.status.textContent, 'operationFailed');
-    fail = false;
-    assert.strictEqual(await context.saveCovers({ a: 'new' }), true);
-    assert.strictEqual(context.covers.a, 'new');
-    assert.strictEqual(stored.a, 'new');
+    installWorker(context);
+    vm.runInContext(readFunction(source, "commitItemMutation") + "\n" + readFunction(source, "editItem"), context);
+
+    const opening = new Promise(resolve => { dialogReady = resolve; });
+    const firstEdit = context.editItem(context.items[0]);
+    assert.equal((await opening).cover.value, oldCover);
+    // A second view replaces the cover while the title editor remains open.
+    context.covers.a = newCover;
+    store.laterOnCovers.a = newCover;
+    tellDialog({ ok: true, values: { title: "Revised", cover: oldCover } });
+    await firstEdit;
+    assert.equal(store.laterOnCovers.a, newCover, file);
+    assert.equal(visible.cover, newCover);
+    assert.equal(visible.item.title, "Revised", "updates the card even before a storage notification");
+
+    const removing = new Promise(resolve => { dialogReady = resolve; });
+    const secondEdit = context.editItem(context.items[0]);
+    assert.equal((await removing).cover.value, newCover);
+    failWrite = true;
+    tellDialog({ ok: true, values: { cover: "" } });
+    await secondEdit;
+    assert.equal(store.laterOnCovers.a, newCover);
+    assert.equal(store.laterOnItems[0].image, "local://a");
+    assert.equal(file === "library.js" ? notice : context.status.textContent, "operationFailed");
   }
-  console.log('PASS 两个界面封面写入失败保留原数据并提示，重试成功后才更新内存');
+  console.log("PASS edits preserve concurrent cover changes and leave the previous cover intact after a failed write");
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -49,6 +49,8 @@ const REAL_SOURCE = [
   grabConst(BACKGROUND, "EXTRACT_TIMEOUT_MS"),
   grabConst(BACKGROUND, "DOUYIN_SETTLE_MS"),
   grabConst(BACKGROUND, "DOUYIN_POLL_MS"),
+  grabConst(BACKGROUND, "SERVER_META_TIMEOUT_MS"),
+  grabConst(BACKGROUND, "SERVER_META_MAX_BYTES"),
   grabFunction(BACKGROUND, "withTimeout"),
   grabFunction(BACKGROUND, "safeHostname"),
   grabFunction(BACKGROUND, "isDouyinUrl"),
@@ -92,6 +94,7 @@ function makeSandbox(page) {
   const stats = { probes: 0, extractions: 0 };
   let lagLeft = 0; // 还要「滞后」几次探测
   let failProbes = 0; // 还要「探测失败」几次（模拟注入超时）
+  let tabUrl;
 
   // 面板按时间自行对齐（更接近真实：对齐发生在某个时刻，而不是某次探测之后）
   const syncPanel = () => {
@@ -137,7 +140,7 @@ function makeSandbox(page) {
                 imageFrom: "douyin",
                 favicon: "https://lf1-cdn-tos.bytegoofy.com/goofy/ies/douyin_web/public/favicon.ico",
                 source: "抖音",
-                url: "https://www.douyin.com/video/" + shownId,
+                url: tabUrl,
                 titleFrom: "douyin",
                 // 真实提取脚本会回报「面板上那条视频的 id」——调用方据此复核。
                 videoId: shownId
@@ -156,6 +159,7 @@ function makeSandbox(page) {
     setTimeout,
     clearTimeout,
     URL,
+    AbortController,
     Date,
     Promise
   });
@@ -164,6 +168,9 @@ function makeSandbox(page) {
   return {
     stats,
     run: (fn) => vm.runInContext(fn, context),
+    setTabUrl(url) {
+      tabUrl = url;
+    },
     setLag(n) {
       lagLeft = n;
     },
@@ -189,7 +196,10 @@ function task(overrides = {}) {
 }
 
 // 在沙盒里调用真实的 extractTabMetadata，返回它解析出的元数据。
-const callExtract = (sandbox, tab) => sandbox.run(`extractTabMetadata(${JSON.stringify(tab)})`);
+const callExtract = (sandbox, tab) => {
+  sandbox.setTabUrl(tab.url);
+  return sandbox.run(`extractTabMetadata(${JSON.stringify(tab)})`);
+};
 
 (async () => {
   console.log("=== 一、探测函数本身（真实 DOM）===");
