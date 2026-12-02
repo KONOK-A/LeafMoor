@@ -29,19 +29,23 @@ vm.runInContext(source.slice(start, end), context);
 const reveal = () => vm.runInContext("ensureActiveProjectVisible()", context);
 
 reveal();
-assert.strictEqual(container.scrollLeft, 388, "右侧屏外的当前项目应完整进入可视范围");
+assert.strictEqual(container.scrollLeft, 490, "右侧屏外的当前项目应滚到横栏中间");
+container.scrollLeft = 425;
 reveal();
-assert.strictEqual(container.scrollLeft, 388, "已经完整可见时不重复滚动");
-buttonLeft = 50;
+assert.strictEqual(container.scrollLeft, 425, "已经完整可见时保留原位置");
+buttonLeft = 320;
 reveal();
-assert.strictEqual(container.scrollLeft, 42, "切回左侧项目应向左定位");
+assert.strictEqual(container.scrollLeft, 210, "左侧屏外的当前项目应滚到横栏中间");
+buttonLeft = 1100;
+reveal();
+assert.strictEqual(container.scrollLeft, 880, "靠近末尾的项目最多滚到横栏右端");
 buttonLeft = 0;
 reveal();
 assert.strictEqual(container.scrollLeft, 0, "等待整理位于最左侧，滚动不能越界");
 container.clientWidth = 0;
 reveal();
 assert.strictEqual(container.scrollLeft, 0, "尚未布局时不滚动");
-console.log("PASS 侧栏当前项目左右定位、可见时保持位置及边界处理");
+console.log("PASS 侧栏当前项目自动居中、可见时保持位置及边界处理");
 
 function wheel(deltaY, options) {
   const event = new Event("wheel", { cancelable: true });

@@ -1232,22 +1232,14 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
 function ensureActiveProjectVisible() {
   const container = projectFilters;
   const active = container.querySelector(".project-filter.active");
-  if (!active || !container.clientWidth) return;
-  const viewport = container.getBoundingClientRect();
+  const { clientWidth, scrollWidth, scrollLeft } = container;
+  if (!active || !clientWidth || scrollWidth <= clientWidth) return;
+  const { left } = container.getBoundingClientRect();
+  const right = left + clientWidth;
   const button = active.getBoundingClientRect();
-  if (button.left >= viewport.left && button.right <= viewport.left + container.clientWidth) return;
-  const gap = 8;
-  const left = viewport.left + gap;
-  const right = viewport.left + container.clientWidth - gap;
-  let delta = 0;
-  if (button.left < left) delta = button.left - left;
-  else if (button.right > right) delta = button.right - right;
-  if (delta) {
-    container.scrollLeft = Math.max(0, Math.min(
-      container.scrollWidth - container.clientWidth,
-      container.scrollLeft + delta
-    ));
-  }
+  if (button.left >= left && button.right <= right) return;
+  const centerOffset = (button.left + button.right - left - right) / 2;
+  container.scrollLeft = Math.max(0, Math.min(scrollWidth - clientWidth, scrollLeft + centerOffset));
 }
 
 // 鼠标停在项目栏内时，上下滚轮用来横向浏览项目；到达两端后继续滚动收藏列表。
