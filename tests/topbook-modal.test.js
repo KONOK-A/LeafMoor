@@ -62,6 +62,7 @@ const BACKGROUND_SOURCE = [
   grabConst(BACKGROUND, "pendingMetadataPreviews"),
   grabFunction(BACKGROUND, "withTimeout"),
   grabFunction(BACKGROUND, "safeHostname"),
+  grabFunction(BACKGROUND, "hasSummary"),
   grabFunction(BACKGROUND, "isDouyinUrl"),
   grabFunction(BACKGROUND, "douyinVideoIdFromUrl"),
   grabFunction(BACKGROUND, "probeDouyinFreshness"),

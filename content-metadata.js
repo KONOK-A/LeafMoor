@@ -16,6 +16,7 @@ function extractPageMetadataForShortcut() {
     }
   };
   const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
+  const usableSummary = (text) => !!text && !/^(暂无摘要|no summary)[.!。！]?$/i.test(squeeze(text));
 
   const host = location.hostname.replace(/^www\./, "");
   const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(host) || host === "youtu.be";
@@ -115,7 +116,7 @@ function extractPageMetadataForShortcut() {
         ""
     ).replace(/\s*(?:…|\.\.\.)\s*(?:more|更多)\s*$/i, "");
     youtubeDescription =
-      [domDescription, embedded.description].find((candidate) => candidate && candidate.length >= 8) || "";
+      [domDescription, embedded.description].find((candidate) => usableSummary(candidate) && candidate.length >= 8) || "";
     if (youtubeDescription.length > 300) youtubeDescription = `${youtubeDescription.slice(0, 300).trim()}…`;
 
     youtubeImage = embedded.image || "";
@@ -408,15 +409,17 @@ function extractPageMetadataForShortcut() {
   // ── 摘要 ──────────────────────────────────────────────────────────
   // 依次尝试：分享标签 → 结构化数据 → 正文第一段 → 常见的「简介容器」，
   // 全程限量扫描、命中即停。
-  const metaDescription =
-    meta('meta[property="og:description"]') ||
-    meta('meta[name="description"]') ||
-    meta('meta[name="twitter:description"]');
+  const metaDescriptions = [
+    meta('meta[property="og:description"]'),
+    meta('meta[name="description"]'),
+    meta('meta[name="twitter:description"]'),
+    jsonLd.description
+  ];
   // 抖音例外：它的「正文文案」其实就是标题（h1），页面上并不存在独立的简介；
   // 而通用的 `.desc` 选择器实测会命中**合集里下一集**的文案（抓回来是错的），
   // 所以抖音不做正文扫描，宁可如实显示「暂无摘要」，也不填一段别的视频的文案。
   const allowBodyDescription = !isDouyin;
-  let description = metaDescription || jsonLd.description || "";
+  let description = metaDescriptions.find(usableSummary) || "";
   if (!description && allowBodyDescription) {
     const nodes = document.querySelectorAll("article p, main p, p");
     const count = Math.min(nodes.length, PARAGRAPH_LIMIT);
@@ -686,6 +689,7 @@ function extractPageMetadataForShortcut() {
       `${location.origin}/favicon.ico`,
     source,
     url: location.href,
+    navigationEntryId: globalThis.navigation?.currentEntry?.id || "",
     // 只对抖音有意义：这次实际读到的视频 id（面板上的那个）。
     // 调用方用它核对「读到的内容是否属于网址上那条视频」，以免滑动切换时存成上一条。
     videoId: douyin?.readId || ""

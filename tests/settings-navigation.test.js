@@ -13,6 +13,7 @@ const settingsHtml = fs.readFileSync(`${ROOT}/settings.html`, "utf8");
 const settingsSource = fs.readFileSync(`${ROOT}/settings.js`, "utf8");
 const settingsCss = fs.readFileSync(`${ROOT}/settings.css`, "utf8");
 const themeSource = fs.readFileSync(`${ROOT}/theme.js`, "utf8");
+const tabNavigationSource = fs.readFileSync(`${ROOT}/tab-navigation.js`, "utf8");
 
 let failures = 0;
 const check = (label, ok, extra = "") => {
@@ -78,10 +79,17 @@ function makeChrome(window, store, extra = {}) {
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
     window.chrome = makeChrome(window, { laterOnItems: [], laterOnProjects: [], laterOnSettings: {} }, logs);
+    let navigationState;
+    window.navigation = {
+      currentEntry: { getState: () => undefined },
+      updateCurrentEntry({ state }) { navigationState = state; }
+    };
+    Object.defineProperty(window, "scrollY", { value: 340 });
     if (typeof window.crypto?.randomUUID !== "function") {
       Object.defineProperty(window, "crypto", { configurable: true, value: { randomUUID: () => "fake-" + Math.random().toString(36).slice(2) } });
     }
     require('./helpers/item-mutation')(window);
+    window.eval(tabNavigationSource);
     window.eval(librarySource);
     await tick();
 
@@ -92,6 +100,8 @@ function makeChrome(window, store, extra = {}) {
 
     check("没有新开标签页", logs.created.length === 0, `新开了 ${logs.created.length} 个`);
     check("当前标签页被切到设置页", logs.updated.length === 1 && /settings\.html$/.test(logs.updated[0].url || ""), JSON.stringify(logs.updated));
+    check("标记了实际的收藏墙历史条目", navigationState?.laterOnPage === "/library.html");
+    check("在同一历史条目记住滚动位置", navigationState?.laterOnLibraryView?.scrollY === 340);
     check("全程没有报错", realErrors(errors).length === 0, realErrors(errors).slice(0, 2).join(" | "));
     dom.window.close();
   }
@@ -107,10 +117,16 @@ function makeChrome(window, store, extra = {}) {
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
     window.chrome = makeChrome(window, { laterOnItems: [], laterOnProjects: [], laterOnSettings: {} }, logs);
+    let markedHistory = false;
+    window.navigation = {
+      currentEntry: { getState: () => undefined },
+      updateCurrentEntry() { markedHistory = true; }
+    };
     if (typeof window.crypto?.randomUUID !== "function") {
       Object.defineProperty(window, "crypto", { configurable: true, value: { randomUUID: () => "fake-" + Math.random().toString(36).slice(2) } });
     }
     require('./helpers/item-mutation')(window);
+    window.eval(tabNavigationSource);
     window.eval(librarySource);
     await tick();
 
@@ -119,6 +135,7 @@ function makeChrome(window, store, extra = {}) {
     await tick();
     check("新开了一个标签页到设置页", logs.created.length === 1 && /settings\.html$/.test(logs.created[0].url || ""), JSON.stringify(logs.created));
     check("当前标签页没被切走", logs.updated.length === 0);
+    check("新标签页打开不标记原标签页的历史条目", !markedHistory);
     check("全程没有报错", realErrors(errors).length === 0, realErrors(errors).slice(0, 2).join(" | "));
     dom.window.close();
   }
@@ -137,24 +154,48 @@ function makeChrome(window, store, extra = {}) {
     require('./helpers/item-mutation')(window);
     window.eval(themeSource);
 
-    // 记录「是不是走了浏览器后退」：jsdom 不会真的导航，所以这里替身 Tracking。
+    // Chrome 隐藏 no-referrer 页面在其他文档里的历史 URL，但保留该条目的状态。
     let backCalls = 0;
     Object.defineProperty(window.history, "back", { configurable: true, value: () => { backCalls += 1; } });
-    // 模拟「从收藏墙切过来」：地址栏里有历史可以退。
-    //（jsdom 里 chrome-extension:// 是不透明源，pushState 会被拒绝，只能直接伪造长度。）
     Object.defineProperty(window.history, "length", { configurable: true, value: 2 });
-
-
+    const current = { index: 1 };
+    let previous = { url: null, getState: () => ({ laterOnPage: "/library.html" }) };
+    window.navigation = {
+      currentEntry: current,
+      entries: () => previous ? [previous, current] : [current],
+      back() {
+        backCalls += 1;
+        return { committed: Promise.resolve() };
+      }
+    };
+    window.eval(tabNavigationSource);
     window.eval(settingsSource);
     await tick();
 
-    window.document.querySelector("#back")
-      .dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
-    await tick();
+    const back = window.document.querySelector("#back");
+    let intercepted;
+    back.addEventListener("click", (event) => {
+      intercepted = event.defaultPrevented;
+      event.preventDefault();
+    });
+    const activateBack = (options = {}) =>
+      back.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ...options }));
+    activateBack();
+    check("走的是浏览器后退（回到刚才那面收藏墙）", intercepted && backCalls === 1);
+    check("原生链接指向收藏墙", back.getAttribute("href") === "library.html");
 
-    check("走的是浏览器后退（回到刚才那面收藏墙）", backCalls === 1, `后退了 ${backCalls} 次`);
+    activateBack({ ctrlKey: true });
+    check("Ctrl 点击由浏览器打开链接", !intercepted && backCalls === 1);
+
+    previous = { url: "chrome-extension://lateron/ai-settings.html", getState: () => undefined };
+    activateBack();
+    check("上一页是 AI 设置时，直接打开收藏墙", !intercepted && backCalls === 1);
+
+    previous = undefined;
+    current.index = 0;
+    activateBack();
+    check("其他来源或直接打开设置时，直接打开收藏墙", !intercepted && backCalls === 1);
     check("没有把当前标签页关掉", logs.removed.length === 0, `关了 ${logs.removed.length} 个`);
-    await tick(420);   // 兜底定时器本该随页面卸载消失；这里页面没真走，跑一下确认不报错
     check("全程没有报错（导航类报错除外）", realErrors(errors).length === 0, realErrors(errors).slice(0, 2).join(" | "));
     dom.window.close();
   }

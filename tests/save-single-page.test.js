@@ -269,6 +269,23 @@ const check = (label, ok, extra = "") => {
 
   const badPage = await sendFromPage({ type: "QUICK_SAVE_TAB", source: "panel", tabId: 404 });
   check("页面无法收藏时按钮收到明确的失败原因", badPage?.ok === false && !!badPage?.error, JSON.stringify(badPage));
+  const navigated = await sendFromPage({
+    type: "QUICK_SAVE_TAB", source: "panel", tabId: tab.id, windowId: tab.windowId, url: "https://site1.com/before"
+  });
+  const wrongWindow = await sendFromPage({
+    type: "QUICK_SAVE_TAB", source: "panel", tabId: tab.id, windowId: 404, url: tab.url
+  });
+  check("侧栏按下收藏后，已导航或已移到其他窗口的标签不启动收藏",
+    navigated?.ok === false && wrongWindow?.ok === false, JSON.stringify({ navigated, wrongWindow }));
+  const snapshot = { type: "QUICK_SAVE_TAB", source: "panel", tabId: tab.id, windowId: tab.windowId, url: tab.url };
+  tab.active = false;
+  const inactive = await sendFromPage(snapshot);
+  tab.active = true;
+  tab.pendingUrl = "https://site1.com/next";
+  const navigating = await sendFromPage(snapshot);
+  delete tab.pendingUrl;
+  check("侧栏拒绝已失去焦点或正导航到另一地址的预览",
+    inactive?.ok === false && navigating?.ok === false, JSON.stringify({ inactive, navigating }));
 
   // 浏览器拒绝打开选择窗口时，报告失败且不保存该批。
   store.laterOnSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };

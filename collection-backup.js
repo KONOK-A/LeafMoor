@@ -71,6 +71,7 @@
       const next = {
         id: project.id,
         name: project.name,
+        ...projectAIRules(project),
         note: stringValue(project.note),
         cover: safeImage(project.cover),
         createdAt: timestamp(project.createdAt),
@@ -96,6 +97,7 @@
     }
     return {
       id,
+      ...(source.aiExcluded === true ? { aiExcluded: true } : {}),
       ...(tabs ? { kind: "tabs", tabs } : {}),
       ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),
       url: tabs ? "" : source.url,

@@ -44,21 +44,73 @@ async function readFolderCovers(folders) {
 
   const { payload } = response;
   document.documentElement.lang = payload.language;
+  document.documentElement.dataset.theme = payload.theme;
   status.hidden = true;
+  const cancelBatch = async () => {
+    try { await send("CANCEL_BATCH_SAVE"); } finally { close(); }
+  };
+  const en = payload.language === "en";
+  const failure = en ? "Couldn’t confirm the save. Try again." : "没能确认收藏，请重试。";
+  let alternative;
+  if (payload.ai) {
+    const { only, maxRequests, duplicateSkips } = payload.ai;
+    const dialog = document.querySelector("#ai-batch-confirm");
+    const accept = document.querySelector("#ai-batch-accept");
+    const cancel = document.querySelector("#ai-batch-cancel");
+    const error = document.querySelector("#ai-batch-error");
+    const label = en ? "Organize each page with AI" : "AI 逐页整理";
+    document.querySelector("#ai-batch-title").textContent = label;
+    document.querySelector("#ai-batch-details").textContent = en
+      ? `New pages go to Inbox first. This will send up to ${maxRequests} request${maxRequests === 1 ? "" : "s"} to your configured AI service. AI will skip ${duplicateSkips} duplicate tab${duplicateSkips === 1 ? "" : "s"}.`
+      : `新增网页会先存入等待整理。这次最多向你配置的 AI 服务发送 ${maxRequests} 次请求，跳过 ${duplicateSkips} 个重复标签页的 AI 整理。`;
+    accept.textContent = en ? "Add and organize" : "添加并整理";
+    cancel.textContent = en ? "Cancel" : "取消";
+    const stop = () => {
+      if (accept.disabled) return;
+      if (only) cancelBatch().catch(() => {});
+      else dialog.close();
+    };
+    cancel.addEventListener("click", stop);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      stop();
+    });
+    accept.addEventListener("click", async () => {
+      if (accept.disabled) return;
+      accept.disabled = true;
+      try {
+        const result = await send("CONFIRM_BATCH_SAVE", { mode: "ai" });
+        if (result?.ok) close();
+        else error.textContent = result?.error || failure;
+      } catch {
+        error.textContent = failure;
+      } finally {
+        accept.disabled = false;
+      }
+    });
+    const open = () => {
+      error.textContent = "";
+      dialog.showModal();
+    };
+    if (only) {
+      open();
+      return;
+    }
+    alternative = { label, open, isOpen: () => dialog.open };
+  }
   const picker = window.openFolderPicker({
     ...payload,
+    alternative,
     onCreateProject: async (name) => (await send("CREATE_PROJECT", { name }))?.project,
     onPick: async (projectId) => {
       const result = await send("CONFIRM_BATCH_SAVE", { projectId });
       if (result?.ok) close();
       return result || {
         ok: false,
-        error: payload.language === "en" ? "Couldn’t confirm the save. Try again." : "没能确认收藏，请重试。"
+        error: failure
       };
     },
-    onCancel: async () => {
-      try { await send("CANCEL_BATCH_SAVE"); } finally { close(); }
-    }
+    onCancel: cancelBatch
   });
   readFolderCovers(payload.folders).then(picker.setFolderCovers).catch(() => {});
 })();

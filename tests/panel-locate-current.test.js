@@ -298,6 +298,23 @@ function bigStore(currentIndex, overrides = {}) {
   await tick(300);
   check("未添加页面恢复为可点击的“添加”按钮", !saveButton.disabled && !saveButton.classList.contains("saved")
     && saveButton.querySelector(".save-label").textContent === "添加", saveButton.textContent.trim());
+  let resolveSave;
+  let saveRequest;
+  envG.window.chrome.runtime.sendMessage = (message) => {
+    if (message.type !== "QUICK_SAVE_TAB") return Promise.resolve({ ok: false });
+    saveRequest = message;
+    return new Promise((resolve) => { resolveSave = resolve; });
+  };
+  saveButton.click();
+  check("收藏按钮提交点击时的标签、窗口和网址",
+    saveRequest?.tabId === 3 && saveRequest?.windowId === 7 && saveRequest?.url === "https://example.com/new");
+  envG.switchTab({ id: 4, url: "https://example.com/next", title: "另一篇新文章" });
+  await tick(50);
+  resolveSave({ ok: true });
+  await tick(50);
+  check("前一个网页保存成功后，当前的新网页仍然可以添加",
+    !saveButton.disabled && !saveButton.classList.contains("saved") &&
+      envG.document.querySelector("#currentTitle").textContent === "另一篇新文章", saveButton.textContent.trim());
 
   // 阅读状态写入存储时，当前网页还可能是等待整理中的旧网页。
   // 用户已选择工作项目；数据刷新不能拿旧网页把项目切回等待整理。

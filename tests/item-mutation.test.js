@@ -130,5 +130,16 @@ const page = name => ({ url: `https://fixture.test/${name}`, title: name, image:
   assert.deepStrictEqual(store.laterOnItems.map(item => item.title), ["keep"]);
   assert.strictEqual(store.laterOnCovers[duplicateId], "data:existing");
 
+  store.laterOnItems = [{ ...page("ai"), projectId: null, aiExcluded: true }];
+  const change = patch => ctx.mutateItems({ operation: "update", ids: ["ai"], patch });
+  await change({ projectId: null }); // Explicitly keeping a page in the inbox invalidates an earlier suggestion.
+  await change({ title: "New title" });
+  await change({ status: "reading", aiRevision: 0, aiExcluded: false });
+  assert.equal(store.laterOnItems[0].aiRevision, 2);
+  assert.equal(store.laterOnItems[0].aiExcluded, true);
+  store.laterOnProjects = [{ id: "work", name: "Work" }];
+  await ctx.updateProject("work", { aiEligible: false, aiKeywords: ["  Unreal ", "UNREAL", "引擎"] });
+  assert.deepEqual(store.laterOnProjects[0].aiKeywords, ["Unreal", "引擎"]);
+  assert.equal(store.laterOnProjects[0].aiEligible, false);
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

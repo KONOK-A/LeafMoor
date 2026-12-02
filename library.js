@@ -42,6 +42,7 @@ let autoMarkRead = true;
 let settings = {};          // 当前设置（主题等）：卡片上弹浮层时要跟它对齐配色
 let libraryTabId = null;
 let libraryWindowId = null;
+let settingsReturnScroll;
 const cardMap = new Map();
 let cardProjects = null;
 // 完整收藏库也可能累积到上千条。第一屏同步画 48 张（桌面宽屏也足够覆盖数屏），
@@ -85,6 +86,27 @@ const boardTemplate = document.querySelector("#boardTemplate");
 const searchInput = document.querySelector("#searchInput");
 const sortSelect = document.querySelector("#sortSelect");
 const toast = document.querySelector("#toast");
+const aiReview = window.LaterOnAIReview;
+const aiReviewEntry = document.querySelector("#openAIReview");
+const aiReviewDialog = document.querySelector("#aiReviewDialog");
+const aiReviewTitle = document.querySelector("#aiReviewTitle");
+const aiReviewClose = document.querySelector("#closeAIReview");
+const aiReviewContent = document.querySelector("#aiReviewContent");
+const aiReviewStatus = document.querySelector("#aiReviewStatus");
+const aiReviewPending = document.querySelector("#aiReviewPending");
+const aiReviewHistory = document.querySelector("#aiReviewHistory");
+const aiReviewPreviewButton = document.querySelector("#aiPreviewMoves");
+const aiReviewSelectButton = document.querySelector("#aiSelectPages");
+const aiReviewEnqueueButton = document.querySelector("#bulkAIReview");
+let aiState = null;
+let aiReviewSession = null;
+let aiRefreshInFlight = false;
+let aiRefreshPending = false;
+let aiReviewMode = "pending";
+let aiMovePreview = [];
+const aiProjectChoices = new Map();
+let aiLatestBatchId = null;
+let aiBusy = false;
 const tr = (key, vars) => {
   if (window.LaterOnI18n?.t) return window.LaterOnI18n.t(key, vars);
   const fallback = {
@@ -167,6 +189,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   sendResponse({ shown: true });
 });
 
+window.addEventListener("pageshow", (event) => {
+  // A cached document already has its view and scroll position.
+  if (event.persisted) takeSettingsReturnView();
+});
 init();
 
 function normalizeItems(list) {
@@ -246,11 +272,20 @@ async function setFilter(value) {
   try { await chrome.storage.local.set({ [FILTER_KEY]: filter, [FILTER_CHOSEN_KEY]: true }); } catch { /* 存不下就算了，本地筛选照常用 */ }
 }
 
+function takeSettingsReturnView() {
+  const navigation = window.navigation;
+  const state = navigation?.currentEntry?.getState();
+  if (!state?.laterOnLibraryView) return;
+  const { laterOnLibraryView, ...remainingState } = state;
+  navigation.updateCurrentEntry({ state: remainingState });
+  return laterOnLibraryView;
+}
+
 async function init() {
   await window.LaterOnI18n?.getLanguage();
   window.LaterOnI18n?.applyStatic();
   const [result, activeTabs] = await Promise.all([
-    chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
+    chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY, ...(aiReview?.updateKeys || [])]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
@@ -287,10 +322,25 @@ async function init() {
   // focus 只接受当前共享的正在读条目，防止陈旧链接把另一篇卡片误当成当前文章。
   const requestedFocus = launchParams.get("focus");
   initialLocateItemId = launchedFromSidepanel && requestedFocus === currentItemId ? currentItemId : null;
+  const previous = takeSettingsReturnView();
+  // History can restore the URL before the asynchronous card grid is ready to scroll.
+  if (previous && performance.getEntriesByType?.("navigation")[0]?.type === "back_forward") {
+    if (previous.project === result[ACTIVE_PROJECT_KEY]) {
+      activeProject = normalizeProject(previous.project);
+      if (activeProject !== "all") pageTitleMode = "section";
+    }
+    if (previous.project === activeProject) {
+      searchInput.value = previous.search;
+      query = previous.search.trim().toLowerCase();
+      initialLocateItemId = null;
+      settingsReturnScroll = previous.scrollY;
+    }
+  }
   libraryTabId = activeTabs[0]?.id || null;
   libraryWindowId = activeTabs[0]?.windowId || null;
   render();
   renderProjects();
+  if (aiReview?.updateKeys.some((key) => result[key])) void refreshAIReview();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -332,6 +382,238 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const next = normalizeFilter(changes[FILTER_KEY].newValue);
     if (next !== filter) { filter = next; syncFilterButtons(); render(); }
   }
+  if (area !== "local" || !aiReview) return;
+  const open = aiReviewDialog?.open;
+  const reviewChanged = aiReview.updateKeys.some((key) => changes[key]);
+  // 功能已启用且弹窗关闭时，任务进度不会改变入口或批量按钮。
+  if (changes.laterOnAIRevision || (reviewChanged && (open || !aiState?.enabled || aiRefreshInFlight)) ||
+      (open && (changes[STORAGE_KEY] || changes[PROJECTS_KEY]))) void refreshAIReview();
+});
+
+async function refreshAIReview() {
+  if (!aiReview) return;
+  aiRefreshPending = true;
+  if (aiRefreshInFlight) return;
+  aiRefreshInFlight = true;
+  try {
+    do {
+      aiRefreshPending = false;
+      const summaryOnly = !aiReviewDialog?.open;
+      const session = aiReviewSession;
+      const next = await aiReview.send("AI_REVIEW_STATE", summaryOnly ? { summaryOnly: true } : undefined);
+      // 弹窗已关闭，仍需刷新入口状态。重新打开时只接受本次会话的明细。
+      if (!summaryOnly && !aiReviewDialog.open) {
+        aiRefreshPending = true;
+        continue;
+      }
+      if ((summaryOnly && aiReviewDialog?.open) || session !== aiReviewSession) continue;
+      if (next?.success) {
+        aiState = next;
+        if (!summaryOnly) session.loaded = true;
+      } else if (!summaryOnly && !session.loaded) {
+        session.error = aiReview.errorMessage(next?.code);
+      }
+      syncAIReviewControls();
+      renderAIReview();
+    } while (aiRefreshPending);
+  } finally {
+    aiRefreshInFlight = false;
+  }
+}
+
+function syncAIReviewControls(selection = selectedIds.size ? selectedItemsInViewOrder() : []) {
+  if (!aiReviewEntry || !aiReviewEnqueueButton) return;
+  const inInbox = activeProject === "unfiled";
+  const enabled = aiState?.enabled;
+  const hasHistory = aiState?.hasHistory;
+  aiReviewEntry.hidden = !inInbox || (!enabled && !hasHistory);
+  aiReviewEntry.textContent = tr(enabled ? "aiReview" : "aiReviewHistoryOnly");
+  aiReviewEnqueueButton.hidden = !inInbox || !enabled || !aiState?.ready || !selection.some((item) => !item.projectId && !isTabPack(item) && safeTarget(item.url));
+  aiReviewEnqueueButton.disabled = aiBusy;
+  if (!aiReviewDialog?.open) return;
+  if (aiReviewEntry.hidden) aiReviewDialog.close();
+  else if (!enabled && aiReviewMode !== "history") {
+    setAIReviewMode("history");
+    aiReviewClose.focus({ preventScroll: true });
+  }
+}
+
+function aiJobNeedsReview(job) {
+  return ["queued", "running", "suggested"].includes(job.status) ||
+    (["failed", "interrupted"].includes(job.status) && job.canRetry);
+}
+
+function aiJobShowsHistory(job) {
+  return !["queued", "running", "suggested"].includes(job.status);
+}
+
+function aiBatchShowsHistory(batch) {
+  return !batch.open && !batch.queued && !batch.running;
+}
+
+function getAIMovePreview() {
+  if (!aiReviewSession?.loaded) return [];
+  const selections = [];
+  for (const job of aiState?.jobs || []) {
+    if (!job.canApply) continue;
+    const targets = aiReview.candidateProjects(job, projectFor);
+    const target = targets.find(({ id }) => id === aiProjectChoices.get(job.id)) || targets.find(({ id }) => id === job.targetId);
+    if (target) selections.push({ jobId: job.id, projectId: target.id, projectName: target.name });
+  }
+  return selections;
+}
+
+function syncAIMovePreviewButton() {
+  aiReviewPreviewButton.hidden = aiReviewMode !== "pending" || !aiState?.enabled || !getAIMovePreview().length;
+  aiReviewPreviewButton.disabled = aiBusy;
+}
+
+function setAIReviewMode(mode) {
+  aiReviewMode = mode;
+  aiReviewDialog.scrollTop = 0;
+  renderAIReview();
+}
+
+function openAIReview(message = "") {
+  if (!aiReviewEntry || aiReviewEntry.hidden || !aiReviewDialog) return;
+  aiReviewStatus.textContent = message;
+  if (!aiReviewDialog.open) {
+    aiReviewSession = { loaded: false };
+    aiProjectChoices.clear();
+    aiReviewDialog.showModal();
+  }
+  setAIReviewMode(aiState?.enabled ? "pending" : "history");
+  void refreshAIReview();
+}
+
+function renderAIReview() {
+  if (!aiReviewDialog?.open) return;
+  const { element, button, renderJob, replaceContent } = aiReview;
+  const enabled = aiState?.enabled;
+  const history = aiReviewMode === "history";
+  const preview = aiReviewMode === "preview";
+  aiReviewTitle.textContent = tr(enabled ? "aiReview" : "aiReviewHistoryOnly");
+  aiReviewPending.hidden = !enabled;
+  aiReviewHistory.hidden = !enabled;
+  aiReviewPending.setAttribute("aria-pressed", String(!history && !preview));
+  aiReviewHistory.setAttribute("aria-pressed", String(history));
+  syncAIMovePreviewButton();
+  aiReviewSelectButton.hidden = history || preview || !enabled || !aiState?.ready;
+  const loading = !aiReviewSession.loaded && !aiReviewSession.error;
+  aiReviewContent.setAttribute("aria-busy", String(aiBusy || loading));
+  if (!aiReviewSession.loaded) {
+    replaceContent(aiReviewContent, [element("p", "ai-review-intro", aiReviewSession.error || tr("loading"))], aiReviewClose);
+    return;
+  }
+
+  if (preview) {
+    const counts = new Map();
+    for (const { projectId, projectName } of aiMovePreview) {
+      const group = counts.get(projectId) || { name: projectFor(projectId)?.name || projectName, n: 0 };
+      group.n++;
+      counts.set(projectId, group);
+    }
+    const panel = element("div", "ai-move-preview");
+    const list = element("ul");
+    for (const group of counts.values()) list.append(element("li", "", tr("aiPreviewGroup", group)));
+    const controls = element("div", "ai-actions");
+    controls.append(
+      button("cancel", () => { setAIReviewMode("pending"); aiReviewPreviewButton.focus(); }, { disabled: aiBusy }),
+      button("aiConfirmMoves", () => runAIReviewAction("AI_APPLY_BULK", {
+        selections: aiMovePreview.map(({ jobId, projectId }) => ({ jobId, projectId }))
+      }), { primary: true, disabled: aiBusy })
+    );
+    panel.append(element("h3", "", tr("aiPreviewTitle", { n: aiMovePreview.length })), list, controls);
+    replaceContent(aiReviewContent, [panel], aiReviewPending);
+    return;
+  }
+
+  const nodes = [];
+  if (history) nodes.push(element("p", "ai-review-intro", tr("aiReviewRetention")));
+  else if (!aiState?.ready) nodes.push(element("p", "ai-review-intro", tr("aiReviewNotReady")));
+  const jobs = (aiState?.jobs || []).filter(history ? aiJobShowsHistory : aiJobNeedsReview);
+  const batches = (aiState?.batches || []).filter((batch) => history
+    ? aiBatchShowsHistory(batch)
+    : batch.open || batch.queued || batch.running || batch.suggested || batch.id === aiLatestBatchId);
+  for (const batch of batches) {
+    const row = element("section", "ai-batch");
+    const status = batch.open && batch.planned && !batch.cancelRequested ? "aiBatchPreparing" : "aiBatchProgress";
+    row.append(element("p", "ai-job-status", tr(status, batch)), element("p", "ai-meta", tr("aiBatchCounts", batch)));
+    if (!history && !batch.cancelRequested && (batch.queued || batch.open)) row.append(button(batch.open ? "aiCancelOpenBatch" : "aiCancelBatch", () => runAIReviewAction("AI_CANCEL", { batchId: batch.id }), {
+      disabled: aiBusy, focusKey: `${batch.id}-cancel`
+    }));
+    nodes.push(row);
+  }
+  if (!jobs.length && !batches.length && (history || aiState?.ready)) {
+    nodes.push(element("p", "ai-review-intro", tr(history ? "aiReviewNoHistory" : "aiReviewNoJobs")));
+  }
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const job of jobs) nodes.push(renderJob(enabled ? job : { ...job, canRetry: false, canApply: false, canCancel: false, canDismiss: false }, {
+    item: byId.get(job.itemId), projectFor, onAction: runAIReviewAction, disabled: aiBusy,
+    selectedProjectId: aiProjectChoices.get(job.id),
+    onProjectChange: (id, target) => { aiProjectChoices.set(id, target); syncAIMovePreviewButton(); }
+  }));
+  replaceContent(aiReviewContent, nodes, !enabled ? aiReviewClose : history ? aiReviewHistory : aiReviewPending);
+}
+
+async function runAIReviewAction(type, payload) {
+  if (!aiReviewDialog.open || !aiReviewSession?.loaded || aiBusy || (!aiState?.enabled && type !== "AI_UNDO")) return;
+  aiBusy = true;
+  aiReviewStatus.textContent = "";
+  aiReviewContent.setAttribute("aria-busy", "true");
+  const result = await aiReview.send(type, payload);
+  aiBusy = false;
+  if (result?.success && type === "AI_APPLY_BULK") setAIReviewMode("pending");
+  aiReviewStatus.textContent = aiReview.actionMessage(type, result);
+  await refreshAIReview();
+}
+
+async function enqueueAISelection() {
+  if (aiBusy || !aiState?.ready || activeProject !== "unfiled") return;
+  aiBusy = true;
+  updateSelectionUI();
+  try {
+    const itemIds = selectedItemsInViewOrder().map((item) => item.id);
+    const preview = await aiReview.send("AI_PREVIEW_ENQUEUE", { itemIds });
+    if (!preview?.success) { showToast(aiReview.errorMessage(preview?.code), 3200); return; }
+    if (!preview.eligible) { showToast(tr("aiEnqueueEmpty"), 3200); return; }
+    if (activeProject !== "unfiled" || !aiState?.ready) return;
+    const confirmed = await window.LaterOnDialog.confirm({
+      title: tr("aiEnqueueTitle", { n: preview.eligible }),
+      message: tr("aiEnqueueMessage", { total: preview.total, n: preview.eligible }),
+      confirmText: tr("aiEnqueueConfirm")
+    });
+    if (!confirmed) return;
+    const result = await aiReview.send("AI_ENQUEUE_SELECTED", { itemIds: preview.eligibleIds, approval: preview.approval });
+    if (!result?.success) { showToast(aiReview.errorMessage(result?.code), 3200); return; }
+    aiLatestBatchId = result.batchId;
+    setSelectMode(false);
+    const skipped = (result.skipped || 0) + preview.total - preview.eligible;
+    const message = tr("aiEnqueueResult", { queued: result.queued, skipped });
+    if (aiReviewEntry?.hidden) showToast(message, 3200);
+    else openAIReview(message);
+  } finally {
+    aiBusy = false;
+    updateSelectionUI();
+    renderAIReview();
+  }
+}
+
+aiReviewEntry?.addEventListener("click", () => openAIReview());
+aiReviewClose?.addEventListener("click", () => aiReviewDialog.close());
+aiReviewPending?.addEventListener("click", () => setAIReviewMode("pending"));
+aiReviewHistory?.addEventListener("click", () => setAIReviewMode("history"));
+aiReviewEnqueueButton?.addEventListener("click", enqueueAISelection);
+aiReviewSelectButton?.addEventListener("click", () => {
+  aiReviewDialog.close();
+  setSelectMode(true);
+  document.querySelector("#selectMode")?.focus();
+});
+aiReviewPreviewButton?.addEventListener("click", () => {
+  aiMovePreview = getAIMovePreview();
+  if (!aiMovePreview.length) return;
+  setAIReviewMode("preview");
+  aiReviewContent.querySelector("button")?.focus();
 });
 
 document.querySelectorAll(".project-nav").forEach((button) => {
@@ -358,8 +640,12 @@ document.querySelector("#openSettings")?.addEventListener("click", async (event)
     return;
   }
   const tab = await chrome.tabs.getCurrent();
-  if (tab?.id) await chrome.tabs.update(tab.id, { url });
-  else chrome.tabs.create({ url });
+  if (tab?.id) {
+    window.LaterOnTabs?.rememberPage(event, {
+      laterOnLibraryView: { project: activeProject, search: searchInput.value, scrollY: window.scrollY }
+    });
+    await chrome.tabs.update(tab.id, { url });
+  } else chrome.tabs.create({ url });
 });
 
 async function commitProjectMutation(message) {
@@ -843,7 +1129,7 @@ async function saveSortSetting() {
   if (!response?.ok) showToast(tr("operationFailed"));
 }
 document.addEventListener("keydown", (event) => {
-  if (document.querySelector(".tab-pack-preview[open]")) return;
+  if (aiReviewDialog?.open || document.querySelector(".tab-pack-preview[open]")) return;
   if (event.key === "Escape") {
     if (folderMenu) { closeFolderMenu(); return; }
     if (renamingId) { stopRename(); return; }
@@ -904,8 +1190,19 @@ function customOrderComparator(scopedItems) {
 
 function render() {
   syncViewUI();
-  if (isBoardView()) { renderBoards(); return; }
+  if (isBoardView()) {
+    renderBoards();
+    restoreSettingsScroll(true);
+    return;
+  }
   renderCardsView();
+}
+
+function restoreSettingsScroll(renderComplete) {
+  if (settingsReturnScroll === undefined) return;
+  if (!renderComplete && document.documentElement.scrollHeight < window.innerHeight + settingsReturnScroll) return;
+  window.scrollTo({ top: settingsReturnScroll, behavior: "instant" });
+  settingsReturnScroll = undefined;
 }
 
 function renderCardsView() {
@@ -977,6 +1274,7 @@ function syncViewUI() {
   const selectButton = document.querySelector("#selectMode");
   if (selectButton) selectButton.hidden = board;
   if (board && selectMode) setSelectMode(false);
+  syncAIReviewControls();
 }
 
 // 顶部「未读 / 已读」筛选（filter 是模块级变量，两个视图共用）
@@ -1216,6 +1514,16 @@ boardGrid.addEventListener("contextmenu", (event) => {
   openFolderMenu(card.dataset.project, event.clientX, event.clientY);
 });
 
+function parseProjectAIKeywords(value) {
+  const keywords = new Map();
+  for (const part of value.normalize("NFKC").split(/[,、\r\n]/u)) {
+    const keyword = part.trim().replace(/\s+/gu, " ");
+    const key = keyword.toLowerCase();
+    if (keyword && !keywords.has(key)) keywords.set(key, keyword);
+  }
+  return [...keywords.values()];
+}
+
 async function editBoard(projectId) {
   const project = projects.find((entry) => entry.id === projectId);
   if (!project) return;
@@ -1247,6 +1555,21 @@ async function editBoard(projectId) {
     auto: [tr("coverDefaultNote"), tr("coverReady")],
     none: [tr("coverDefaultNote"), tr("coverRemoved")]
   }[source];
+  const existingKeywords = Array.isArray(project.aiKeywords) ? project.aiKeywords : [];
+  const existingKeywordsText = existingKeywords.join(", ");
+  const aiFields = aiState?.enabled ? [
+    { name: "aiEligible", label: tr("aiProjectEligible"), type: "checkbox", value: project.aiEligible !== false },
+    {
+      name: "aiKeywords", label: tr("aiProjectKeywords"), value: existingKeywordsText,
+      placeholder: tr("aiProjectKeywordsHint"), multiline: true, rows: 2,
+      validate(value) {
+        if (value === existingKeywordsText) return "";
+        const keywords = parseProjectAIKeywords(value);
+        if (keywords.length > 20 || keywords.some((keyword) => [...keyword].length > 64)) return tr("aiProjectKeywordLimit");
+        return "";
+      }
+    }
+  ] : [];
 
   const result = await LaterOnDialog.prompt({
     title: tr("editProjectTitle", { name: project.name }),
@@ -1266,7 +1589,8 @@ async function editBoard(projectId) {
         multiline: true,
         rows: 3,
         maxLength: 200
-      }
+      },
+      ...aiFields
     ],
     cover: {
       name: "cover",
@@ -1299,7 +1623,12 @@ async function editBoard(projectId) {
   // 没给备选（比如这个项目里还没有任何封面）时这份结果里没有这个键，那就维持原样。
   const nextPick = pickAlive(result.values?.coverPick ?? storedPick);
   const pickChanged = nextPick.join(",") !== storedPick.join(",");
-  if (!nameChanged && !noteChanged && !coverChanged && !pickChanged) return;
+  const aiEligible = result.values?.aiEligible;
+  const eligibleChanged = typeof aiEligible === "boolean" && aiEligible !== (project.aiEligible !== false);
+  const keywordsText = result.values?.aiKeywords;
+  const aiKeywords = typeof keywordsText === "string" && keywordsText !== existingKeywordsText ? parseProjectAIKeywords(keywordsText) : existingKeywords;
+  const keywordsChanged = JSON.stringify(aiKeywords) !== JSON.stringify(existingKeywords);
+  if (!nameChanged && !noteChanged && !coverChanged && !pickChanged && !eligibleChanged && !keywordsChanged) return;
   // 名字若清空就沿用原来的，避免类目变成空白。
   const finalName = nameChanged ? nextName : project.name;
   if (nameChanged && projects.some((entry) => entry.id !== projectId && entry.name === finalName)) {
@@ -1310,7 +1639,9 @@ async function editBoard(projectId) {
     ...(nameChanged ? { name: finalName } : {}),
     ...(noteChanged ? { note: nextNote } : {}),
     ...(coverChanged ? { cover: nextCover } : {}),
-    ...(pickChanged ? { coverPick: nextPick } : {})
+    ...(pickChanged ? { coverPick: nextPick } : {}),
+    ...(eligibleChanged ? { aiEligible } : {}),
+    ...(keywordsChanged ? { aiKeywords } : {})
   };
   if (!await commitProjectMutation({ type: "UPDATE_PROJECT", id: projectId, patch })) return;
   render();
@@ -1319,7 +1650,8 @@ async function editBoard(projectId) {
     nameChanged ? tr("projectUpdateName") : "",
     noteChanged ? tr("projectUpdateNote") : "",
     coverChanged ? tr("projectUpdateCover") : "",
-    pickChanged ? tr("projectUpdateCollage") : ""
+    pickChanged ? tr("projectUpdateCollage") : "",
+    eligibleChanged || keywordsChanged ? tr("aiProjectUpdate") : ""
   ].filter(Boolean).join(" · ");
   showToast(nameChanged ? tr("projectUpdated", { name: finalName, changes: changed }) : tr("projectChangesSaved", { changes: changed }));
 }
@@ -1348,6 +1680,7 @@ function renderCards(visible, start, token) {
     // 当前筛选里没有这篇时尊重筛选，不强行跳档；同时结束这次定位任务。
     initialLocateItemId = null;
   }
+  restoreSettingsScroll(end >= visible.length);
   if (end < visible.length) nextLibraryRender(() => renderCards(visible, end, token));
 }
 
@@ -2466,6 +2799,7 @@ function updateSelectionUI() {
   document.querySelector("#bulkRestorePacks").hidden = !hasPacks;
   document.querySelector("#bulkRead").hidden = hasPacks && !hasPages;
   document.querySelector("#bulkUnread").hidden = hasPacks && !hasPages;
+  syncAIReviewControls(selection);
 }
 
 async function bulkUpdate(patch) {

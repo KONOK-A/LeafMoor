@@ -5,6 +5,11 @@ const t = (...args) => (window.LaterOnI18n ? window.LaterOnI18n.t(...args) : Str
 // 当前是不是英文界面（影响标点全角/半角和日期格式这类细节）。
 const isEn = () => document.documentElement.lang === "en";
 
+window.LaterOnTabs?.bindBackLink(document.querySelector("#back"));
+document.querySelector("#openAiSettings")?.addEventListener("click", (event) => {
+  window.LaterOnTabs?.rememberPage(event);
+});
+
 // 「已读收藏自动清除」的天数：最短 30 天、最长 180 天，默认 30 天。
 // 用户手打的数字可能是 5 或 999，这里统一夹回合法区间再存。
 const MIN_CLEAN_DAYS = 30;
@@ -113,22 +118,6 @@ async function init() {
   await renderDiag();
   setInterval(() => { renderDiag().catch(() => {}); }, 2000);
 
-  // 返回：回到全屏收藏墙。
-  // 优先走「真正的后退」——从收藏墙切过来的话，退回上一步就是刚才那面墙（滚动位置也保留）。
-  // 如果设置页是单独打开的（比如从扩展的选项进来），没有上一步可退，就直接打开全屏页。
-  document.querySelector("#back").addEventListener("click", (event) => {
-    event.preventDefault();
-    const libraryUrl = chrome.runtime.getURL("library.html");
-    const goToLibrary = () => { window.location.href = libraryUrl; };
-    if (window.history.length > 1) {
-      window.history.back();
-      // 页面真跳走了，这个定时器会跟着页面一起消失；它还能跑说明没退成，兜底跳过去。
-      window.setTimeout(goToLibrary, 300);
-      return;
-    }
-    goToLibrary();
-  });
-
   // 点左上角的品牌标识 = 回全屏首页。
   // 和右边那个「返回收藏」刻意做得不一样：返回是「退回上一步」（可能是某个项目、某个滚动位置），
   // 品牌标识是「回首页」——所以先把「当前项目」复位成全部项目再跳过去，
@@ -156,7 +145,11 @@ async function init() {
       const data = await chrome.storage.local.get([
         "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
       ]);
-      const items = data.laterOnItems || [];
+      const items = (data.laterOnItems || []).map((item) => {
+        if (item?.aiRevision === undefined) return item;
+        const { aiRevision, ...exported } = item;
+        return exported;
+      });
       const payload = {
         type: "lateron-backup",
         version: items.some((item) => item?.kind === "tabs") ? 4 : 3,

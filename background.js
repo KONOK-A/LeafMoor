@@ -1,4 +1,8 @@
-importScripts("url-utils.js", "collection-storage.js", "reading-position-background.js", "collection-backup.js", "tab-pack-background.js");
+importScripts(
+  "url-utils.js", "collection-storage.js", "reading-position-background.js",
+  "collection-backup.js", "tab-pack-background.js",
+  "ai-model.js", "ai-body.js", "ai-jobs.js", "ai-router.js"
+);
 const normalizeUrl = LaterOnUrl.normalize;
 
 const STORAGE_KEY = "laterOnItems";
@@ -61,11 +65,14 @@ async function resetActionAppearance() {
   await chrome.action?.setTitle?.({ title: baseTitle });
 }
 
-async function showActionFeedback(text, color, duration) {
+async function showActionFeedback(text, color, duration, title) {
   actionFeedbackUntil = Date.now() + duration;
   clearTimeout(actionFeedbackTimer);
   await chrome.action?.setBadgeText?.({ text });
   await chrome.action?.setBadgeBackgroundColor?.({ color });
+  if (title) {
+    try { await chrome.action?.setTitle?.({ title }); } catch {}
+  }
   actionFeedbackTimer = setTimeout(() => {
     actionFeedbackUntil = 0;
     resetActionAppearance().catch(() => {});
@@ -182,6 +189,7 @@ function recordDiag(patch, expectedGeneration) {
 // 快捷键只在「扩展首次安装」时由 Chrome 绑定，且可能被系统占用；
 // 右键菜单任何时候都能用，作为兜底。
 const MENU_SAVE_ALL = "lateron-save-all-tabs";
+const MENU_SAVE_ALL_AI = "lateron-save-all-tabs-ai";
 const MENU_SAVE_PAGE = "lateron-save-page";
 const MENU_SAVE_TAB_PACK = "lateron-save-tab-pack";
 let contextMenuRefresh = Promise.resolve();
@@ -215,6 +223,10 @@ function setupContextMenus() {
     };
     create({ id: MENU_SAVE_PAGE, title: titles.page, contexts: ["page", "action"] });
     create({ id: MENU_SAVE_ALL, title: titles.all, contexts: ["page", "action"] });
+    if (stored[SETTINGS_KEY]?.askFolderOnBatch === false && await globalThis.LaterOnAIRouter?.isReady()) {
+      const title = language === "en" ? "Add and organize all tabs with AI" : "添加本窗口所有标签页并用 AI 整理";
+      create({ id: MENU_SAVE_ALL_AI, title, contexts: ["page", "action"] });
+    }
     create({ id: MENU_SAVE_TAB_PACK, title: titles.pack, contexts: ["page", "action"] });
   });
   return contextMenuRefresh;
@@ -236,7 +248,7 @@ async function setupSidePanelAction() {
 
 setupContextMenus();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[SETTINGS_KEY]) setupContextMenus();
+  if (area === "local" && (changes[SETTINGS_KEY] || changes.laterOnAIRevision)) setupContextMenus();
 });
 setupSidePanelAction();
 chrome.runtime.onInstalled.addListener(() => {
@@ -280,6 +292,8 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_SAVE_ALL) {
     saveAllTabsInWindow("menu", tab?.windowId).catch((error) => reportFailure(error));
+  } else if (info.menuItemId === MENU_SAVE_ALL_AI) {
+    saveAllTabsInWindow("menu", tab?.windowId, { aiOnly: true }).catch((error) => reportFailure(error));
   } else if (info.menuItemId === MENU_SAVE_PAGE && tab?.id) {
     quickSave(tab, "menu").catch((error) => reportFailure(error));
   } else if (info.menuItemId === MENU_SAVE_TAB_PACK) {
@@ -297,6 +311,9 @@ ensureLegacyCleanup().catch(() => {});
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
+  if (message.type.startsWith("AI_")) {
+    return globalThis.LaterOnAIRouter?.handleMessage(message, _sender, sendResponse);
+  }
   if (globalThis.LaterOnTabPacks?.handleMessage(message, _sender, sendResponse)) return true;
   const page = _sender?.url?.split(/[?#]/, 1)[0];
   const handlers = {
@@ -353,7 +370,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // 窗口已经关掉时端口可能已断开，忽略即可。
       }
     };
-    confirmBatchSave(message.batchId, _sender, message.projectId || null, reply)
+    confirmBatchSave(message.batchId, _sender, message, reply)
       .then((result) => reply(result && result.ok === false ? result : { ok: true }))
       .catch((error) => reply({ ok: false, error: String(error?.message || error) }));
     return true;
@@ -395,7 +412,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const tab = message.tabId
           ? await chrome.tabs.get(message.tabId).catch(() => null)
           : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-        if (!tab?.id || !isWebUrl(tab.url)) {
+        const hasSnapshot = message.url !== undefined || message.windowId !== undefined;
+        const matchesSnapshot = !hasSnapshot || (message.tabId === tab?.id && tab.active === true &&
+          message.url === tab.url && message.windowId === tab.windowId &&
+          (!tab.pendingUrl || tab.pendingUrl === tab.url));
+        if (!tab?.id || !isWebUrl(tab.url) || !matchesSnapshot) {
           sendResponse({ ok: false, error: (await usesEnglish()) ? "The current page can’t be added" : "当前页面无法添加" });
           return;
         }
@@ -477,13 +498,14 @@ async function quickSave(tab, source = "shortcut") {
     source: meta.source || safeHostname(fallbackUrl),
     url: meta.url || fallbackUrl
   };
-  const saved = await saveItem(baseItem, { generation });
+  const saved = await saveItem(baseItem, { generation, entry: { tab, meta } });
   // 记一笔封面来源（设置页的「自检」会显示），万一某个站点抓不到封面就知道卡在哪层。
   await recordDiag({
     lastCoverFrom: meta.imageFrom || "none",
     lastTitleFrom: meta.titleFrom || "none",
-    lastCoverTitle: String(baseItem.title || "").slice(0, 60),
-    lastCoverAt: Date.now()
+    lastCoverTitle: tab.incognito ? "" : String(baseItem.title || "").slice(0, 60),
+    lastCoverAt: Date.now(),
+    lastAiSkipped: saved.aiSkipped || 0
   }, generation);
   const message = saved.refreshed
     ? (en ? "Page details updated" : "已更新网页信息")
@@ -492,7 +514,10 @@ async function quickSave(tab, source = "shortcut") {
       : (en ? "Page added" : "已添加网页");
   await notifyTab(tab, message);
   // 把结果回传，好让侧边栏 / 工具栏小窗口的按钮显示正确的字样。
-  return { ok: true, duplicated: !!saved.duplicated, refreshed: !!saved.refreshed, updated: !!saved.updated };
+  return {
+    ok: true, duplicated: !!saved.duplicated, refreshed: !!saved.refreshed, updated: !!saved.updated,
+    ...(saved.aiSkipped ? { aiSkipped: saved.aiSkipped } : {})
+  };
 }
 
 async function toggleTranslation(tab) {
@@ -643,7 +668,8 @@ function titleHasSiteNoise(title, source) {
 // 返回值表示是否真的改动了内容。
 function mergeDuplicateMetadata(existing, meta) {
   const url = meta.url || existing.url || "";
-  const isYouTube = /(^|\.)youtube(-nocookie)?\.com\//i.test(url) || /^https?:\/\/youtu\.be\//i.test(url);
+  const hostname = safeHostname(url).toLowerCase();
+  const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(hostname) || hostname === "youtu.be";
   let changed = false;
 
   // 用户在收藏库里亲手改过的标题 / 摘要一律锁住：哪怕 YouTube 也不覆盖，
@@ -677,8 +703,8 @@ function mergeDuplicateMetadata(existing, meta) {
     existing.image = meta.image;
     changed = true;
   }
-  const hasNewDescription = meta.description && meta.description !== "暂无摘要";
-  const descriptionIsMissing = !existing.description || existing.description === "暂无摘要";
+  const hasNewDescription = hasSummary(meta.description);
+  const descriptionIsMissing = !hasSummary(existing.description);
   if (!descriptionLocked && hasNewDescription && meta.description !== existing.description && (isYouTube || descriptionIsMissing)) {
     existing.description = meta.description;
     changed = true;
@@ -686,11 +712,96 @@ function mergeDuplicateMetadata(existing, meta) {
   return changed;
 }
 
+function hasSummary(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  return !!text && !/^(暂无摘要|no summary)[.!。！]?$/i.test(text);
+}
+
+async function mayRefreshSavedPage(existing, metadata, incognito) {
+  if (existing.aiExcluded === true) return true;
+  if (incognito) return false;
+  const model = globalThis.LaterOnAIModel;
+  if (!model || existing.url === metadata.url) return true;
+  try {
+    // YouTube aliases can normalize to the same video while belonging to different domains.
+    if (new URL(existing.url).hostname === new URL(metadata.url).hostname) return true;
+    const config = await model.getConfig();
+    return !config.unavailable && !model.blocked(metadata, config);
+  } catch {
+    return false;
+  }
+}
+
+async function mergeSavedPage(existing, metadata, { incognito, explicit = false, target = null } = {}) {
+  const title = existing.title;
+  const description = existing.description;
+  const refreshed = await mayRefreshSavedPage(existing, metadata, incognito) && mergeDuplicateMetadata(existing, metadata);
+  const moved = explicit && (existing.projectId || null) !== target;
+  if (moved) existing.projectId = target;
+  const changedInput = existing.title !== title || existing.description !== description;
+  if (explicit || changedInput) {
+    existing.aiRevision = (Number.isSafeInteger(existing.aiRevision) ? existing.aiRevision : 0) + 1;
+  }
+  return { refreshed, moved, changed: refreshed || explicit };
+}
+
+function aiSaveEntry(item, tab, meta) {
+  return { item, tab: {
+    tabId: tab.id, windowId: tab.windowId, url: tab.url,
+    documentId: meta.documentId, navigationEntryId: meta.navigationEntryId, incognito: tab.incognito === true
+  } };
+}
+
+async function commitSavedPages(items, aiEntries, generation, aiBatch) {
+  const ordinary = { [STORAGE_KEY]: items };
+  if (!aiEntries.length || !globalThis.LaterOnAIJobs) {
+    await chrome.storage.local.set(ordinary);
+    return aiBatch ? aiEntries.length : 0;
+  }
+  const staged = { ...ordinary };
+  let before;
+  let keys;
+  let skipped = 0;
+  try {
+    const queued = await globalThis.LaterOnAIJobs.stageNew(staged, aiEntries, generation, aiBatch);
+    if (aiBatch) skipped = aiEntries.length - queued;
+    keys = Object.keys(staged);
+    if (keys.length > 1) before = await chrome.storage.local.get(keys);
+  } catch {
+    skipped = aiEntries.length;
+  }
+  if (!before) {
+    await chrome.storage.local.set(ordinary);
+    return skipped;
+  }
+  try {
+    await chrome.storage.local.set(staged);
+  } catch (error) {
+    // Check whether storage changed before retrying a rejected combined write.
+    const current = await chrome.storage.local.get(keys);
+    const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+    if (equal(current[STORAGE_KEY], items)) {
+      return keys.every((key) => equal(current[key], staged[key])) ? skipped : aiEntries.length;
+    }
+    if (!keys.every((key) => equal(current[key], before[key]))) throw error;
+    await chrome.storage.local.set(ordinary);
+    return aiEntries.length;
+  }
+  return skipped;
+}
+
+function aiSkippedNotice(count, en) {
+  if (!count) return undefined;
+  return en
+    ? `Pages saved. AI organization skipped for ${count}.`
+    : `网页已保存。有 ${count} 篇未启动 AI 整理。`;
+}
+
 // 一条收藏的信息是不是「不完整」（缺封面或摘要）。收尾时用它提醒用户哪几篇没抓全。
 // 注意是看「最终存下来的状态」，而不是「这次抓取有没有成功」——
 // 否则一条本来就有封面摘要的旧收藏，只是这次抓取失败，也会被误报成「没抓全」。
 function isIncomplete(record) {
-  return !record?.image || !record?.description || record.description === "暂无摘要";
+  return !record?.image || !hasSummary(record.description);
 }
 
 // 校验一个项目 id 是否还存在，并取出它的名字。
@@ -711,12 +822,14 @@ async function saveItem(item, options = {}) {
     const items = result[STORAGE_KEY] || [];
     const normalizedUrl = normalizeUrl(item.url);
     const index = items.findIndex((entry) => entry.kind !== "tabs" && normalizeUrl(entry.url) === normalizedUrl);
+    const entry = options.entry;
+    const incognito = entry?.tab.incognito === true;
 
     // 已存在相同网址：视为重复收藏——不新建、不挪动顺序；
     // 但会把「缺的 / 明显过期的」信息补上（YouTube 一律刷新，见 mergeDuplicateMetadata）。
     if (index >= 0) {
       const existing = items[index];
-      const refreshed = mergeDuplicateMetadata(existing, item);
+      const { refreshed } = await mergeSavedPage(existing, item, { incognito });
       if (refreshed) await chrome.storage.local.set({ [STORAGE_KEY]: items });
       return { ok: true, item: existing, updated: true, duplicated: true, refreshed };
     }
@@ -733,13 +846,16 @@ async function saveItem(item, options = {}) {
       savedAt: Date.now(),
       status: "unread"
     };
+    if (incognito) normalized.aiExcluded = true;
     items.unshift(normalized);
-    await chrome.storage.local.set({ [STORAGE_KEY]: items });
+    const aiEntries = entry && !normalized.aiExcluded ? [aiSaveEntry(normalized, entry.tab, entry.meta)] : [];
+    const aiSkipped = await commitSavedPages(items, aiEntries, generation);
 
-    return { ok: true, item: normalized, updated: false, duplicated: false };
+    return { ok: true, item: normalized, updated: false, duplicated: false, aiSkipped };
   });
   if (!options.silent && !saved.duplicated) {
-    await showActionFeedback("✓", "#111111", 1600);
+    const title = saved.aiSkipped ? aiSkippedNotice(saved.aiSkipped, await usesEnglish()) : undefined;
+    await showActionFeedback("✓", "#111111", title ? 5000 : 1600, title);
   }
   return saved;
 }
@@ -749,7 +865,7 @@ async function saveItem(item, options = {}) {
 // 默认先打开扩展的项目选择窗口，选好项目后再开始收藏，
 // 这样收进来的文章直接归到对应项目，不用事后手动整理。
 // 若在设置里关掉了「先选项目」，则直接用上次用过的项目开始收藏。
-async function saveAllTabsInWindow(source = "shortcut", windowId) {
+async function saveAllTabsInWindow(source = "shortcut", windowId, { aiOnly = false } = {}) {
   let generation;
   const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch }, generation);
 
@@ -784,7 +900,7 @@ async function saveAllTabsInWindow(source = "shortcut", windowId) {
     const remembered = await resolveProject(savedProject);
 
     // 用户关掉了「先选项目」：直接用上次用过的项目开始。
-    if (settings.askFolderOnBatch === false) {
+    if (settings.askFolderOnBatch === false && !aiOnly) {
       await stage({ lastStage: "开始添加（未启用项目选择）" });
       return runBatchSave({
         tabs: targets,
@@ -796,7 +912,7 @@ async function saveAllTabsInWindow(source = "shortcut", windowId) {
     }
 
     await stage({ lastStage: "等待选择项目", lastTabCount: targets.length });
-    return askFolderThenSave({ tabs: targets, source, activeTab, remembered, generation });
+    return askFolderThenSave({ tabs: targets, source, activeTab, remembered, generation, allowAI: true, aiOnly });
   } catch (error) {
     await recordDiag({
       lastStage: "失败",
@@ -843,12 +959,12 @@ async function invalidatePendingSaves() {
   await globalThis.LaterOnTabPacks?.invalidate();
 }
 
-async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, remembered, generation }) {
+async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, remembered, generation, allowAI = false, aiOnly = false }) {
   generation ??= await getCollectionGeneration();
   const batchId = crypto.randomUUID();
   const preferred = remembered ?? await resolveProject((await chrome.storage.local.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY]);
-  const targets = tabs.map(({ id, url, title, favIconUrl, discarded, status, windowId }) =>
-    ({ id, url, title, favIconUrl, discarded, status, windowId }));
+  const targets = tabs.map(({ id, url, title, favIconUrl, discarded, status, windowId, incognito }) =>
+    ({ id, url, title, favIconUrl, discarded, status, windowId, incognito: incognito === true }));
   try {
     await queueItemWrite(async () => {
       if (generation !== await getCollectionGeneration()) throw new Error("Collection was cleared");
@@ -865,7 +981,7 @@ async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, 
       batches[batchId] = {
         expiresAt: now + BATCH_PICKER_TTL, generation, source,
         notifySource: activeTab ? { id: activeTab.id, url: activeTab.url, windowId: activeTab.windowId } : null,
-        pickerWindowId: picker.id, pickerTabId: picker.tabs?.[0]?.id, projectId: preferred.id || "", tabs: targets
+        pickerWindowId: picker.id, pickerTabId: picker.tabs?.[0]?.id, projectId: preferred.id || "", tabs: targets, allowAI, aiOnly
       };
       try {
         await savePendingBatches(batches);
@@ -914,21 +1030,50 @@ function getBatchPicker(batchId, sender) {
     const batches = await pendingBatches();
     const batch = await getPendingBatch(batchId, sender, batches);
     if (!batch) return pickerUnavailable();
+    let pendingChanged = false;
     if (batch.pickerTabId == null) {
       batch.pickerTabId = sender.tab.id;
-      await savePendingBatches(batches);
+      pendingChanged = true;
     }
     const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY]);
     const settings = stored[SETTINGS_KEY] || {};
     const projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
     const counts = new Map();
     const unmatched = new Set(batch.tabs.map((tab) => normalizeUrl(tab.url)));
+    const trusted = globalThis.LaterOnAIRouter?.isTrustedPage(sender, "batch-picker.html");
+    const allowAI = trusted && (batch.aiOnly || (batch.allowAI && batch.tabs.some((tab) => !tab.incognito)));
+    const approval = allowAI ? await globalThis.LaterOnAIJobs?.approvalFor?.(batch.generation) : null;
+    const offerAI = allowAI && (batch.aiOnly || !!approval);
+    const seenUrls = new Set();
     let savedCount = 0;
     for (const item of stored[STORAGE_KEY] || []) {
       const projectId = item.projectId || "";
       counts.set(projectId, (counts.get(projectId) || 0) + 1);
-      if (item.kind !== "tabs" && unmatched.size && unmatched.delete(normalizeUrl(item.url))) savedCount++;
+      if (item.kind !== "tabs") {
+        const url = normalizeUrl(item.url);
+        if (unmatched.delete(url)) savedCount++;
+        if (offerAI) seenUrls.add(url);
+      }
     }
+    let ai;
+    if (offerAI) {
+      const candidates = [];
+      let duplicateSkips = 0;
+      for (const tab of batch.tabs) {
+        const url = normalizeUrl(tab.url);
+        if (seenUrls.has(url)) {
+          duplicateSkips++;
+        } else if (approval && !tab.incognito) {
+          candidates.push(url);
+        }
+        seenUrls.add(url);
+      }
+      batch.aiCandidateUrls = candidates;
+      batch.aiApproval = approval;
+      pendingChanged = true;
+      ai = { only: batch.aiOnly, maxRequests: candidates.length, duplicateSkips };
+    }
+    if (pendingChanged) await savePendingBatches(batches);
     const folders = [
       { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
       ...projects.map(({ id, name }) => ({ id, name, count: counts.get(id) || 0 }))
@@ -936,7 +1081,8 @@ function getBatchPicker(batchId, sender) {
     return { ok: true, payload: {
       theme: settings.theme || "light", language: settings.language === "en" ? "en" : "zh-CN",
       selected: projects.some((project) => project.id === batch.projectId) ? batch.projectId : "",
-      savedCount, folders, pages: batch.tabs.map(({ title, url }) => ({ title: title || url, url }))
+      savedCount, folders, pages: batch.tabs.map(({ title, url }) => ({ title: title || url, url })),
+      ...(ai ? { ai } : {})
     } };
   });
 }
@@ -962,19 +1108,41 @@ chrome.windows?.onRemoved?.addListener((windowId) => {
   }).catch(() => {});
 });
 
-async function confirmBatchSave(batchId, sender, projectId, onAccepted) {
+async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted) {
   const claimed = await queueItemWrite(async () => {
     const batches = await pendingBatches();
     const batch = await getPendingBatch(batchId, sender, batches);
     if (!batch) return null;
-    const chosen = await resolveProject(projectId);
-    if (chosen.id) await chrome.storage.local.set({ [LAST_PROJECT_KEY]: chosen.id });
-    else await chrome.storage.local.remove(LAST_PROJECT_KEY);
+    let chosen = null;
+    let explicit = false;
+    let aiCandidateUrls;
+    if (mode === "ai") {
+      if (!globalThis.LaterOnAIRouter?.isTrustedPage(sender, "batch-picker.html") || !Array.isArray(batch.aiCandidateUrls)) return null;
+      const previous = batch.aiApproval;
+      const current = await globalThis.LaterOnAIJobs?.approvalFor?.(batch.generation);
+      if (!previous || !current || previous.revision !== current.revision ||
+          previous.profileId !== current.profileId || previous.generation !== current.generation) {
+        return { staleApproval: true };
+      }
+      aiCandidateUrls = new Set(batch.aiCandidateUrls);
+    } else {
+      if (batch.aiOnly || (projectId !== null && typeof projectId !== "string")) return null;
+      chosen = (await resolveProject(projectId)).id;
+      explicit = !projectId || !!chosen;
+      if (chosen) await chrome.storage.local.set({ [LAST_PROJECT_KEY]: chosen });
+      else await chrome.storage.local.remove(LAST_PROJECT_KEY);
+    }
     delete batches[batchId];
     await savePendingBatches(batches);
-    return { ...batch, projectId: chosen.id };
+    const aiBatch = aiCandidateUrls ? { batchId, total: aiCandidateUrls.size, approval: batch.aiApproval } : undefined;
+    return { ...batch, projectId: chosen, explicit, aiCandidateUrls, aiBatch };
   });
   if (!claimed) return pickerUnavailable();
+  if (claimed.staleApproval) {
+    return { ok: false, error: (await usesEnglish())
+      ? "The AI configuration changed. Start AI organization again, or save without AI."
+      : "AI 配置已变更。请重新发起 AI 整理，或使用普通收藏。" };
+  }
   onAccepted({ ok: true, tabCount: claimed.tabs.length });
   return runBatchSave(claimed);
 }
@@ -992,7 +1160,7 @@ async function notifyTab(source, text, kind = "") {
   }
 }
 
-async function runBatchSave({ tabs, source = "shortcut", notifySource = null, projectId = null, generation }) {
+async function runBatchSave({ tabs, source = "shortcut", notifySource = null, projectId = null, explicit = false, aiCandidateUrls, aiBatch, generation }) {
   generation ??= await getCollectionGeneration();
   const en = await usesEnglish();
   const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch }, generation);
@@ -1003,6 +1171,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
   let movedCount = 0;
   let enriched = 0;
   let degraded = 0;
+  let aiSkipped = 0;
   let previousAddedId = null;
   const base = Date.now();
 
@@ -1013,12 +1182,13 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
     for (let start = 0; start < tabs.length; start += BATCH_SAVE_CHUNK_SIZE) {
       const slice = tabs.slice(start, start + BATCH_SAVE_CHUNK_SIZE);
       const metadata = await Promise.all(slice.map((tab) => extractTabMetadata(tab)));
-      const results = await queueItemWrite(async () => {
+      const chunk = await queueItemWrite(async () => {
         const stored = await chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
         if ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return null;
         const items = stored[STORAGE_KEY] || [];
         const targetProject = (stored[PROJECTS_KEY] || []).find((project) => project.id === projectId && !project.archived);
         const target = targetProject?.id || null;
+        const shouldAssign = explicit && (!projectId || !!target);
         if (projectId && !target && stored[LAST_PROJECT_KEY] === projectId) {
           await chrome.storage.local.remove(LAST_PROJECT_KEY);
         }
@@ -1030,37 +1200,45 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
         }
 
         let changed = false;
+        const aiEntries = [];
+        const committed = [];
         let insertAt = previousAddedId ? items.findIndex((item) => item.id === previousAddedId) + 1 : 0;
-        const committed = metadata.map((meta, offset) => {
+        for (const [offset, meta] of metadata.entries()) {
+          const tab = slice[offset];
           const key = normalizeUrl(meta.url);
           const existing = byUrl.get(key);
           if (existing) {
-            const refreshed = mergeDuplicateMetadata(existing, meta);
-            const moved = (existing.projectId || null) !== target;
-            if (moved) existing.projectId = target;
-            changed ||= refreshed || moved;
-            return { duplicated: true, moved, refreshed, incomplete: isIncomplete(existing) };
+            const { refreshed, moved, changed: merged } = await mergeSavedPage(existing, meta, {
+              incognito: tab.incognito === true, explicit: shouldAssign, target
+            });
+            changed ||= merged;
+            committed.push({ duplicated: true, moved, refreshed, incomplete: isIncomplete(existing) });
+            continue;
           }
           const record = {
             id: crypto.randomUUID(), title: meta.title || meta.url, description: meta.description || "暂无摘要",
             image: meta.image || "", favicon: meta.favicon || "", source: meta.source || safeHostname(meta.url),
             projectId: target, url: meta.url, savedAt: base - start - offset, status: "unread"
           };
+          if (tab.incognito) record.aiExcluded = true;
+          if (!record.aiExcluded && aiCandidateUrls?.has(key)) aiEntries.push(aiSaveEntry(record, tab, meta));
           items.splice(insertAt++, 0, record);
           previousAddedId = record.id;
           byUrl.set(key, record);
           changed = true;
-          return { duplicated: false, incomplete: isIncomplete(record) };
-        });
-        if (changed) await chrome.storage.local.set({ [STORAGE_KEY]: items });
-        return committed;
+          committed.push({ duplicated: false, incomplete: isIncomplete(record) });
+        }
+        const skipped = changed ? await commitSavedPages(items, aiEntries, generation, aiBatch) : 0;
+        return { committed, skipped };
       });
-      if (!results) return { ok: false, added, duplicated };
+      if (!chunk) return { ok: false, added, duplicated };
+      const results = chunk.committed;
+      aiSkipped += chunk.skipped;
       if (single) {
         const meta = metadata[0];
         await stage({
           lastCoverFrom: meta.imageFrom || "none", lastTitleFrom: meta.titleFrom || "none",
-          lastCoverTitle: String(meta.title || "").slice(0, 60), lastCoverAt: Date.now()
+          lastCoverTitle: slice[0].incognito ? "" : String(meta.title || "").slice(0, 60), lastCoverAt: Date.now()
         });
       }
       for (const result of results) {
@@ -1077,7 +1255,8 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
       }
     }
 
-    await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", 2600);
+    const title = aiSkippedNotice(aiSkipped, en);
+    await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", title ? 5000 : 2600, title);
     const stayed = duplicated - movedCount;
     const parts = [];
     if (added) parts.push(en ? `${added} added` : `新增 ${added} 篇`);
@@ -1089,14 +1268,19 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
 
     await stage({
       lastStage: "完成", lastAdded: added, lastDuplicated: duplicated,
-      lastMoved: movedCount, lastEnriched: enriched, lastDegraded: degraded, lastError: "", lastResultAt: Date.now()
+      lastMoved: movedCount, lastEnriched: enriched, lastDegraded: degraded, lastAiSkipped: aiSkipped,
+      lastError: "", lastResultAt: Date.now()
     });
-    return { ok: true, added, duplicated, moved: movedCount, enriched, degraded };
+    return { ok: true, added, duplicated, moved: movedCount, enriched, degraded, ...(aiSkipped ? { aiSkipped } : {}) };
   } catch (error) {
     await stage({ lastStage: "失败", lastError: String(error?.message || error), lastErrorAt: Date.now() });
     await showActionError();
     await notify(en ? "Couldn’t finish saving. Try again." : "有网页未能保存，请重试", "skip");
     return { ok: false, added, duplicated };
+  } finally {
+    if (aiBatch) {
+      try { await globalThis.LaterOnAIJobs?.closeBatch?.(aiBatch.batchId, generation); } catch {}
+    }
   }
 }
 
@@ -1136,7 +1320,7 @@ async function extractTabMetadataById(tabId, expectedUrl) {
   if (pending?.url === expectedUrl) return pending.promise;
 
   const preview = { url: expectedUrl };
-  preview.promise = extractTabMetadata(tab, { allowServerFallback: false }).then((metadata) =>
+  preview.promise = extractTabMetadata(tab, { allowServerFallback: false }).then(({ documentId, navigationEntryId, ...metadata }) =>
     pendingMetadataPreviews.get(tabId) === preview ? { ok: true, metadata } : { ok: false }
   ).finally(() => {
     if (pendingMetadataPreviews.get(tabId) === preview) pendingMetadataPreviews.delete(tabId);
@@ -1354,7 +1538,7 @@ async function applyServerMetaRescue(result) {
       result.image = server.image;
       result.imageFrom = "server";
     }
-    if (result.description === "暂无摘要" && server.description) {
+    if (!hasSummary(result.description) && hasSummary(server.description)) {
       result.description = server.description;
     }
   }
@@ -1401,12 +1585,14 @@ async function extractTabMetadata(tab, { allowServerFallback = true } = {}) {
     const result = {
       title: data.title || fallback.title,
       titleFrom: data.title ? data.titleFrom || "page" : "tab",
-      description: data.description || fallback.description,
+      description: hasSummary(data.description) ? data.description : fallback.description,
       image: data.image || "",
       imageFrom: data.imageFrom || "none",
       favicon: data.favicon || fallback.favicon,
       source: data.source || fallback.source,
-      url: tab.url
+      url: tab.url,
+      documentId: data.documentId,
+      navigationEntryId: data.navigationEntryId
     };
     return finish(result);
   }
@@ -1423,7 +1609,12 @@ async function readTabMetadata(tab) {
       EXTRACT_TIMEOUT_MS,
       null
     );
-    return injection?.[0]?.result || null;
+    const entry = injection?.[0];
+    if (!entry?.result) return null;
+    return {
+      ...entry.result,
+      documentId: entry.frameId === 0 ? entry.documentId : undefined
+    };
   } catch {
     return null;
   }

@@ -27,12 +27,13 @@ const payload = {
   version: 3,
   projects: [
     { id: "local", name: "Old name" },
-    { id: "added-project", name: "Collected", cover, coverPick: ["same-id", "ghost"] }
+    { id: "added-project", name: "Collected", cover, coverPick: ["same-id", "ghost"], aiEligible: false,
+      aiKeywords: ["  Game   Engines ", "game engines", "ＵＥ", "引擎", 8, ""] }
   ],
   items: [
     page("repeat-youtube", "https://youtu.be/ss-ufzKALnI?t=15", { title: "Old video title", image: "local://repeat-youtube" }),
     page("old-id", "https://a.test/#/article/local", { title: "Old edit", image: "local://old-id", projectId: "local", savedAt: 5 }),
-    page("same-id", restoredUrl, { image: "local://same-id", projectId: "added-project" }),
+    page("same-id", restoredUrl, { image: "local://same-id", projectId: "added-project", aiExcluded: true, aiRevision: 900 }),
     page("ambiguous", "https://b.test/one"),
     page("ambiguous", "https://b.test/two"),
     page("unfiled", "https://b.test/three", { projectId: "ghost" }),
@@ -114,11 +115,16 @@ async function run() {
   assert.equal(writes, 1);
   const restored = store.laterOnItems.find((item) => item.url === restoredUrl);
   assert.notEqual(restored.id, "same-id");
+  assert.equal(restored.aiExcluded, true, "a private save remains excluded after restoring");
+  assert.equal(restored.aiRevision, undefined, "a previous device's operation versions never restore");
   assert.equal(restored.image, `local://${restored.id}`);
   assert.equal(store.laterOnItems.find((item) => item.id === "same-id").title, "Local edit");
   assert.equal(store.laterOnItems.find((item) => item.id === "unfiled").projectId, null);
   assert.equal(store.laterOnProjects[0].name, "Current name");
   assert.deepEqual(store.laterOnProjects[1].coverPick, [restored.id]);
+  assert.equal(store.laterOnProjects[1].aiEligible, false);
+  assert.deepEqual(store.laterOnProjects[1].aiKeywords, ["Game Engines", "UE", "引擎"]);
+  assert.equal(store.laterOnProjects[0].aiEligible, undefined, "older projects retain the opt-out default");
   assert.deepEqual(store.laterOnCovers, { "same-id": localCover, [restored.id]: cover });
   assert.deepEqual(store.laterOnReadingPositions, { "same-id": 425, [restored.id]: 78 });
   assert.deepEqual(store.laterOnOrder, { all: ["recent", "same-id", "youtube", restored.id], local: ["same-id"], "added-project": [restored.id] });

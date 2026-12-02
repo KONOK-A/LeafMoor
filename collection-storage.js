@@ -29,6 +29,7 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
   const orders = Object.fromEntries(Object.entries(stored[ORDER_KEY] || {})
     .filter(([scope]) => scope !== projectId)
     .map(([scope, ids]) => [scope, Array.isArray(ids) ? ids.filter(id => !deletedIds.has(id)) : ids]));
+  if (deletedIds.size) await globalThis.LaterOnAIJobs?.purgeItems(write, deletedIds);
   await chrome.storage.local.set({
     [STORAGE_KEY]: nextItems,
     [COVERS_KEY]: covers,
@@ -72,11 +73,18 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     }
     const next = { ...patch };
     delete next.id;
+    delete next.aiRevision;
+    delete next.aiExcluded;
     const now = Date.now();
     const write = {
       [STORAGE_KEY]: original.map(item => {
         if (!targets.has(item.id)) return item;
         const updated = { ...item, ...next };
+        // Explicitly choosing Inbox again is a new decision even when projectId is already null.
+        if (item.kind !== "tabs" && (Object.hasOwn(next, "projectId") ||
+            ["title", "description", "url", "source"].some(key => Object.hasOwn(next, key) && next[key] !== item[key]))) {
+          updated.aiRevision = (item.aiRevision || 0) + 1;
+        }
         if (item.kind === "tabs") {
           updated.status = "unread";
           updated.read = false;
@@ -130,6 +138,25 @@ async function createProject(name) {
   });
 }
 
+// The same limits apply to project edits and older backups containing optional AI rules.
+function projectAIRules(source) {
+  const rules = {};
+  if (typeof source.aiEligible === "boolean") rules.aiEligible = source.aiEligible;
+  if (Array.isArray(source.aiKeywords)) {
+    const words = new Map();
+    for (const raw of source.aiKeywords) {
+      if (typeof raw !== "string") continue;
+      const phrase = raw.normalize("NFKC").replace(/\s+/g, " ").trim();
+      if (!phrase || [...phrase].length > 64) continue;
+      const key = phrase.toLowerCase();
+      if (!words.has(key)) words.set(key, phrase);
+      if (words.size === 20) break;
+    }
+    rules.aiKeywords = [...words.values()];
+  }
+  return rules;
+}
+
 function updateProject(id, patch) {
   return queueItemWrite(async () => {
     const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
@@ -138,7 +165,7 @@ function updateProject(id, patch) {
     if (patch.name && projects.some(project => project.id !== id && project.name === patch.name)) {
       return { ok: false, error: "duplicateProject" };
     }
-    const next = { ...target };
+    const next = { ...target, ...projectAIRules(patch) };
     for (const key of ["name", "archived", "note", "cover", "coverPick"]) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
     }
@@ -279,7 +306,7 @@ function purgeExpiredItems() {
 
 function clearCollection() {
   return queueItemWrite(async () => {
-    await chrome.storage.local.set({
+    const write = {
       [STORAGE_KEY]: [],
       [COVERS_KEY]: {},
       [ORDER_KEY]: {},
@@ -288,7 +315,9 @@ function clearCollection() {
       [COLLECTION_GENERATION_KEY]: crypto.randomUUID(),
       [DIAG_KEY]: {},
       laterOnLocateDiag: null
-    });
+    };
+    await globalThis.LaterOnAIJobs?.purgeItems(write, null);
+    await chrome.storage.local.set(write);
     await invalidatePendingSaves();
     return { ok: true };
   });

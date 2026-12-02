@@ -249,7 +249,7 @@
           if (projects.some(entry => entry.name === pack.dateName)) {
             return failure("The date project is archived. Choose another project or Inbox.", "日期项目已归档，请选择其他项目或等待整理。");
           }
-          project = { id: crypto.randomUUID(), name: pack.dateName, createdAt: now };
+          project = { id: crypto.randomUUID(), name: pack.dateName, createdAt: now, aiEligible: false };
           created = true;
         }
       } else if (selected !== "") {

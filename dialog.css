@@ -110,6 +110,8 @@
 .lod-fields { display: grid; gap: 12px; }
 .lod-fields[hidden] { display: none; }
 .lod-field { display: grid; gap: 6px; }
+.lod-field-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.lod-field-check input { margin: 0; accent-color: var(--accent, #ff5c35); }
 .lod-field-label { color: var(--lod-muted); font-size: 11.5px; font-weight: 650; letter-spacing: .2px; }
 .lod-input, .lod-textarea {
   width: 100%;

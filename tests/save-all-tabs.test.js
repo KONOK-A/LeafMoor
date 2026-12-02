@@ -314,34 +314,37 @@ const check = (label, ok, extra = "") => {
   check("直接收藏、不再弹浮层、也不再开窗口", windowsCreated.length === createdBefore && direct.pending !== true, JSON.stringify(direct));
   check("仍然全部放进上次用过的项目", store.laterOnItems.length === 12 && store.laterOnItems.every((i) => i.projectId === FOLDER_ID), `${store.laterOnItems.filter((i) => i.projectId === FOLDER_ID).length}/12`);
 
-  // ── 第 6 步：再收一次（12 篇都已在库里）→ 应该「一条不新增，全部搬进新选的项目」──
-  console.log("\n── 第 6 步：已收藏过的链接会被搬进这次新选的项目 ──");
+  // ── 第 6 步：无选择器的批量重复收藏只能补元数据 ──
+  console.log("\n── 第 6 步：未明确选择项目时，已收藏的链接保留归属 ──");
   const before6 = store.laterOnItems.length;
   const pillsBefore6 = pills.length;
   store[LAST_PROJECT_KEY] = ""; // 这次「上次用过的项目」是空的 → 目标为「等待整理」
   await sandbox.saveAllTabsInWindow("shortcut");
   const diag6 = store.laterOnDiag || {};
   check("一条也没新增（12 篇都已在库里）", diag6.lastAdded === 0 && store.laterOnItems.length === before6, `added=${diag6.lastAdded} / ${store.laterOnItems.length} 条`);
-  check("12 篇全部从「工作」搬回「等待整理」", store.laterOnItems.every((i) => (i.projectId || null) === null), `仍在「工作」的 ${store.laterOnItems.filter((i) => i.projectId === FOLDER_ID).length} 篇`);
-  check("搬了家但没被复制成两条", store.laterOnItems.length === 12, `${store.laterOnItems.length} 条`);
-  check("诊断里记下了「搬家 12 篇」", diag6.lastMoved === 12, `lastMoved=${diag6.lastMoved}`);
+  check("12 篇都留在「工作」", store.laterOnItems.every((i) => i.projectId === FOLDER_ID), `仍在「工作」的 ${store.laterOnItems.filter((i) => i.projectId === FOLDER_ID).length} 篇`);
+  check("原记录没有被复制成两条", store.laterOnItems.length === 12, `${store.laterOnItems.length} 条`);
+  check("诊断里没有搬家", diag6.lastMoved === 0, `lastMoved=${diag6.lastMoved}`);
 
   const pills6 = pills.slice(pillsBefore6).map((p) => p.items[0]);
-  check("一次总结报告搬家数量，避免逐篇通知", pills6.filter((p) => p.text.includes("移动 12 篇")).length === 1);
+  check("一次总结报告重复数量，避免逐篇通知", pills6.filter((p) => p.text.includes("12 篇已添加过")).length === 1);
 
   // ── 第 7 步：选的项目在「等待选择」期间被删掉 → 退回「等待整理」──
   console.log("\n── 第 7 步：项目被删掉后的兜底 ──");
-  store.laterOnItems = [];
+  store.laterOnItems = [{ ...store.laterOnItems.find((item) => item.url === DUP_URL), projectId: "other-project" }];
   store.laterOnSettings = {}; // 重新打开「先选项目」
   store.laterOnProjects = [{ id: FOLDER_ID, name: "工作", createdAt: 1 }];
   store.laterOnDiag = {};
   await sandbox.saveAllTabsInWindow("shortcut");
   const freshPicker = await sendFromPicker({ type: "GET_BATCH_PICKER" });
-  check("当尚无重复条目时，选择窗口不预告搬家", freshPicker.payload.savedCount === 0);
+  check("选择窗口显示已有的一条重复收藏", freshPicker.payload.savedCount === 1);
   store.laterOnProjects = []; // 模拟：用户在这期间把「工作」删了
   await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   await waitForBatchDone();
-  check("项目已经不存在时，收藏退回「等待整理」", store.laterOnItems.length === 12 && store.laterOnItems.every((i) => (i.projectId || null) === null), `${store.laterOnItems.filter((i) => i.projectId).length} 篇带 projectId`);
+  check("项目已经不存在时，新收藏退回「等待整理」",
+    store.laterOnItems.length === 12 && store.laterOnItems.filter((item) => item.url !== DUP_URL).every((item) => item.projectId === null));
+  check("项目已经不存在时，重复条目保留原归属",
+    store.laterOnItems.find((item) => item.url === DUP_URL).projectId === "other-project");
   check("也不会再把它记成「上次用过的项目」", !store[LAST_PROJECT_KEY], JSON.stringify(store[LAST_PROJECT_KEY]));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);

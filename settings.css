@@ -119,6 +119,9 @@ body {
 
 .setting-action { border: 1px solid var(--hairline-2); border-radius: 12px; padding: 9px 16px; background: var(--field); color: var(--ink); font-size: 13px; font-weight: 650; cursor: pointer; transition: background .15s, border-color .15s; }
 .setting-action:hover { background: var(--btn-soft); }
+#openAiSettings { text-decoration: none; }
+#openAiSettings:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#aiSettingsSummary { overflow-wrap: anywhere; }
 .setting-action.danger { color: #df4c31; border-color: rgba(223,76,49,.3); background: var(--accent-soft); }
 .setting-action.danger:hover { background: rgba(223,76,49,.16); }
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }

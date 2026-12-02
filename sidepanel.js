@@ -135,6 +135,15 @@ const template = document.querySelector("#itemTemplate");
 const saveButton = document.querySelector("#saveCurrent");
 const status = document.querySelector("#status");
 const projectFilters = document.querySelector("#projectFilters");
+const aiReview = window.LaterOnAIReview;
+const aiCurrentReview = document.querySelector("#aiCurrentReview");
+const aiCurrentContent = document.querySelector("#aiCurrentReviewContent");
+const aiCurrentStatus = document.querySelector("#aiCurrentReviewStatus");
+let aiCurrentItemId = null;
+let aiCurrentState = null;
+let aiCurrentMessage = "";
+let aiCurrentRefresh = null;
+let aiCurrentAction = null;
 
 // 先让浏览器完成一帧绘制骨架屏，再启动数据读取和真实列表渲染。
 // 如果这里直接同步 init()，首屏缓存很快时骨架会在第一次 paint 前就被移除，
@@ -400,7 +409,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     render();
     if (changes[STORAGE_KEY] || changes[PROJECTS_KEY]) renderProjectFilters({ revealActive: projectRemoved });
     // Passive data refresh preserves the current project.
-    if (changes[STORAGE_KEY] && currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
+    if ((changes[STORAGE_KEY] || changes[PROJECTS_KEY]) && currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
   }
   if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
     const next = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
@@ -429,7 +438,79 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const next = normalizeFilter(changes[FILTER_KEY].newValue);
     if (next !== filter) { filter = next; syncFilterButtons(); render(); }
   }
+  if (area === "local" && (aiReview?.updateKeys.some((key) => changes[key]) ||
+    (aiCurrentState?.enabled && (changes[STORAGE_KEY] || changes[PROJECTS_KEY])))) void refreshCurrentAI();
 });
+
+function setCurrentAIItem(id) {
+  if (!aiReview || aiCurrentItemId === id) return;
+  aiCurrentItemId = id;
+  aiCurrentState = null;
+  aiCurrentMessage = "";
+  aiCurrentRefresh = null;
+  aiCurrentAction = null;
+  renderCurrentAI();
+  void refreshCurrentAI();
+}
+
+async function refreshCurrentAI() {
+  if (!aiReview || !aiCurrentItemId) return;
+  if (aiCurrentRefresh) {
+    aiCurrentRefresh.pending = true;
+    return;
+  }
+  const itemId = aiCurrentItemId;
+  const refresh = { pending: false };
+  aiCurrentRefresh = refresh;
+  try {
+    do {
+      refresh.pending = false;
+      const next = await aiReview.send("AI_REVIEW_STATE", { itemId });
+      if (aiCurrentRefresh !== refresh) return;
+      if (next?.success) aiCurrentState = next;
+      renderCurrentAI();
+    } while (refresh.pending);
+  } finally {
+    if (aiCurrentRefresh === refresh) aiCurrentRefresh = null;
+  }
+}
+
+function renderCurrentAI() {
+  if (!aiCurrentReview) return;
+  aiCurrentContent.setAttribute("aria-busy", String(Boolean(aiCurrentAction)));
+  const job = aiCurrentState?.jobs?.find((row) => row.itemId === aiCurrentItemId);
+  aiCurrentReview.hidden = !(aiCurrentState?.enabled && (job || aiCurrentMessage));
+  if (aiCurrentReview.hidden) {
+    aiCurrentContent.replaceChildren();
+    aiCurrentStatus.textContent = "";
+    return;
+  }
+  const previousChoice = aiCurrentContent.querySelector("select");
+  const selectedProjectId = previousChoice?.closest("[data-ai-job]")?.dataset.aiJob === job?.id ? previousChoice?.value : undefined;
+  const nodes = job ? [aiReview.renderJob(job, {
+    projectFor: (id) => projects.find((project) => project.id === id),
+    onAction: runCurrentAIAction,
+    selectedProjectId,
+    compact: true,
+    disabled: Boolean(aiCurrentAction)
+  })] : [];
+  aiReview.replaceContent(aiCurrentContent, nodes, aiCurrentStatus);
+  aiCurrentStatus.textContent = aiCurrentMessage;
+}
+
+async function runCurrentAIAction(type, payload) {
+  if (aiCurrentAction || !aiCurrentItemId) return;
+  const action = {};
+  aiCurrentAction = action;
+  aiCurrentStatus.textContent = "";
+  aiCurrentContent.setAttribute("aria-busy", "true");
+  const result = await aiReview.send(type, payload);
+  if (aiCurrentAction !== action) return;
+  aiCurrentAction = null;
+  aiCurrentMessage = aiReview.actionMessage(type, result);
+  renderCurrentAI();
+  await refreshCurrentAI();
+}
 
 // 封面本体（用户上传的图，可能几百 KB）单独读，读完补画图。
 async function loadCovers() {
@@ -504,7 +585,7 @@ async function loadCurrentPage({ tabId, activated = false } = {}) {
     const fallback = fallbackMetadata(tab);
     if (currentPreview?.tabId !== tab.id || currentPreview.url !== tab.url) {
       resetCurrentPage();
-      currentPreview = { tabId: tab.id, url: tab.url, request: null, applied: false };
+      currentPreview = { tabId: tab.id, url: tab.url, windowId: tab.windowId, request: null, applied: false };
       applyCurrentPage({ ...fallback, url: tab.url }, generation);
     } else if (activated) {
       syncCurrentTabItem(tab.url);
@@ -563,6 +644,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 function resetCurrentPage() {
   if (currentItem) status.textContent = "";
   currentItem = null;
+  setCurrentAIItem(null);
   saveButton.disabled = true;
   saveButton.classList.remove("done", "saved");
   saveButton.querySelector("span").textContent = "＋";
@@ -605,6 +687,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   const previousId = currentItemId;
   currentItemId = nextId;
   syncSaveButtonState(!!matched);
+  setCurrentAIItem(matched && !archivedProjectIds.has(matched.projectId) ? nextId : null);
 
   if (matched) {
     if (previousId !== nextId) chrome.storage.local.set({ [CURRENT_ITEM_KEY]: nextId }).catch(() => {});
@@ -623,7 +706,8 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
     }
     // render() 之后由 applyCurrentAndLocate 负责高亮与定位；
     // 项目没变时则直接复用已经画好的卡片。
-    applyCurrentAndLocate();
+    if (followProject) applyCurrentAndLocate();
+    else syncCurrentHighlight();
     return;
   }
 
@@ -631,17 +715,18 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   pendingLocate = false;
   clearTimeout(locateTimer);
   for (const article of itemMap.values()) article.classList.remove("is-current");
-  window.scrollTo({ top: 0, behavior: "auto" });
+  if (followProject) window.scrollTo({ top: 0, behavior: "auto" });
 }
 
 saveButton.addEventListener("click", async () => {
-  if (!currentItem || currentItemId) return;
+  const preview = currentPreview;
+  if (!currentItem || currentItemId || !preview) return;
   saveButton.disabled = true;
-  // 统一交给后台处理（和快捷键、右键菜单同一条链路）：
-  // 设置里打开「收藏单篇前先选项目」时，点这里同样会先在网页里弹出选项目浮层。
-  const response = await chrome.runtime.sendMessage({ type: "QUICK_SAVE_TAB", source: "panel" }).catch(() => null);
+  const response = await chrome.runtime.sendMessage({
+    type: "QUICK_SAVE_TAB", source: "panel", tabId: preview.tabId, url: preview.url, windowId: preview.windowId
+  }).catch(() => null);
+  if (currentPreview !== preview) return;
   if (response?.ok && response.pending) {
-    // 已经弹出浮层了，真正的收藏等用户在浮层里确认（结果会弹在网页上）。
     saveButton.disabled = false;
     status.textContent = tr("pickerOpened");
     return;
@@ -1132,13 +1217,17 @@ function finishRender(token) {
 // 高亮「正在读」的那篇，并保证它落在可视区域里（只在该视图还活着时调用）。
 // 分两步：卡片已经画出来就立刻定位（快路径）；还没画到 / 列表没铺完，
 // 就挂一个定位任务，等整张列表画完（finishRender）再定位。
-function applyCurrentAndLocate() {
-  // 当前文章变了，上一篇的延迟复查也必须作废，否则会把新定位抢回去。
-  clearTimeout(locateTimer);
+function syncCurrentHighlight() {
   for (const [id, article] of itemMap) {
     article.dataset.currentLabel = tr("currentReading");
     article.classList.toggle("is-current", id === currentItemId && !article.classList.contains("is-tab-pack"));
   }
+}
+
+function applyCurrentAndLocate() {
+  // 当前文章变了，上一篇的延迟复查也必须作废，否则会把新定位抢回去。
+  clearTimeout(locateTimer);
+  syncCurrentHighlight();
   pendingLocate = Boolean(currentItemId);
   if (!pendingLocate) return;
   locateCurrent();

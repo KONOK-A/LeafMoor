@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="theme-vars.css" />
     <link rel="stylesheet" href="dialog.css" />
     <link rel="stylesheet" href="tab-pack-preview.css" />
+    <link rel="stylesheet" href="ai-review-ui.css" />
     <link rel="stylesheet" href="onboarding.css" />
     <link rel="stylesheet" href="library.css" />
     <script src="theme.js"></script>
@@ -111,6 +112,7 @@
           <div class="collection-left">
             <p id="countText">正在读取你的网页…</p>
             <button id="selectMode" type="button" class="select-mode" data-i18n="select" aria-pressed="false">选择</button>
+            <button id="openAIReview" type="button" class="select-mode" data-i18n="aiReview" aria-haspopup="dialog" hidden>AI 整理</button>
           </div>
           <div class="collection-right">
             <!-- 全部项目固定是图板视图，待整理 / 单个项目是卡片视图，不再需要手动切换 -->
@@ -188,6 +190,7 @@
         <button id="bulkUnread" type="button" data-i18n="markUnread">标未读</button>
         <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow">在新窗口打开</button>
         <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
+        <button id="bulkAIReview" type="button" data-i18n="aiEnqueueSelected" aria-haspopup="dialog" hidden>整理所选网页</button>
         <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移动到项目" aria-haspopup="dialog">
           <span data-i18n="moveTo">移动到…</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
@@ -196,10 +199,27 @@
         <button id="bulkDone" type="button" class="primary" data-i18n="done">完成</button>
       </div>
     </div>
+    <dialog id="aiReviewDialog" class="ai-review-dialog" aria-labelledby="aiReviewTitle">
+      <div class="ai-review-header">
+        <div class="ai-review-heading">
+          <h2 id="aiReviewTitle" data-i18n="aiReview">AI 整理</h2>
+          <button id="closeAIReview" class="ai-button" type="button" data-i18n="aiReviewClose" autofocus>关闭</button>
+        </div>
+        <div class="ai-actions">
+          <button id="aiReviewPending" class="ai-button" type="button" data-i18n="aiReviewPending" aria-pressed="true">待处理</button>
+          <button id="aiReviewHistory" class="ai-button" type="button" data-i18n="aiReviewHistory" aria-pressed="false">整理历史</button>
+          <button id="aiPreviewMoves" class="ai-button" type="button" data-i18n="aiPreviewMoves" hidden>预览批量应用</button>
+          <button id="aiSelectPages" class="ai-button" type="button" data-i18n="aiSelectPages">选择待整理网页</button>
+        </div>
+        <p id="aiReviewStatus" class="ai-review-status" role="status"></p>
+      </div>
+      <div id="aiReviewContent" class="ai-review-scroll"></div>
+    </dialog>
     <div id="toast" class="toast" role="status"></div>
     <script src="url-utils.js"></script>
     <script src="tab-navigation.js"></script>
     <script src="tab-pack-preview.js"></script>
+    <script src="ai-review-ui.js"></script>
     <script src="library.js"></script>
   </body>
 </html>

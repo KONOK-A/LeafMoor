@@ -18,6 +18,15 @@ DIST = ROOT / "dist"
 RUNTIME_FILES = (
     "LICENSE",
     "manifest.json",
+    "ai-body.js",
+    "ai-jobs.js",
+    "ai-model.js",
+    "ai-review-ui.css",
+    "ai-review-ui.js",
+    "ai-router.js",
+    "ai-settings.css",
+    "ai-settings.html",
+    "ai-settings.js",
     "article-cover-placeholder.png",
     "background.js",
     "batch-picker.html",
@@ -25,6 +34,7 @@ RUNTIME_FILES = (
     "boot.js",
     "collection-backup.js",
     "collection-storage.js",
+    "content-ai-body.js",
     "content-metadata.js",
     "content-translation.js",
     "dialog.css",
@@ -59,6 +69,9 @@ RUNTIME_FILES = (
     "theme.js",
     "translation.css",
     "url-utils.js",
+    "vendor/LICENSE.Apache-2.0",
+    "vendor/Readability.LICENSE",
+    "vendor/Readability.js",
 )
 RUNTIME_DIRS = ("_locales",)
 
@@ -149,7 +162,9 @@ def build() -> Path:
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 entry.external_attr = 0o644 << 16
                 data = path.read_bytes()
-                if path.suffix in {".js", ".html", ".css", ".json"} or name == "LICENSE":
+                if path.suffix in {".js", ".html", ".css", ".json"} or name in {
+                    "LICENSE", "vendor/Readability.LICENSE", "vendor/LICENSE.Apache-2.0",
+                }:
                     data = data.replace(b"\r\n", b"\n")
                 package.writestr(entry, data, compresslevel=9)
         validate_archive(temporary, {relative_name(path) for path in files})

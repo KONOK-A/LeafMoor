@@ -111,6 +111,7 @@
         </div>
         <footer class="lon-foot">
           <button type="button" class="lon-ghost">${copy.cancel}</button>
+          <button type="button" class="lon-ghost lon-alternative" hidden></button>
           <button type="button" class="lon-primary"></button>
         </footer>
       </div>
@@ -129,6 +130,11 @@
     const newInput = $(".lon-new-input");
     const confirmBtn = $(".lon-primary");
     const cancelBtn = $(".lon-ghost");
+    const alternative = $(".lon-alternative");
+    if (data.alternative) {
+      alternative.hidden = false;
+      alternative.textContent = data.alternative.label;
+    }
 
     // 标题 / 摘要 / 页面清单：浮层（改卡片项目）和整屏弹窗（收藏网页）文案不同。
     if (isPopover) {
@@ -358,7 +364,7 @@
     const typingInInput = (event) => event.composedPath().includes(newInput);
 
     function onKeydown(event) {
-      if (closed) return;
+      if (closed || data.alternative?.isOpen?.()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -367,6 +373,7 @@
       }
       if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
       if (typingInInput(event)) return;
+      if (event.composedPath().includes(alternative) && (event.key === "Enter" || event.key === " ")) return;
       if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
@@ -378,7 +385,7 @@
     }
 
     function onKeyup(event) {
-      if (closed || typingInInput(event)) return;
+      if (closed || data.alternative?.isOpen?.() || typingInInput(event)) return;
       event.stopPropagation();
     }
 
@@ -411,6 +418,9 @@
 
     confirmBtn.addEventListener("click", submitSelection);
     cancelBtn.addEventListener("click", cancel);
+    alternative.addEventListener("click", () => {
+      if (!busy && !closed) data.alternative?.open();
+    });
     $(".lon-backdrop").addEventListener("click", cancel);
 
     if (isPopover) {

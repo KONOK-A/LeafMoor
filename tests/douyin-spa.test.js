@@ -53,6 +53,7 @@ const REAL_SOURCE = [
   grabConst(BACKGROUND, "SERVER_META_MAX_BYTES"),
   grabFunction(BACKGROUND, "withTimeout"),
   grabFunction(BACKGROUND, "safeHostname"),
+  grabFunction(BACKGROUND, "hasSummary"),
   grabFunction(BACKGROUND, "isDouyinUrl"),
   grabFunction(BACKGROUND, "douyinVideoIdFromUrl"),
   grabFunction(BACKGROUND, "probeDouyinFreshness"),

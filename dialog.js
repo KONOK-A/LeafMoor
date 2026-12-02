@@ -188,7 +188,7 @@
     }
   }
 
-  // 表单模式：按配置渲染一行行输入框（单行用 input，多行用 textarea）。
+  // 表单模式：输入框、多行文本和布尔选项。
   function renderFields(fields) {
     fieldInputs = [];
     fieldsEl.replaceChildren();
@@ -201,16 +201,23 @@
       label.className = "lod-field-label";
       label.textContent = field.label || "";
       const control = document.createElement(field.multiline ? "textarea" : "input");
-      if (!field.multiline) control.type = "text";
-      control.className = field.multiline ? "lod-textarea" : "lod-input";
+      const checkbox = field.type === "checkbox";
+      if (!field.multiline) control.type = checkbox ? "checkbox" : "text";
       control.dataset.field = field.name || "";
-      control.value = String(field.value ?? "");
+      if (checkbox) {
+        wrap.classList.add("lod-field-check");
+        control.checked = !!field.value;
+      } else {
+        control.className = field.multiline ? "lod-textarea" : "lod-input";
+        control.value = String(field.value ?? "");
+      }
       if (field.placeholder) control.placeholder = field.placeholder;
       if (field.maxLength) control.maxLength = field.maxLength;
       if (field.multiline) control.rows = field.rows || 4;
-      wrap.append(label, control);
+      if (field.validate) control.addEventListener("input", () => control.setCustomValidity(""));
+      wrap.append(...(checkbox ? [control, label] : [label, control]));
       fieldsEl.append(wrap);
-      fieldInputs.push({ name: field.name, el: control });
+      fieldInputs.push({ name: field.name, el: control, validate: field.validate });
     });
   }
 
@@ -519,7 +526,7 @@
   // 把表单里的当前内容收成一个 { 字段名: 值 } 对象。
   function readFields() {
     const values = {};
-    for (const entry of fieldInputs) values[entry.name] = entry.el.value;
+    for (const { name, el } of fieldInputs) values[name] = el.type === "checkbox" ? el.checked : el.value;
     return values;
   }
 
@@ -567,6 +574,13 @@
     // 表单模式不返回布尔值，而是 { ok, values } —— 调用方要拿到用户填的内容。
     let values = null;
     if (resolved?.fields || resolved?.cover) values = result === true ? readFields() : null;
+    if (values) {
+      for (const { name, el, validate } of fieldInputs) {
+        if (!validate) continue;
+        el.setCustomValidity(validate(values[name]) || "");
+        if (!el.reportValidity()) { el.focus(); return; }
+      }
+    }
     // 封面不在输入框里，单独塞进结果：值是 data URL 或 ""（移除封面）。
     if (values && resolved?.cover) values[resolved.cover.name || "cover"] = coverValue;
     // 封面组合同理单独塞：有序的收藏 id 数组（空数组 = 全部取消，回到自动拼封面）。

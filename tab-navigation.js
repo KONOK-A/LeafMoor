@@ -1,4 +1,4 @@
-// Shared tab reuse for LaterOn's fullscreen library and side panel.
+// Shared tab reuse and settings navigation.
 // A normal click returns to an already-open page (even in another window)
 // instead of quietly creating a duplicate tab.
 (function () {
@@ -36,5 +36,34 @@
     return true;
   }
 
-  globalThis.LaterOnTabs = { comparable, findOpen, activate };
+  function isPlainClick(event) {
+    return !event.defaultPrevented && event.button === 0
+      && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  }
+
+  function rememberPage(event, state = {}) {
+    if (!isPlainClick(event)) return;
+    const navigation = window.navigation;
+    const entry = navigation?.currentEntry;
+    if (!entry) return;
+    // no-referrer can hide the history URL across documents. Identify the page by its path.
+    navigation.updateCurrentEntry({ state: { ...entry.getState(), ...state, laterOnPage: window.location.pathname } });
+  }
+
+  function bindBackLink(link) {
+    link.addEventListener("click", (event) => {
+      if (!isPlainClick(event)) return;
+      const navigation = window.navigation;
+      const previous = navigation?.entries()[navigation.currentEntry?.index - 1];
+      const previousPath = previous?.url ? new URL(previous.url).pathname : previous?.getState()?.laterOnPage;
+      if (previousPath !== new URL(link.href).pathname) return;
+
+      event.preventDefault();
+      navigation.back().committed.catch((error) => {
+        if (error.name === "InvalidStateError") window.location.href = link.href;
+      });
+    });
+  }
+
+  globalThis.LaterOnTabs = { comparable, findOpen, activate, rememberPage, bindBackLink };
 })();

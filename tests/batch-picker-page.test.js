@@ -14,6 +14,8 @@ async function openPicker(payload) {
     url: `chrome-extension://lateron/batch-picker.html#${batchId}`
   });
   const { window } = dom;
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const messages = [];
   let closed = false;
   const cleanup = window.close.bind(window);
@@ -69,6 +71,52 @@ async function openPicker(payload) {
     assert.equal(fixture.closed, true);
   } finally { fixture.cleanup(); }
 
+  const ai = await openPicker({
+    ok: true,
+    payload: {
+      language: "zh-CN", theme: "dark", selected: "", savedCount: 2,
+      folders: [{ id: "", name: "等待整理" }],
+      pages: [{ title: "First page", url: "https://fixture.test/first" }],
+      ai: { only: false, maxRequests: 1, duplicateSkips: 2 }
+    }
+  });
+  try {
+    const document = ai.window.document;
+    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    const choice = shadow.querySelector(".lon-alternative");
+    const confirmation = document.querySelector("#ai-batch-confirm");
+    assert.equal(choice.textContent, "AI 逐页整理");
+    const enter = new ai.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true, cancelable: true });
+    choice.dispatchEvent(enter);
+    assert.equal(enter.defaultPrevented, false, "键盘能够激活 AI 按钮，且不触发普通保存");
+    choice.click();
+    assert.equal(confirmation.open, true);
+    assert.match(confirmation.textContent, /最多.+1 次请求.+跳过 2 个重复标签页/);
+    assert.deepEqual(ai.messages, [{ type: "GET_BATCH_PICKER", batchId }]);
+    document.querySelector("#ai-batch-cancel").click();
+    assert.equal(confirmation.open, false);
+    assert.equal(ai.closed, false);
+    choice.click();
+    document.querySelector("#ai-batch-accept").click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ai.messages.at(-1), { type: "CONFIRM_BATCH_SAVE", batchId, mode: "ai" });
+    assert.equal(ai.closed, true);
+  } finally { ai.cleanup(); }
+
+  const explicitAI = await openPicker({
+    ok: true, payload: { language: "en", theme: "light", ai: { only: true, maxRequests: 1, duplicateSkips: 1 } }
+  });
+  try {
+    const document = explicitAI.window.document;
+    assert.equal(document.getElementById("lateron-folder-picker"), null);
+    assert.equal(document.querySelector("#ai-batch-confirm").open, true);
+    assert.match(document.querySelector("#ai-batch-details").textContent, /up to 1 request to.+skip 1 duplicate tab\./);
+    document.querySelector("#ai-batch-cancel").click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(explicitAI.messages.at(-1), { type: "CANCEL_BATCH_SAVE", batchId });
+    assert.equal(explicitAI.closed, true);
+  } finally { explicitAI.cleanup(); }
+
   const expired = await openPicker({ ok: false, language: "en", error: "This selection has expired" });
   try {
     const status = expired.window.document.getElementById("batch-status");
@@ -79,5 +127,5 @@ async function openPicker(payload) {
     button.click();
     assert.equal(expired.closed, true);
   } finally { expired.cleanup(); }
-  console.log("PASS 扩展确认页加载、封面本地读取、确认与过期反馈");
+  console.log("PASS 扩展确认页加载、封面本地读取、AI 费用确认、取消与过期反馈");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -20,7 +20,7 @@
          「设置」标题不再塞在顶栏里挤位置，改为正文的页头。 -->
     <header class="settings-top">
       <a class="settings-brand" id="settingsHome" href="library.html" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LaterOn 首页" title="回到 LaterOn 首页"><img class="logo" src="icon128.png" width="40" height="40" alt="" /><span class="brand-name">LaterOn</span></a>
-      <a class="settings-back" id="back" href="#">
+      <a class="settings-back" id="back" href="library.html">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
         <span data-i18n="back">返回 LaterOn</span>
       </a>
@@ -91,6 +91,17 @@
           </div>
         </section>
 
+        <section class="settings-group" aria-labelledby="aiSettingsHeading">
+          <h2 id="aiSettingsHeading" data-ai-copy="title">AI 分类</h2>
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong data-ai-copy="entryLabel">模型与隐私</strong>
+              <span id="aiSettingsSummary" aria-live="polite">读取中…</span>
+            </div>
+            <a id="openAiSettings" class="setting-action" href="ai-settings.html" data-ai-copy="openSettings">打开 AI 设置</a>
+          </div>
+        </section>
+
         <section class="settings-group">
           <h2 data-i18n="shortcuts">快捷键</h2>
           <p class="setting-note" data-i18n="shortcutsNote">这些是全局快捷键，用于在任意网页上添加或翻译。Chrome 不允许扩展在内部修改快捷键，请在 Chrome 的快捷键页面设置。</p>
@@ -158,6 +169,8 @@
         </section>
       </main>
     </div>
+    <script src="tab-navigation.js"></script>
     <script src="settings.js"></script>
+    <script src="ai-settings.js"></script>
   </body>
 </html>

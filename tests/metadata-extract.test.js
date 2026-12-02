@@ -183,6 +183,11 @@ console.log("\n=== 六、普通网站（回归：行为不变）===");
   check("封面来自 og:image", result.image === "https://blog.example.com/cover.png", JSON.stringify(result.image));
   check("摘要来自 og:description", result.description === "这是一篇文章的摘要。", JSON.stringify(result.description));
   check("来源来自 og:site_name", result.source === "某博客", JSON.stringify(result.source));
+  const { result: placeholder } = runExtractor(
+    '<meta property="og:description" content="No summary"><meta name="description" content="Actual page description">',
+    "https://blog.example.com/post-2"
+  );
+  check("占位摘要会让位给下一条有效来源", placeholder.description === "Actual page description", placeholder.description);
 }
 
 console.log("\n=== 七、封面降级链（maxresdefault 不存在时逐级降级）===");
@@ -226,7 +231,7 @@ console.log("\n=== 八、只保留一份提取逻辑（不再各处复制）==="
 
 console.log("\n=== 九、重复收藏时会不会修好坏掉的旧记录 ===");
 {
-  const constFree = ["isPlaceholderText", "titleHasSiteNoise", "isIconLikeImage", "mergeDuplicateMetadata"]
+  const constFree = ["isPlaceholderText", "titleHasSiteNoise", "isIconLikeImage", "safeHostname", "hasSummary", "mergeDuplicateMetadata"]
     .map((name) => extractFunctionSource(BACKGROUND, name))
     .join("\n");
   const { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise } = new Function(
@@ -252,6 +257,18 @@ console.log("\n=== 九、重复收藏时会不会修好坏掉的旧记录 ===");
   check("  标题修好了", staleYouTube.title === "真实视频标题", staleYouTube.title);
   check("  封面修好了", staleYouTube.image.includes("/vi/CURRENT123/"), staleYouTube.image);
   check("  摘要修好了", staleYouTube.description === "这个视频真正的简介。", staleYouTube.description);
+  const bareUrl = "https://youtube.com/watch?v=CURRENT123";
+  const bareYouTube = { ...staleYouTube, url: bareUrl, title: "Stale but plausible", description: "Stale video description" };
+  check("裸域名 youtube.com 的重复收藏同样刷新旧资料",
+    mergeDuplicateMetadata(bareYouTube, { ...freshMeta, url: bareUrl }) && bareYouTube.title === freshMeta.title &&
+      bareYouTube.description === freshMeta.description, JSON.stringify(bareYouTube));
+  check("英文占位摘要不会覆盖有效的 YouTube 摘要",
+    !mergeDuplicateMetadata(bareYouTube, { ...freshMeta, url: bareUrl, description: "No summary" }) &&
+      bareYouTube.description === freshMeta.description);
+  const placeholderSummary = { url: "https://blog.example.com/post", description: "No summary" };
+  check("重复收藏会替换已存的英文占位摘要",
+    mergeDuplicateMetadata(placeholderSummary, { description: "Actual summary", url: placeholderSummary.url }) &&
+      placeholderSummary.description === "Actual summary");
 
   const goodArticle = {
     title: "一篇文章",
@@ -656,7 +673,7 @@ console.log("\n=== 十八、判断「标题其实没抓到 / 抓得不干净」�
 
 console.log("\n=== 十九、重复收藏时自动把「带尾巴的旧标题」修干净 ===");
 {
-  const helpers = ["isPlaceholderText", "titleHasSiteNoise", "isIconLikeImage", "mergeDuplicateMetadata"]
+  const helpers = ["isPlaceholderText", "titleHasSiteNoise", "isIconLikeImage", "safeHostname", "hasSummary", "mergeDuplicateMetadata"]
     .map((name) => extractFunctionSource(BACKGROUND, name))
     .join("\n");
   const { mergeDuplicateMetadata } = new Function(`${helpers}\nreturn { mergeDuplicateMetadata };`)();

@@ -196,6 +196,7 @@ test("date project and suffix are assigned together, storage failure is retryabl
     { ok: true, title: dateName + "-02", count: 1, closed: 0, closeFailed: 0 }
   ]);
   const [project] = browser.local[PROJECTS_KEY];
+  assert.equal(project.aiEligible, false, "only newly created date projects opt out of AI");
   assert.equal(browser.local[PROJECTS_KEY].length, 1);
   assert.equal(project.name, dateName);
   assert.deepEqual(browser.local[ITEMS_KEY].map(item => item.title), [`${dateName}-02`, `${dateName}-01`]);
