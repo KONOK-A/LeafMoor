@@ -259,7 +259,11 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
     laterOnCovers: {}
   };
   const envF = boot({ store: diagStore });
-  await tick(40);
+  // 初始化在两帧后启动，等存储实际收到诊断记录再检查各字段。
+  const diagDeadline = Date.now() + 1000;
+  while (!diagStore.laterOnPanelDiag && Date.now() < diagDeadline) {
+    await tick();
+  }
   const record = diagStore.laterOnPanelDiag;
   check("写入了侧栏打开耗时记录", !!record && typeof record.total === "number", JSON.stringify(record));
   check("记录了「页面准备」用时", typeof record?.page === "number");
