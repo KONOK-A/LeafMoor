@@ -28,7 +28,8 @@
   }
 
   function copyVisiblePage(source, expiresAt, getVisibility) {
-    const isVisible = node => node.namespaceURI === HTML_NAMESPACE && !node.matches(excluded) && getVisibility(node);
+    const isVisible = node => node.namespaceURI === HTML_NAMESPACE && !node.matches(excluded)
+      && !globalThis.LaterOnPageContent?.ignored(node) && getVisibility(node);
     if (!source.body || !isVisible(source.documentElement) || !isVisible(source.body)) return null;
     const copy = source.implementation.createHTMLDocument(source.title.slice(0, 512));
     let visited = 0;
@@ -53,7 +54,7 @@
           if (tag === "a" && child.getAttribute("href")?.startsWith("#")) element.setAttribute("href", "#section");
           destination.append(element);
           copyChildren(child, element, depth + 1);
-          if (blocks.has(element.localName) || tag === "br") destination.append(" ");
+          if (blocks.has(element.localName) || tag === "br") destination.append("\n");
         }
       }
     }
@@ -73,7 +74,8 @@
         serializer: () => ""
       }).parse();
       if (!article || Date.now() >= expiresAt) return "";
-      return article.textContent.replace(/\s+/g, " ").trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+      const text = globalThis.LaterOnPageContent?.cleanDescription(article.textContent) ?? article.textContent;
+      return text.replace(/\s+/g, " ").trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
     } catch {
       return "";
     }

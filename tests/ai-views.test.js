@@ -1043,7 +1043,7 @@ test("Inbox keeps AI controls hidden until enabled and confirms eligible histori
     enabled: false,
     language: "zh-CN",
     onMessage({ type }) {
-      if (type === "AI_PREVIEW_ENQUEUE") return { success: true, eligible: 1, eligibleIds: ["a"], total: 3, approval };
+      if (type === "AI_PREVIEW_ENQUEUE") return { success: true, eligible: 1, eligibleIds: ["a"], total: 3, maxVision: 1, approval };
       if (type === "AI_ENQUEUE_SELECTED") return { success: true, queued: 1, skipped: 0, batchId: "batch" };
     }
   });
@@ -1059,7 +1059,8 @@ test("Inbox keeps AI controls hidden until enabled and confirms eligible histori
   assert.equal(ui.$("#bulkAIReview").hidden, false);
   ui.click("#bulkAIReview");
   await eventually(() => assert.match(ui.$(".lod-message")?.textContent || "", /已选 3 条，其中 1 篇符合条件/));
-  assert.match(ui.$(".lod-message").textContent, /最多向当前模型发送 1 次请求，服务商可能计费/);
+  assert.match(ui.$(".lod-message").textContent, /最多发送 1 次模型请求，服务商可能计费/);
+  assert.match(ui.$(".lod-message").textContent, /最多 1 篇可能使用图片/);
   assert.equal(ui.messages.some(({ type }) => type === "AI_ENQUEUE_SELECTED"), false);
   ui.click(".lod-cancel");
   await eventually(() => assert.equal(ui.$("#bulkAIReview").disabled, false));

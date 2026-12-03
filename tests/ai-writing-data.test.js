@@ -7,6 +7,26 @@ require("../site-content.js");
 require("../ai-writing.js");
 const writer = globalThis.LaterOnWriting;
 
+test("refresh updates writing evidence under an adopted draft and preserves the prior undo identity", () => {
+  const item = {
+    title: "Chosen title", description: "Chosen summary",
+    aiWriting: {
+      title: { source: "ai", origin: "page", original: "First title" },
+      description: { source: "ai", origin: "page", original: "First summary" }
+    },
+    originalMetadata: { title: "New page title", description: "New page summary" }
+  };
+  assert.equal(writer.original(item, "title"), "First title");
+  assert.equal(writer.evidence(item).title, "New page title");
+  assert.equal(writer.evidence(item).description, "New page summary");
+  assert.equal(writer.restoreValue(item, "description"), "New page summary");
+  item.aiWriting.title.quickWrite = { previous: { source: "manual", value: "Previous handwritten title", edited: true } };
+  assert.equal(writer.evidence(item).title, "New page title");
+  assert.equal(writer.restore(item, ["title"], { quickWrite: true }).title, "Previous handwritten title");
+  const manual = { ...item, title: "My note", titleEdited: true, aiWriting: { title: { source: "manual" } } };
+  assert.equal(writer.evidence(manual).title, "My note");
+});
+
 test("legacy GitHub and YouTube descriptions are cleaned for reading and rewriting while manual edits stay intact", () => {
   for (const [url, raw, clean] of [
     ["https://github.com/example/notes", "Offline notes - example/notes", "Offline notes"],

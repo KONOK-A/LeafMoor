@@ -53,7 +53,7 @@ function fixture(t) {
         if (!documentIds && details.func) await beforeProbe?.();
         const { tab, dom, documentId } = tabs.get(tabId);
         const result = { frameId: 0, documentId };
-        if (details.files?.[0] === "content-metadata.js") {
+        if (details.files?.includes("content-metadata.js")) {
           return [{ ...result, result: {
             url: dom.window.location.href, navigationEntryId: dom.window.navigation.currentEntry.id,
             title: "Previous post and account's name", description: "A stale description with the wrong post",

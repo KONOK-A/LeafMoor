@@ -46,6 +46,8 @@ let libraryTabId = null;
 let libraryWindowId = null;
 let settingsReturnScroll;
 const cardMap = new Map();
+const cardContent = new WeakMap();
+const searchableContent = new WeakMap();
 let cardProjects = null;
 // 完整收藏库也可能累积到上千条。第一屏同步画 48 张（桌面宽屏也足够覆盖数屏），
 // 其余分批排进空闲时间，避免一次 render() 长时间占住主线程。
@@ -91,6 +93,7 @@ const searchInput = document.querySelector("#searchInput");
 const sortSelect = document.querySelector("#sortSelect");
 const toast = document.querySelector("#toast");
 const itemDetails = document.querySelector("#itemDetails");
+const detailVideoNotes = document.querySelector("#detailVideoNotes");
 let detailItemId = null;
 let openingClick = null;
 const aiReview = window.LaterOnAIReview;
@@ -111,6 +114,7 @@ const aiWritingProgress = document.querySelector("#aiWritingProgress");
 const aiWritingMessage = document.querySelector("#aiWritingMessage");
 const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry);
 const aiWritingEnqueue = document.querySelector("#bulkAIWrite");
+const bulkRefreshButton = document.querySelector("#bulkRefresh");
 const fillXPostsButton = document.querySelector("#bulkFillXPost");
 let aiState = null;
 let aiReviewSession = null;
@@ -361,6 +365,8 @@ async function init() {
   libraryWindowId = activeTabs[0]?.windowId || null;
   render();
   renderProjects();
+  const refreshActivity = document.querySelector("#refreshActivity");
+  if (refreshActivity && window.LaterOnRefreshUI) nextLibraryRender(() => window.LaterOnRefreshUI.attach(refreshActivity, () => items));
   if (launchParams.get("aiWriting") === "1" && aiReview) openAIReview("", "writing");
   else if (aiReview?.updateKeys.some((key) => result[key])) void refreshAIReview();
 }
@@ -676,7 +682,8 @@ async function enqueueAISelection() {
     if (activeProject !== "unfiled" || !aiState?.ready) return;
     const confirmed = await window.LaterOnDialog.confirm({
       title: tr("aiEnqueueTitle", { n: preview.eligible }),
-      message: tr("aiEnqueueMessage", { total: preview.total, n: preview.eligible }),
+      message: [tr("aiEnqueueMessage", { total: preview.total, n: preview.eligible }),
+        preview.maxVision > 0 && tr("aiBatchVisionCount", { n: preview.maxVision })].filter(Boolean).join("\n"),
       confirmText: tr("aiEnqueueConfirm")
     });
     if (!confirmed) return;
@@ -730,7 +737,9 @@ async function enqueueQuickWriting() {
           if (!stillSelected()) return;
           const mode = overwrite?.checked ? withHandwritten : preview;
           const counts = { total: preview.total, n: mode.eligible };
-          setCopy({ title: tr("aiQuickWrite"), message: tr("aiBulkWriteMessage", counts) });
+          const message = tr("aiBulkWriteMessage", counts);
+          const vision = mode.maxVision > 0 ? tr("aiBatchVisionCount", { n: mode.maxVision }) : "";
+          setCopy({ title: tr("aiQuickWrite"), message: [message, vision].filter(Boolean).join("\n") });
           setSaving(!mode.eligible || !mode.approval);
         };
         cancelWritingConfirmation = () => {
@@ -864,7 +873,7 @@ searchInput.addEventListener("input", () => {
   searchTimer = setTimeout(() => {
     query = searchInput.value.trim().toLowerCase();
     render();
-  }, 120);
+  }, 90);
 });
 
 // 点左上角的 LaterOn 标识 = 回「全屏首页」。
@@ -875,7 +884,7 @@ function goHome() {
   clearSearch();
   setFilter("unread");
   selectProject("all", { asHome: true });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 document.querySelector("#homeBrand")?.addEventListener("click", (event) => {
@@ -903,8 +912,12 @@ grid.addEventListener("click", (event) => {
     const preview = event.target.closest(".view-tab-pack");
     if (preview) window.LaterOnTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPacks([item]);
-  } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
-  else if (event.target.closest(".ai-quick-write")) {
+  } else if (event.target.closest(".read-toggle")) {
+    const button = event.target.closest(".read-toggle");
+    if (button.hasAttribute("aria-busy")) return;
+    button.setAttribute("aria-busy", "true");
+    void updateItem(item.id, { status: nextStatus(item.status) }).finally(() => button.removeAttribute("aria-busy"));
+  } else if (event.target.closest(".ai-quick-write")) {
     void window.LaterOnWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting);
   } else if (isPageCardSurface(event.target) && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
@@ -1391,9 +1404,13 @@ function renderCardsView() {
     // 这样点开文章（自动进「在读」）不会让它从「未读」里消失——没读完就还算没读。
     if (!matchesReadFilter(item)) return false;
     if (!query) return true;
-    const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
-    const text = [item.title, item.description, item.source, item.url, originalTitle].join(" ");
-    if (text.toLowerCase().includes(query)) return true;
+    let text = searchableContent.get(item);
+    if (text === undefined) {
+      const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
+      text = [item.title, item.description, item.source, item.url, originalTitle].join(" ").toLowerCase();
+      searchableContent.set(item, text);
+    }
+    if (text.includes(query)) return true;
     if (window.LaterOnWritingUI?.matchesXPost(item, query)) return true;
     return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
@@ -1843,13 +1860,20 @@ function nextLibraryRender(fn) {
 function renderCards(visible, start, token) {
   if (token !== libraryRenderToken) return;
   const end = Math.min(start + LIBRARY_RENDER_BATCH, visible.length);
+  const pendingCards = document.createDocumentFragment();
   for (let index = start; index < end; index += 1) {
     const item = visible[index];
     let card = cardMap.get(item.id);
+    const content = card && cardContent.get(card);
     if (!card) { card = createCard(item); cardMap.set(item.id, card); }
-    else updateCard(card, item);
-    if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
+    else if (content?.item !== item || content.projects !== projects || content.covers !== covers ||
+      content.language !== document.documentElement.lang || content.picker !== pickerReady()) updateCard(card, item);
+    else syncCardSelection(card);
+    const next = grid.children[index];
+    if (!next && card.parentNode !== grid) pendingCards.append(card);
+    else if (next !== card) grid.insertBefore(card, next || null);
   }
+  if (pendingCards.childNodes.length) grid.append(pendingCards);
   applyCurrentHighlight();
   if (initialLocateItemId && cardMap.has(initialLocateItemId)) {
     const targetId = initialLocateItemId;
@@ -1903,7 +1927,10 @@ function locateCard(id) {
   if (!id) return;
   const card = cardMap.get(id);
   // jsdom / 极端环境下没有 scrollIntoView，包一层避免报错（真实浏览器里才有用）。
-  if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (card && typeof card.scrollIntoView === "function") {
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    card.scrollIntoView({ block: "center", behavior });
+  }
 }
 
 // 卡片是复用的 DOM，封面换了要能同步刷新（用户自己上传/移除封面时尤其明显）。
@@ -1977,6 +2004,7 @@ function fillNativeProjectSelect(select) {
 }
 
 function updateCard(card, item) {
+  cardContent.set(card, { item, projects, covers, language: document.documentElement.lang, picker: pickerReady() });
   const pack = isTabPack(item);
   card.classList.toggle("is-read", !pack && item.status === "done");
   card.classList.toggle("is-reading", !pack && item.status === "reading");
@@ -2075,15 +2103,21 @@ function renderItemDetails(item) {
   const cover = cardMap.get(item.id)?.querySelector(".cover-img");
   setDetailImage(".detail-cover", cover?.src || resolveImage(item));
   itemDetails.querySelector(".detail-open").disabled = !url;
+  if (detailVideoNotes) window.LaterOnDeepUI?.mount(detailVideoNotes, item, collectionGeneration);
 }
 
 function showItemDetails(item, event) {
   detailItemId = item.id;
   openingClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
+  itemDetails.classList.toggle("pointer-opened", event.detail > 0);
   renderItemDetails(item);
   itemDetails.showModal();
   itemDetails.querySelector(".detail-reading").scrollTop = 0;
 }
+
+itemDetails.addEventListener("close", () => {
+  if (!itemDetails.open && detailVideoNotes) window.LaterOnDeepUI?.unmount(detailVideoNotes);
+});
 
 itemDetails.addEventListener("click", (event) => {
   // 首击同步打开弹窗，第二击会落在弹窗或遮罩上。只有紧接着的同位置点击
@@ -2136,7 +2170,7 @@ async function editItem(item, { openWriting = false } = {}) {
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
     renderExtra: pack ? undefined : (mount, context) =>
-      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, openWriting, reportQuickWriting),
+      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, openWriting, reportQuickWriting, aiState?.visionReady),
     confirmText: tr("save")
   });
   if (!result?.ok) return;
@@ -2688,6 +2722,8 @@ function openItemMenu(itemId, x, y) {
     pack ? menuItem(tr("restoreTabPack"), "open", () => restoreTabPacks([item]))
       : menuItem(tr("itemOpen"), "open", () => openItemInNewTab(item)),
     menuItem(tr(pack ? "renameTabPack" : "itemEdit"), "pencil", () => editItem(item)),
+    ...(!pack && safeTarget(item.url) && window.LaterOnRefreshUI
+      ? [menuItem(tr("refreshBookmarks"), "refresh", () => window.LaterOnRefreshUI.open([item.id], collectionGeneration))] : []),
     menuItem(picked ? tr("itemDeselect") : tr("itemSelect"), picked ? "deselect" : "multi", () => startMultiSelect(item.id, card, !picked)),
     menuItem(tr("delete"), "trash", () => deleteItem(item.id), true)
   );
@@ -2712,6 +2748,7 @@ function positionMenu(menu, x, y) {
   const top = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - height - 8));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
+  menu.style.transformOrigin = `${Math.max(0, Math.min(width, x - left))}px ${Math.max(0, Math.min(height, y - top))}px`;
 }
 
 function cssEscape(value) {
@@ -2737,6 +2774,7 @@ function menuItem(label, icon, onPick, danger = false) {
     note: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4",
     archive: "M3 4h18v4H3zM5 8v12h14V8M9 12h6",
     trash: "M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m3 0-1 13H7L6 7",
+    refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
     // 下面几个是「单篇收藏菜单」用的：
     open: "M14 5h5v5M19 5l-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5",
     multi: "M3.5 6.5h7v7h-7zM13.5 6.5h7v7h-7zM5 10l1.6 1.6L9 8",
@@ -3053,6 +3091,10 @@ function updateSelectionUI() {
     allBtn.textContent = count > 0 && count === visibleItems.length ? tr("deselectAll") : tr("selectAll");
   }
   const hasPages = selection.some((item) => !isTabPack(item));
+  if (bulkRefreshButton) {
+    bulkRefreshButton.hidden = !window.LaterOnRefreshUI;
+    bulkRefreshButton.disabled = !selection.some(item => !isTabPack(item) && safeTarget(item.url));
+  }
   const openWindow = document.querySelector("#bulkOpenWindow");
   openWindow.hidden = hasPacks && !hasPages;
   openWindow.textContent = tr(hasPacks ? "bulkOpenSelectedPages" : "openInNewWindow");
@@ -3202,12 +3244,17 @@ document.querySelector("#bulkSelectAll")?.addEventListener("click", () => {
 document.querySelector("#bulkRead")?.addEventListener("click", () => bulkUpdate({ status: "done" }));
 document.querySelector("#bulkUnread")?.addEventListener("click", () => bulkUpdate({ status: "unread" }));
 document.querySelector("#bulkOpenWindow")?.addEventListener("click", bulkOpenInNewWindow);
+bulkRefreshButton?.addEventListener("click", () => {
+  const ids = selectedItemsInViewOrder().filter(item => !isTabPack(item) && safeTarget(item.url)).map(item => item.id);
+  if (ids.length) window.LaterOnRefreshUI?.open(ids, collectionGeneration);
+});
 document.querySelector("#bulkRestorePacks")?.addEventListener("click", bulkRestoreTabPacks);
 fillXPostsButton?.addEventListener("click", bulkFillXPosts);
 document.querySelector("#bulkProject")?.addEventListener("click", openBulkProjectPicker);
 document.querySelector("#bulkDelete")?.addEventListener("click", bulkDelete);
 document.querySelector("#bulkDone")?.addEventListener("click", () => setSelectMode(false));
 
+const savedDateFormatters = new Map();
 function formatTime(timestamp) {
   const diff = Date.now() - timestamp;
   const day = 86400000;
@@ -3215,7 +3262,11 @@ function formatTime(timestamp) {
   if (diff < 3600000) return tr("minutesAgo", { n: Math.floor(diff / 60000) });
   if (diff < day) return tr("hoursAgo", { n: Math.floor(diff / 3600000) });
   if (diff < day * 30) return tr("daysAgo", { n: Math.floor(diff / day) });
-  return new Intl.DateTimeFormat(document.documentElement.lang === "en" ? "en" : "zh-CN", { month: "short", day: "numeric" }).format(timestamp);
+  const language = document.documentElement.lang === "en" ? "en" : "zh-CN";
+  if (!savedDateFormatters.has(language)) {
+    savedDateFormatters.set(language, new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }));
+  }
+  return savedDateFormatters.get(language).format(timestamp);
 }
 
 let toastTimer = null;

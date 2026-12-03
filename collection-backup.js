@@ -56,9 +56,9 @@
   function validBackup(value) {
     return isRecord(value) && Array.isArray(value.items) &&
       (value.type === undefined || value.type === "lateron-backup") &&
-      (value.version === undefined || [1, 2, 3, 4, 5].includes(value.version)) &&
+      (value.version === undefined || [1, 2, 3, 4, 5, 6].includes(value.version)) &&
       (value.projects === undefined || Array.isArray(value.projects)) &&
-      ["covers", "order", "positions"].every((key) => value[key] === undefined || isRecord(value[key]));
+      ["covers", "order", "positions", "videoSummaries"].every((key) => value[key] === undefined || isRecord(value[key]));
   }
 
   function restoreProjects(incoming, current) {
@@ -102,11 +102,20 @@
     const xPost = !tabs && isRecord(source.xPost)
       ? globalThis.LaterOnX?.normalize({ ...source.xPost, source: "local" }, source.url) : null;
     const githubText = !tabs && globalThis.LaterOnSites?.savedGitHubText(source);
+    const originalMetadata = {};
+    if (!tabs && isRecord(source.originalMetadata)) {
+      for (const key of ["title", "description", "image", "favicon", "source"]) {
+        const value = source.originalMetadata[key];
+        if (typeof value !== "string") continue;
+        originalMetadata[key] = key === "image" || key === "favicon" ? safeImage(value) : value;
+      }
+    }
     return {
       id,
       ...(aiWriting ? { aiWriting } : {}),
       ...(xPost ? { xPost } : {}),
       ...(githubText ? { githubText } : {}),
+      ...(Object.keys(originalMetadata).length && { originalMetadata }),
       ...(source.aiExcluded === true ? { aiExcluded: true } : {}),
       ...(tabs ? { kind: "tabs", tabs } : {}),
       ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),
@@ -159,7 +168,7 @@
     return order;
   }
 
-  function merge(backup, stored, commit) {
+  async function merge(backup, stored, commit) {
     const localItems = stored[keys.items] || [];
     const localProjects = stored[keys.projects] || [];
     const { projects, restored } = restoreProjects(backup.projects || [], localProjects);
@@ -179,6 +188,7 @@
       if (Array.isArray(ids)) for (const id of ids) usedIds.add(id);
     }
     const importedById = new Map();
+    const summaries = [];
     const summary = { added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0 };
 
     for (const item of backup.items) {
@@ -194,6 +204,12 @@
         continue;
       }
       seen.add(key);
+      const summaryId = !tabs && backup.version === 6 && item.videoSummaryId;
+      if (summaryId && (typeof summaryId !== "string" || !isRecord(backup.videoSummaries) ||
+          !Object.hasOwn(backup.videoSummaries, summaryId) ||
+          !globalThis.LaterOnDeep.validImport(backup.videoSummaries[summaryId], item))) {
+        return { error: "invalid-backup" };
+      }
       summary.added += 1;
       const collision = usedIds.has(item.id);
       if (collision) summary.remapped += 1;
@@ -206,12 +222,18 @@
       }
       usedIds.add(id);
       const projectId = projects.has(item.projectId) ? item.projectId : null;
-      importedById.set(item.id, restoreItem(item, id, projectId, backup.covers || {}, covers, tabs));
+      const entry = restoreItem(item, id, projectId, backup.covers || {}, covers, tabs);
+      if (summaryId) summaries.push({ entry, record: backup.videoSummaries[summaryId] });
+      importedById.set(item.id, entry);
       const y = backup.positions?.[item.id];
       if (!tabs && Number.isFinite(y) && y >= 0) positions[id] = y;
     }
 
     if (!commit || (!summary.added && !summary.projects)) return { summary };
+    for (const { entry, record } of summaries) {
+      entry.videoSummaryId = await globalThis.LaterOnDeep.importRecord(record, entry);
+      if (!entry.videoSummaryId) throw new Error("Invalid video summary");
+    }
     for (const { source, project } of restored) {
       if (!Array.isArray(source.coverPick)) continue;
       const picks = source.coverPick.map((id) => importedById.get(id))
@@ -255,11 +277,17 @@
     const commit = message.commit === true;
     const readAndMerge = async () => {
       const stored = await chrome.storage.local.get(Object.values(keys));
-      const { summary, write } = merge(backup, stored, commit);
+      const { summary, write, error } = await merge(backup, stored, commit);
+      if (error) return { ok: false, error };
       if (write) await chrome.storage.local.set(write);
       return { ok: true, summary };
     };
-    return commit ? queueItemWrite(readAndMerge) : readAndMerge();
+    if (!commit) return readAndMerge();
+    try {
+      return await queueItemWrite(readAndMerge);
+    } finally {
+      if (backup.videoSummaries) void globalThis.LaterOnDeep?.prune();
+    }
   }
 
   globalThis.LaterOnCollectionBackup = { importFile };

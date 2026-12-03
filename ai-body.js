@@ -70,7 +70,8 @@
     // https://github.com/mozilla/readability/tree/0.6.0
     const [setup] = await chrome.scripting.executeScript({
       target, world: "ISOLATED", injectImmediately: true,
-      files: site ? [site.file, "site-content.js", "content-ai-body.js"] : ["vendor/Readability.js", "content-ai-body.js"]
+      files: site ? [site.file, "site-content.js", "content-ai-body.js"]
+        : ["vendor/Readability.js", "page-content.js", "content-ai-body.js"]
     });
     if (!isSourceDocument(setup, documentId) || signal.aborted
       || !await isCurrentTab(tabRef) || signal.aborted) return "";
@@ -113,7 +114,12 @@
   function sameAllowedVideo(item, url, config) {
     const youtube = globalThis.LaterOnYouTube;
     const id = youtube?.videoId(item.url);
-    if (!id || youtube.videoId(url) !== id) return false;
+    if (id) {
+      if (youtube.videoId(url) !== id) return false;
+    } else {
+      const video = globalThis.LaterOnBili?.video(item.url);
+      if (!video || globalThis.LaterOnBili.video(url)?.key !== video.key) return false;
+    }
     if (new URL(item.url).hostname === new URL(url).hostname) return true;
     const model = globalThis.LaterOnAIModel;
     return Boolean(config && model.liveBodyAllowed(item, config) && model.liveBodyAllowed({ url }, config));
@@ -122,9 +128,11 @@
   async function findOpen(item, signal, config) {
     if (!isPage(item)) return null;
     const { url } = item;
-    const sameVideo = globalThis.LaterOnYouTube?.videoId(url)
-      ? candidate => sameAllowedVideo(item, candidate, config) : undefined;
-    return withDeadline(signal, null, (cancellation) => findSourceDocument(url, cancellation, sameVideo));
+    const postId = globalThis.LaterOnX?.id(url);
+    const matchesAlias = postId ? candidate => globalThis.LaterOnX.id(candidate) === postId &&
+      new URL(candidate).hostname === new URL(url).hostname
+      : candidate => sameAllowedVideo(item, candidate, config);
+    return withDeadline(signal, null, cancellation => findSourceDocument(url, cancellation, matchesAlias));
   }
 
   async function extract(item, tabRef, signal, config) {
@@ -142,10 +150,17 @@
   }
 
   function anonymousTarget(value) {
-    const url = new URL(value);
+    let url;
+    let path;
+    let fragment;
+    try {
+      url = new URL(value);
+      path = decodeURIComponent(url.pathname);
+      fragment = decodeURIComponent(url.hash.slice(1));
+    } catch {
+      return null;
+    }
     if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8192) return null;
-    const path = decodeURIComponent(url.pathname);
-    const fragment = decodeURIComponent(url.hash.slice(1));
     if (fragment && !/^[\p{L}\p{N}_.-]{1,192}$/u.test(fragment)) return null;
     if (/(?:^|\/)(?:login|log[-_]?in|sign[-_]?in|sso|oauth2?|authorize|magic[-_]?link|reset[-_]?password|access[-_]?token)(?:[/.]|$)/i.test(path)
       || path.split("/").some(segment => JWT.test(segment))) return null;
@@ -161,6 +176,83 @@
     const directives = (headers.get("cache-control") || "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
     return /(?:^|,)\s*(?:private|no-store)(?=\s*(?:=|,|$))/i.test(directives)
       || headers.has("www-authenticate") || headers.has("proxy-authenticate");
+  }
+
+  function supportsPublicFetch(url, options) {
+    const chromium = navigator.userAgentData?.brands?.find(({ brand }) => brand === "Chromium");
+    // Earlier Chromium builds bypassed the targetAddressSpace check for extensions.
+    if (!/^\d+$/.test(chromium?.version) || Number(chromium.version) < MIN_PUBLIC_ADDRESS_CHROMIUM) return false;
+    try { return new Request(url, options).targetAddressSpace === "public"; }
+    catch { return false; }
+  }
+
+  async function tabImages(item, ref, config, signal, encode) {
+    if (!isPage(item) || !ref?.documentId || !Number.isInteger(ref.tabId) ||
+        !globalThis.LaterOnAIModel.liveBodyAllowed(item, config)) return [];
+    const post = globalThis.LaterOnX?.id(item.url);
+    if (ref.url !== item.url && !(post && globalThis.LaterOnX.id(ref.url) === post &&
+        new URL(ref.url).hostname === new URL(item.url).hostname) && !sameAllowedVideo(item, ref.url, config)) return [];
+
+    return withDeadline(signal, [], async (cancellation, deadline) => {
+      if (!await isCurrentTab(ref) || cancellation.aborted) return [];
+      const { tabId, documentId, url, navigationEntryId = "" } = ref;
+      const files = ["page-content.js"];
+      if (post) files.unshift("x-post.js");
+      if (globalThis.LaterOnYouTube?.videoId(url)) files.unshift("youtube-page.js");
+      if (globalThis.LaterOnBili?.videoId(url)) files.unshift("bilibili.js");
+      if (globalThis.LaterOnGitHub?.kind(url)) files.unshift("github-page.js");
+      const target = { tabId, documentIds: [documentId] };
+      const [setup] = await chrome.scripting.executeScript({ target, files, world: "ISOLATED", injectImmediately: true });
+      if (!isSourceDocument(setup, documentId) || cancellation.aborted) return [];
+      const [result] = await chrome.scripting.executeScript({
+        target, world: "ISOLATED", injectImmediately: true,
+        func: (...args) => globalThis.LaterOnPageContent.collectImages(...args),
+        args: [url, navigationEntryId, deadline, item.imageEdited ? "" : item.image || "", encode]
+      });
+      if (!isSourceDocument(result, documentId) || cancellation.aborted || !await isCurrentTab(ref) ||
+          !Array.isArray(result.result)) return [];
+      return result.result.slice(0, 8);
+    }, 3500);
+  }
+
+  async function publicImage(url, maxBytes, signal) {
+    return withDeadline(signal, "", async (cancellation, deadline) => {
+      const allowed = anonymousTarget(url);
+      if (!allowed || !allowed.url.startsWith("https:")) return "";
+      const options = {
+        method: "GET", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+        redirect: "error", targetAddressSpace: "public", signal: cancellation,
+        headers: { Accept: "image/jpeg,image/png,image/webp,image/gif" }
+      };
+      if (!supportsPublicFetch(allowed.url, options)) return "";
+      const response = await fetch(allowed.url, options);
+      const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      const byteLimit = 8 * 1024 * 1024;
+      try {
+        if (response.status !== 200 || response.redirected || response.url !== allowed.url || responseRequiresPrivacy(response.headers)
+          || !/^image\/(?:jpeg|png|webp|gif)$/.test(mime || "") || !response.body
+          || Number(response.headers.get("content-length")) > byteLimit) return "";
+        const reader = response.body.getReader();
+        const chunks = [];
+        let bytes = 0;
+        try {
+          while (!cancellation.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > byteLimit) return "";
+            chunks.push(value);
+          }
+        } finally {
+          if (cancellation.aborted || bytes > byteLimit) void reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+        if (!bytes || cancellation.aborted) return "";
+        return parseOffscreen({ type: "lateron-compress-image", blob: new Blob(chunks, { type: mime }), maxBytes }, deadline, cancellation);
+      } finally {
+        if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
+      }
+    }, 5000);
   }
 
   async function readPayload(response, signal, format) {
@@ -218,7 +310,7 @@
           await chrome.offscreen.createDocument({
             url: OFFSCREEN_PATH,
             reasons: ["DOM_PARSER"],
-            justification: "Parse anonymous article responses in an inert DOM for AI writing."
+            justification: "Parse anonymous article responses and compress images for AI writing."
           });
         }
         const url = chrome.runtime.getURL(OFFSCREEN_PATH);
@@ -265,7 +357,7 @@
     }
   }
 
-  async function fetchPublic(item, signal, deadline, config) {
+  async function fetchPublic(item, signal, deadline, config, includeImages = false) {
     const postId = globalThis.LaterOnX?.id(item.url);
     const target = anonymousTarget(item.url);
     if (!target || signal.aborted) return "";
@@ -273,14 +365,17 @@
     let accept = "text/html, application/xhtml+xml";
     const github = globalThis.LaterOnGitHub?.publicRequest(item.url);
     const videoId = globalThis.LaterOnYouTube?.videoId(item.url);
+    const biliUrl = globalThis.LaterOnBili?.watchUrl(item.url);
     if (github) {
       target.url = github.url;
       format = github.kind === "repo" ? "readme" : "thread";
       accept = "application/vnd.github.html+json";
     } else if (videoId) {
       target.url = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId);
+    } else if (biliUrl) {
+      target.url = biliUrl;
     }
-    if ((github || videoId) && globalThis.LaterOnAIModel.blocked({ url: target.url }, config)) return "";
+    if ((github || videoId || biliUrl) && globalThis.LaterOnAIModel.blocked({ url: target.url }, config)) return "";
     const postUrl = postId && "https://x.com/i/status/" + postId;
     if (postUrl) {
       format = "embed";
@@ -294,11 +389,7 @@
       cache: "no-store", redirect: "error", targetAddressSpace: "public", signal,
       headers: { Accept: accept }
     };
-    const chromium = navigator.userAgentData?.brands?.find(({ brand }) => brand === "Chromium");
-    // Early Chromium builds exposed this option but bypassed its check for extensions (issue 511815165).
-    // Require a milestone after the fix because the browser reports only a major version here.
-    if (!/^\d+$/.test(chromium?.version) || Number(chromium.version) < MIN_PUBLIC_ADDRESS_CHROMIUM
-      || new Request(target.url, options).targetAddressSpace !== "public") return "";
+    if (!supportsPublicFetch(target.url, options)) return "";
     // Fetch as the extension worker so the site's service worker cannot intercept the request.
     const response = await fetch(target.url, options);
     try {
@@ -320,8 +411,12 @@
       const message = globalThis.LaterOnSites?.match(item.url)
         ? { type: "lateron-site-article", html, url: github ? item.url.split(/[?#]/)[0] : target.url }
         : { type: "lateron-anonymous-article", html, fragment: target.fragment };
-      const text = await parseOffscreen(message, deadline, signal);
-      return typeof text === "string" && text.length <= MAX_BODY_CHARS ? text : "";
+      if (includeImages) Object.assign(message, { includeImages, pageUrl: item.url });
+      const parsed = await parseOffscreen(message, deadline, signal);
+      if (typeof parsed === "string") return parsed.length <= MAX_BODY_CHARS ? parsed : "";
+      if (!includeImages || !parsed || typeof parsed.text !== "string" || parsed.text.length > MAX_BODY_CHARS ||
+          !Array.isArray(parsed.imageCandidates)) return "";
+      return parsed;
     } finally {
       if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
     }
@@ -384,10 +479,15 @@
       const saved = youtube.cleanDescription(item.description ?? item.summary);
       if (saved && !/(?:…|\.\.\.)$/.test(saved)) return METADATA;
     }
-    const text = await withDeadline(signal, "", (cancellation, deadline) =>
-      fetchPublic(item, cancellation, deadline, config), PUBLIC_TIMEOUT_MS);
-    return text && !signal?.aborted ? { text, source: "public" } : METADATA;
+    const result = await withDeadline(signal, "", (cancellation, deadline) =>
+      fetchPublic(item, cancellation, deadline, config, options.includeImages === true), PUBLIC_TIMEOUT_MS);
+    if (!result || signal?.aborted) return METADATA;
+    if (typeof result === "string") return { text: result, source: "public" };
+    return { ...result, source: "public" };
   }
 
-  globalThis.LaterOnAIBody = Object.freeze({ findOpen, extract, forWriting, fillXPost });
+  globalThis.LaterOnAIBody = Object.freeze({
+    findOpen, extract, forWriting, fillXPost, tabImages, publicImage,
+    anonymousTarget, responseRequiresPrivacy, supportsPublicFetch
+  });
 })();

@@ -156,7 +156,7 @@ async function run() {
   assert.deepEqual(store, edited, "reimport retains the edited pack and does not make another remapped copy");
 
   const exported = await exportFile();
-  assert.equal(exported.version, 4);
+  assert.equal(exported.version, 6);
   assert.equal(exported.items.find((item) => item.id === restored.id).title, "Renamed");
   assert.deepEqual(exported.items.find((item) => item.id === restored.id).tabs, tabs);
   const originalBackup = backup;
@@ -165,7 +165,7 @@ async function run() {
   store.laterOnProjects = [];
   store.laterOnCovers = before.laterOnCovers;
   store.laterOnOrder = {};
-  assert.equal((await exportFile()).version, 3, "page-only exports remain compatible with prior versions");
+  assert.equal((await exportFile()).version, 6, "page-only exports use the same v6 format");
   assert.deepEqual(plain((await importFile(true)).summary), { added: 3, projects: 1, duplicates: 1, skipped: 0, remapped: 0 });
   backup = originalBackup;
   assert.equal((await importFile(true)).summary.duplicates, 2, "the re-export preserves the identity of a remapped pack");
@@ -187,7 +187,7 @@ async function run() {
   await library({ type: "MUTATE_ITEMS", operation: "update", ids: ["drafted"], patch: { description: "My note", descriptionEdited: true } });
   store.laterOnAIJobs = [{ body: "private-test-sentinel" }];
   backup = await exportFile();
-  assert.equal(backup.version, 5);
+  assert.equal(backup.version, 6);
   assert.deepEqual(backup.items[0].aiWriting, {
     title: { original: "Source title", origin: "page", source: "ai" },
     description: { original: "Source summary", origin: "page", source: "manual" }

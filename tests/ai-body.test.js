@@ -75,7 +75,7 @@ function browser(t, markup = article, pageUrl = url) {
       this.cssRules = style.sheet.cssRules;
       style.remove();
     };
-    for (const file of [...siteFiles, "vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
+    for (const file of [...siteFiles, "page-content.js", "vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
     return {
       url: getURL("ai-body-offscreen.html"),
       postMessage(data, ports) {
@@ -166,7 +166,9 @@ test("extracts multilingual article text and excludes form, hidden, and interfac
     <div style='visibility:hidden'>SECRET</div><details><p>SECRET</p></details><div inert>SECRET</div>
     <form><label>SECRET</label><input value='SECRET'><textarea>SECRET</textarea></form>
     <div contenteditable>SECRET</div><button>SECRET</button><p class='lateron-inline-translation'>SECRET</p>
-    <div id='lateron-reading-position'>SECRET</div><div role='dialog'>SECRET</div><nav>SECRET</nav>`;
+    <div id='lateron-reading-position'>SECRET</div><div role='dialog'>SECRET</div><nav>SECRET</nav>
+    <section class="related-posts"><p>SECRET</p></section><div data-ad-slot="5">SECRET</div>
+    <div id="onetrust-banner-sdk">SECRET</div><div id="comments">SECRET</div>`;
   const { window, state, extract } = browser(t, `<style>.hidden-css { display: none; }</style>` + article.replace("</article>", `${hiddenMarkup}</article>`));
   const original = window.document.documentElement.outerHTML;
   const text = await extract(item, tabRef);
@@ -177,7 +179,7 @@ test("extracts multilingual article text and excludes form, hidden, and interfac
   assert.doesNotMatch(text, /SECRET|<[^>]+>/);
   assert.equal(window.document.documentElement.outerHTML, original);
   assert.equal(state.injections.length, 2);
-  assert.deepEqual(Array.from(state.injections[0].files), ["vendor/Readability.js", "content-ai-body.js"]);
+  assert.deepEqual(Array.from(state.injections[0].files), ["vendor/Readability.js", "page-content.js", "content-ai-body.js"]);
 });
 
 test("caps body length at 6000 without splitting a surrogate pair", async (t) => {
@@ -302,6 +304,17 @@ test("short public articles reach the writing model's evidence check", async t =
   assert.match(result.text, /批量烘焙贴图/);
 });
 
+test("a closed ordinary article can provide its own image candidates for vision", async t => {
+  const { state, forWriting } = browser(t);
+  state.respond = () => response('<main id="reading"><article><p>How to adjust the main viewport.</p>' +
+    '<img width="640" height="380" src="/viewport.jpg">' +
+    '<aside><img width="640" height="380" src="/recommendation.jpg"></aside></article></main>');
+  const result = await forWriting(item, null, defaults, undefined, { includeImages: true });
+  assert.equal(result.source, "public");
+  assert.match(result.text, /adjust the main viewport/);
+  assert.deepEqual([...result.imageCandidates], ["https://example.com/viewport.jpg"]);
+});
+
 test("writing reads only the live Bilibili description and rechecks the video document", async t => {
   const markup = `<link rel="canonical" href="${biliUrl}">
     <div id="v_desc"><span class="basic-desc-info">${biliDescription}</span></div>${biliRecommendations}`;
@@ -342,6 +355,24 @@ test("anonymous Bilibili HTML supplies the current video's description and skips
     state.respond = () => response(html, { url: biliUrl });
     assert.deepEqual({ ...await forWriting(biliItem, null, defaults) }, metadata);
   }
+});
+
+test("Bilibili writing uses the same part on desktop and mobile, respecting both site rules", async t => {
+  const watch = biliUrl + "?p=2";
+  const mobile = { ...biliItem, url: biliUrl.replace("www.", "m.").slice(0, -1) + "?spm_id_from=feed&p=2" };
+  const html = `<title>第二集</title><div id="v_desc"><div class="basic-desc-info">${biliDescription}</div></div>
+    <meta property="og:description" content="${biliDescription}">`;
+  const { state, forWriting } = browser(t, html, watch);
+  const allowed = { ...defaults, autoWrite: false, bodyDomains: ["m.bilibili.com", "www.bilibili.com"] };
+  assert.deepEqual({ ...await forWriting(mobile, undefined, { ...allowed, bodyDomains: ["m.bilibili.com"] }) }, metadata);
+  assert.deepEqual({ ...await forWriting(mobile, undefined, allowed) }, { text: biliDescription, source: "live" });
+  assert.deepEqual({ ...await forWriting({ ...mobile, url: mobile.url.replace("p=2", "p=3") }, undefined, allowed) }, metadata);
+  const excluded = { ...allowed, autoWrite: true, excludedDomains: ["www.bilibili.com"] };
+  assert.deepEqual({ ...await forWriting(mobile, undefined, excluded) }, metadata);
+  assert.equal(state.fetches.length, 0);
+  state.respond = () => response(html, { url: watch });
+  assert.deepEqual({ ...await forWriting(mobile, null, defaults) }, { text: biliDescription, source: "public" });
+  assert.equal(state.fetches[0].target, watch);
 });
 
 test("YouTube writing finds the same video across playback URLs and respects both domains", async t => {

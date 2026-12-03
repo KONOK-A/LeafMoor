@@ -29,7 +29,11 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
   const orders = Object.fromEntries(Object.entries(stored[ORDER_KEY] || {})
     .filter(([scope]) => scope !== projectId)
     .map(([scope, ids]) => [scope, Array.isArray(ids) ? ids.filter(id => !deletedIds.has(id)) : ids]));
-  if (deletedIds.size) await globalThis.LaterOnAIJobs?.purgeItems(write, deletedIds);
+  if (deletedIds.size) {
+    await globalThis.LaterOnAIJobs?.purgeItems(write, deletedIds);
+    await globalThis.LaterOnRefresh?.purgeItems(write, deletedIds);
+    await globalThis.LaterOnDeep?.purgeStatus(write, deletedIds, items.some(item => deletedIds.has(item.id) && item.videoSummaryId));
+  }
   await chrome.storage.local.set({
     [STORAGE_KEY]: nextItems,
     [COVERS_KEY]: covers,
@@ -38,6 +42,10 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
     ...(deletedIds.has(stored[CURRENT_ITEM_KEY]) ? { [CURRENT_ITEM_KEY]: null } : {}),
     ...write
   });
+  if (deletedIds.size) {
+    await globalThis.LaterOnMaterials?.invalidate([...deletedIds]).catch(() => {});
+    void globalThis.LaterOnDeep?.prune();
+  }
   return items.length - nextItems.length;
 }
 
@@ -78,12 +86,22 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     delete next.aiWriting;
     delete next.xPost;
     delete next.githubText;
+    delete next.originalMetadata;
+    delete next.originalMetadataRevision;
+    delete next.videoSummaryId;
+    const changedUrls = new Set();
     const now = Date.now();
     const write = {
       [STORAGE_KEY]: original.map(item => {
         if (!targets.has(item.id)) return item;
         const updated = { ...item, ...next };
-        if (updated.kind === "tabs" || updated.url !== item.url) delete updated.githubText;
+        if (updated.kind !== item.kind || updated.url !== item.url) {
+          delete updated.githubText;
+          delete updated.originalMetadata;
+          delete updated.originalMetadataRevision;
+          delete updated.videoSummaryId;
+          changedUrls.add(item.id);
+        }
         if (item.xPost && (updated.kind === "tabs" || updated.url !== item.url)) {
           const id = globalThis.LaterOnX?.id(item.url);
           if (updated.kind === "tabs" || !id || id !== globalThis.LaterOnX.id(updated.url)
@@ -117,7 +135,15 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
       else delete covers[id];
       write[COVERS_KEY] = covers;
     }
+    if (changedUrls.size) {
+      await globalThis.LaterOnRefresh?.purgeItems(write, changedUrls);
+      await globalThis.LaterOnDeep?.purgeStatus(write, changedUrls, true);
+    }
     await chrome.storage.local.set(write);
+    if (changedUrls.size) {
+      await globalThis.LaterOnMaterials?.invalidate([...changedUrls]).catch(() => {});
+      void globalThis.LaterOnDeep?.prune();
+    }
     return { ok: true, affected, ...(next.status === "done" ? { doneAt: now } : {}) };
   });
 }
@@ -327,7 +353,11 @@ function clearCollection() {
       laterOnLocateDiag: null
     };
     await globalThis.LaterOnAIJobs?.purgeItems(write, null);
+    await globalThis.LaterOnRefresh?.purgeItems(write, null);
+    await globalThis.LaterOnDeep?.purgeStatus(write, null);
     await chrome.storage.local.set(write);
+    await globalThis.LaterOnMaterials?.clear().catch(() => {});
+    void globalThis.LaterOnDeep?.prune();
     await invalidatePendingSaves();
     return { ok: true };
   });

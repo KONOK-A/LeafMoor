@@ -132,6 +132,7 @@
             <p id="aiWritingMessage" role="status"></p>
           </div>
         </section>
+        <section id="refreshActivity" class="refresh-activity" hidden></section>
         <section id="emptyState" class="empty" hidden>
           <img class="empty-icon" src="icon128.png" alt="" />
           <h2 data-i18n="quiet">这里还很安静</h2>
@@ -200,6 +201,7 @@
         <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
         <button id="bulkAIReview" type="button" data-i18n="aiEnqueueSelected" aria-haspopup="dialog" hidden>整理所选网页</button>
         <button id="bulkAIWrite" type="button" data-i18n="aiQuickWrite" aria-haspopup="dialog" hidden>AI 拟标题和摘要</button>
+        <button id="bulkRefresh" type="button" data-i18n="refreshBookmarks" aria-haspopup="dialog" hidden>刷新收藏信息</button>
         <button id="bulkFillXPost" type="button" data-i18n="xPostFill" data-i18n-title="xPostFillHelp" hidden>补全 X 原文</button>
         <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移动到项目" aria-haspopup="dialog">
           <span data-i18n="moveTo">移动到…</span>
@@ -224,6 +226,7 @@
             <img class="detail-cover" alt="" referrerpolicy="no-referrer" hidden />
           </div>
           <p class="detail-summary"></p>
+          <div id="detailVideoNotes"></div>
         </div>
         <div class="detail-footer">
           <div class="detail-meta">
@@ -261,10 +264,13 @@
     <script src="tab-navigation.js"></script>
     <script src="tab-pack-preview.js"></script>
     <script src="ai-review-ui.js"></script>
+    <script src="refresh-ui.js"></script>
+    <script src="deep-summary-ui.js"></script>
     <script src="bilibili.js"></script>
     <script src="github-page.js"></script>
     <script src="youtube-page.js"></script>
     <script src="site-content.js"></script>
+    <script src="page-content.js"></script>
     <script src="ai-writing.js"></script>
     <script src="x-post.js"></script>
     <script src="ai-writing-ui.js"></script>

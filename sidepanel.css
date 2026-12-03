@@ -3,7 +3,7 @@
 * { box-sizing: border-box; }
 /* padding 必须显式清零：head 里的首屏兜底样式给 body 留了 12px/16px 的空，
    不清掉的话吸顶导航栏够不到面板两缘（毛玻璃块两头缺一截，滚动时露馅）。 */
-body { min-width: 280px; margin: 0; padding: 0; background: var(--paper); color: var(--ink); }
+body { margin: 0; padding: 0; background: var(--paper); color: var(--ink); }
 button, input { font: inherit; }
 button { cursor: pointer; }
 header { position: sticky; z-index: 5; top: 0; display: flex; align-items: center; justify-content: space-between; height: 58px; margin: 0; padding: 0 15px; border-bottom: 1px solid var(--hairline-2); background: var(--topbar-bg); backdrop-filter: blur(15px); }
@@ -26,30 +26,36 @@ main { padding:14px 13px 30px; }
 #saveCurrent.done { background:#2d7a4f; }
 #saveCurrent.saved { border-color:var(--line); background:var(--accent-soft); color:var(--accent); }
 #saveCurrent.saved:disabled { opacity:1; cursor:default; }
-#status { min-height:13px; margin:5px 3px 2px; color:var(--accent); font-size:10px; }
+#status { margin:6px 3px 0; color:var(--field-text); font-size:11px; line-height:1.5; }
+#status:empty { display:none; }
 .search { display:flex; align-items:center; margin-top:8px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--field); }
 .search svg { width:15px; fill:none; stroke:var(--muted); stroke-linecap:round; stroke-width:1.8; }
-.search input { min-width:0; width:100%; border:0; outline:0; padding:0 7px; background:transparent; color:var(--ink); font-size:11px; }
+.search:focus-within { border-color:var(--accent); }
+.search input { min-width:0; width:100%; border:0; outline:0; padding:0 7px; background:transparent; color:var(--ink); font-size:12px; }
 .filter-row { display:flex; align-items:center; justify-content:space-between; margin:12px 1px 9px; }
 .filters { display:flex; gap:3px; }
-.filter { border:0; border-radius:99px; padding:5px 9px; background:transparent; color:var(--chip-text); font-size:10px; }
+.filter { min-height:28px; border:0; border-radius:99px; padding:5px 9px; background:transparent; color:var(--chip-text); font-size:11px; }
 .filter.active { background:var(--btn-soft); color:var(--ink); font-weight:700; }
 .filter-info { display:flex; align-items:center; gap:6px; }
 .filter-info .ai-history-link { font-size:10px; }
 #itemCount { color:var(--subtle); font-size:10px; white-space:nowrap; }
 .project-filters { display:flex; gap:5px; overflow-x:auto; margin:0 -13px 10px; padding:0 13px 3px; scrollbar-width:none; user-select:none; }
 .project-filters::-webkit-scrollbar { display:none; }
+.project-filter:focus-visible { outline-offset:-2px; }
 .project-filters.is-dragging, .project-filters.is-dragging .project-filter { cursor:grabbing; }
-.project-filter { flex:0 0 auto; display:flex; align-items:center; gap:5px; max-width:150px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; background:var(--card); color:var(--chip-text); font-size:9.5px; white-space:nowrap; }
+.project-filter { flex:0 0 auto; display:flex; align-items:center; gap:5px; max-width:150px; min-height:30px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; background:var(--card); color:var(--chip-text); font-size:11px; white-space:nowrap; }
 .project-filter:hover { border-color:var(--subtle); color:var(--ink); }
 .project-filter.active { border-color:var(--active-bg); background:var(--active-bg); color:var(--active-text); }
 .project-filter .project-name { overflow:hidden; text-overflow:ellipsis; }
-.project-filter strong { color:var(--subtle); font-size:8px; font-weight:600; }
-.project-filter.active strong { color:rgba(255,255,255,.6); }
+.project-filter strong { color:var(--subtle); font-size:9px; font-weight:600; }
+.project-filter.active strong { color:var(--active-text); opacity:.78; }
 .items { display:flex; flex-direction:column; gap:8px; }
-.item { position:relative; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:var(--card); transition:border-color .15s, transform .15s; }
-.item:hover { border-color:var(--subtle); transform:translateY(-1px); }
-.items.is-reordering .item { transition:transform .16s ease, opacity .16s ease, border-color .15s; }
+.item { position:relative; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:var(--card); transition:border-color var(--motion-fast) ease; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .item { transition:border-color var(--motion-fast) ease, transform var(--motion-fast) var(--ease-out); }
+  .item:hover { border-color:var(--subtle); transform:translateY(-1px); }
+}
+.items.is-reordering .item { transition:transform var(--motion-fast) var(--ease-in-out), opacity var(--motion-fast) var(--ease-out); }
 .items.is-reordering .item:hover { border-color:var(--line); }
 .item.dragging { opacity:.2; }
 .card-drag-preview {
@@ -100,8 +106,9 @@ main { padding:14px 13px 30px; }
 /* 日期和「·」平时显示；鼠标移上来（铅笔浮出）时淡出，把右上角让给铅笔和垃圾桶。 */
 .meta time, .meta .dot { transition:opacity .16s ease; }
 .item:hover .meta time, .item:hover .meta .dot { opacity:0; }
-.copy h2 { display:-webkit-box; overflow:hidden; margin:7px 0 5px; font-size:12px; line-height:1.4; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
-.description { display:-webkit-box; overflow:hidden; margin:0; color:var(--muted); font-size:9.5px; line-height:1.45; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.copy h2 { display:-webkit-box; overflow:hidden; margin:6px 0 4px; font-size:13px; line-height:1.4; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.description { display:-webkit-box; overflow:hidden; margin:0; color:var(--muted); font-size:11px; line-height:1.45; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.open-item:focus-visible { outline-offset:-2px; border-radius:inherit; }
 .edit, .delete { position:absolute; top:7px; display:grid; place-items:center; width:25px; height:25px; border:0; border-radius:7px; background:var(--glass-strong); color:var(--subtle); opacity:0; }
 /* 铅笔放回右上角（和垃圾桶一排在手边，更顺手）。代价是它会盖住右边的日期，
    所以卡片一悬停就把日期连同中间那个「·」淡出——用 opacity 而不是 display，
@@ -116,7 +123,7 @@ main { padding:14px 13px 30px; }
   .item:has(.ai-quick-write:not([hidden])) .copy { padding-right:34px; }
 }
 .delete { right:6px; }
-.item:hover .edit, .item:hover .delete { opacity:1; }
+.item:hover .edit, .item:hover .delete, .edit:focus-visible, .delete:focus-visible { opacity:1; }
 .edit:hover { background:var(--btn-soft); color:var(--ink); }
 .delete:hover { background:var(--accent-soft); color:var(--accent); }
 .edit svg, .delete svg { width:14px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.6; }
@@ -126,7 +133,7 @@ main { padding:14px 13px 30px; }
   border:1px solid var(--card-line); border-radius:15px;
   background:var(--card); box-shadow:var(--shadow-md);
   opacity:0; transform:translateY(-5px) scale(.98); transform-origin:top left;
-  transition:opacity .16s ease, transform .16s ease;
+  transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .folder-menu.is-open { opacity:1; transform:none; }
 .folder-menu-item {
@@ -229,8 +236,9 @@ body.booting #appBody { display:none; }
 /* 触屏没有「悬停」这一说，按钮常驻显示 */
 @media (hover: none) { .read-toggle { opacity:1; } }
 /* 已读：整卡变浅 + 标题、摘要都划线（和全屏一致）。 */
-.item.is-read { opacity:.5; }
-.item.is-read h2, .item.is-read .description { text-decoration: line-through; text-decoration-color: var(--subtle); }
+.item.is-read .thumb { opacity:.66; }
+.item.is-read h2 { color:var(--field-text); }
+.item.is-read .read-toggle { opacity:1; }
 /* 在读（已点开但还没标完成）不做任何视觉高亮：用户反馈橙框太扎眼。
    在读与未读在界面上看起来一样，只有手动标「已读」后才变浅划线。 */
 /* 当前正在阅读的那篇：和全屏界面用一致的「橙圈 + 左上角『正在读』」标出来。 */
@@ -247,6 +255,23 @@ body.booting #appBody { display:none; }
 .empty>img { display:block; width:26px; height:26px; margin:auto; padding:11px; border-radius:15px; background:var(--btn-soft); }
 .empty h2 { margin:14px 0 5px; color:var(--ink); font-size:15px; }
 .empty p { margin:0; font-size:10px; }
+
+@media (max-width: 260px) {
+  main { padding-inline:10px; }
+  .save-panel { grid-template-columns:38px minmax(0,1fr) auto; gap:6px; }
+  .current-thumb { width:38px; height:38px; }
+  .search { padding-inline:8px; }
+  .filters { gap:0; }
+  .filter { padding-inline:5px; }
+  .project-filters { margin-inline:-10px; padding-inline:10px; }
+  .copy { padding-right:16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item, .items.is-reordering .item, .folder-menu, .meta time, .meta .dot,
+  .edit, .delete, .read-toggle, #saveCurrent { transition:none; }
+  .sk::after, .boot-dot { animation:none; }
+}
 @media (max-width:330px) {
   .save-label { display:none; }
   .open-item { grid-template-columns:78px minmax(0,1fr); }
@@ -277,7 +302,7 @@ body.booting #appBody { display:none; }
   .meta { grid-template-columns:16px minmax(0,1fr) auto auto; }
   .meta img { width:16px; height:16px; }
   .copy h2 { min-height:42px; margin:10px 0 7px; font-size:14px; line-height:1.48; }
-  .description { font-size:10.5px; -webkit-line-clamp:3; }
+  .description { font-size:11px; -webkit-line-clamp:3; }
   .edit, .delete { top:auto; bottom:9px; opacity:1; }
   /* 网格模式的按钮在右下角，离日期很远，所以那里不用让位。 */
   .edit { right:38px; left:auto; }

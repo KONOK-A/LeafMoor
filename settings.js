@@ -146,15 +146,25 @@ async function init() {
         "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
       ]);
       const items = (data.laterOnItems || []).map((item) => {
-        if (!item || (item.aiRevision === undefined && !item.aiWriting)) return item;
-        const { aiRevision, aiWriting, ...exported } = item;
+        if (!item || (item.aiRevision === undefined && !item.aiWriting && !item.originalMetadataRevision)) return item;
+        const { aiRevision, aiWriting, originalMetadataRevision, ...exported } = item;
         const provenance = globalThis.LaterOnWriting?.portable(item);
         if (provenance) exported.aiWriting = provenance;
         return exported;
       });
+      const summaries = items.filter(item => item?.videoSummaryId)
+        .map(({ id, url, videoSummaryId }) => ({ id, url, videoSummaryId }));
+      const videoSummaries = Object.create(null);
+      for (let i = 0; i < summaries.length; i += 32) {
+        const group = summaries.slice(i, i + 32);
+        const result = await chrome.runtime.sendMessage({ type: "AI_DEEP_EXPORT", items: group });
+        if (!result?.ok || group.some(item => !result.records?.[item.videoSummaryId])) throw new Error("Incomplete video backup");
+        Object.assign(videoSummaries, result.records);
+      }
       const payload = {
         type: "lateron-backup",
-        version: items.some(item => item?.aiWriting) ? 5 : items.some(item => item?.kind === "tabs") ? 4 : 3,
+        version: 6,
+        ...(summaries.length && { videoSummaries }),
         exportedAt: Date.now(),
         items,
         projects: data.laterOnProjects || [],

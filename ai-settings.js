@@ -22,6 +22,16 @@
     writingLanguageLabel: ["生成标题和摘要的语言", "Title and summary language"],
     writingChinese: ["简体中文", "Simplified Chinese"],
     writingSource: ["原文语言", "Source language"],
+    visionModel: ["视觉模型", "Vision model"],
+    visionOff: ["未启用", "Off"],
+    visionHint: ["图片有助于理解收藏时自动使用。首次选用会发送一张合成图片测试连接。", "Used when images help explain a bookmark. Selecting an untested model sends one synthetic image to verify support."],
+    visionCurrent: ["{name}（文本模型）", "{name} (text model)"],
+    visionAdd: ["新增视觉模型…", "Add a vision model…"],
+    visionEditor: ["视觉模型配置", "Vision model profile"],
+    visionConnect: ["测试并选用视觉模型", "Test and select vision model"],
+    visionVerified: ["图片已验证", "Image support verified"],
+    visionConnected: ["已选用「{name}」处理图片。", "“{name}” will process images."],
+    visionDisabled: ["已关闭图片分析。", "Image analysis is off."],
     writingEnglish: ["英语", "English"],
     off: ["已关闭", "Off"],
     modelRequired: ["需要选用模型", "Model required"],
@@ -111,6 +121,7 @@
     errorGeneric: ["操作未完成，请重试。", "This action couldn’t be completed. Try again."],
     STORAGE_UNAVAILABLE: ["无法访问 AI 设置存储，请重试。", "AI settings storage is unavailable. Try again."],
     INVALID_PROFILE: ["请检查配置名称和模型 ID。", "Check the profile name and model ID."],
+    VISION_UNTESTED: ["请先验证这个模型能读取图片。", "Verify that this model can read images first."],
     INVALID_ENDPOINT: ["请输入有效的 HTTPS 地址或 HTTP 回环地址。请移除地址中的登录信息、查询参数和片段。", "Enter a valid HTTPS or HTTP loopback address. Remove login details, query parameters, and fragments from the URL."],
     INVALID_KEY: ["请重新输入 API 密钥，或选择删除已保存的密钥。", "Re-enter the API key or choose to remove the saved key."],
     PROFILE_NOT_FOUND: ["找不到此配置。请刷新设置后重试。", "This profile is unavailable. Reload settings and try again."],
@@ -190,6 +201,7 @@
     const autoWrite = $("aiAutoWrite");
     const autoOnSave = $("aiAutoOnSave");
     const writingLanguage = $("aiWritingLanguage");
+    const visionProfile = $("aiVisionProfile");
     const profiles = $("aiProfiles");
     const profileForm = $("aiProfileForm");
     const profileSubmit = profileForm.querySelector("button[type=submit]");
@@ -217,6 +229,7 @@
     const modeNotice = $("aiModeNotice");
     let config;
     let editorId;
+    let visionEditor = false;
     let lastEndpoint;
     let busy = false;
     let conflictNotice;
@@ -234,6 +247,7 @@
       autoApply.disabled = paused || !config.enabled || !active;
       autoWrite.disabled = paused || ((!config.enabled || !active) && !config.autoWrite);
       writingLanguage.disabled = busy;
+      visionProfile.disabled = busy;
       for (const control of $("aiControls").querySelectorAll("button, input[role='switch']")) {
         control.setAttribute("aria-disabled", String(busy || control.disabled));
       }
@@ -253,6 +267,14 @@
       autoApply.closest(".ai-row").hidden = !autoOnSave.checked;
       autoWrite.closest(".ai-row").hidden = !autoOnSave.checked;
       writingLanguage.value = config.writingLanguage || "zh-CN";
+      $("aiVisionRow").hidden = !config.profiles.length;
+      visionProfile.replaceChildren(new Option(t("visionOff"), ""));
+      for (const profile of config.profiles) {
+        const label = profile.id === config.activeId ? t("visionCurrent", profile) : profile.name;
+        visionProfile.add(new Option(label, profile.id));
+      }
+      visionProfile.add(new Option(t("visionAdd"), "add"));
+      visionProfile.value = config.visionProfileId || "";
       const modeLabel = $("aiMode");
       modeLabel.textContent = mode(config);
       modeLabel.dataset.enabled = String(config.enabled && !!activeProfile(config));
@@ -299,6 +321,7 @@
         header.className = "ai-profile-header";
         const selected = profile.id === config.activeId && profile.tested;
         const state = [t(selected ? "active" : profile.tested ? "testPassed" : "testNeeded"), t(profile.hasKey ? "keyConfigured" : "keyNotConfigured")];
+        if (profile.visionTested) state.push(t("visionVerified"));
         header.append(textElement("h3", profile.name), textElement("p", state.join(" · "), "ai-note"));
         const actions = document.createElement("div");
         actions.className = "ai-actions";
@@ -399,7 +422,7 @@
 
     function syncProfileSubmit() {
       const action = profileSubmitAction(editingProfile());
-      profileSubmit.textContent = t(action);
+      profileSubmit.textContent = t(visionEditor && action === "connectProfile" ? "visionConnect" : action);
       profileForm.noValidate = action === "disconnectProfile";
     }
 
@@ -448,8 +471,9 @@
       syncProfileSubmit();
     });
 
-    function openEditor(profile, focus = true) {
+    function openEditor(profile, focus = true, forVision = profile?.visionTested === true && !profile.tested) {
       editorId = profile?.id;
+      visionEditor = forVision;
       profileForm.reset();
       const firstProfile = !config.profiles.length;
       if (profile) {
@@ -469,7 +493,7 @@
         applyTemplate();
       }
       $("aiProviderRow").hidden = !!profile;
-      $("aiEditHeading").textContent = t(profile ? "editProfile" : "newProfile");
+      $("aiEditHeading").textContent = t(visionEditor ? "visionEditor" : profile ? "editProfile" : "newProfile");
       $("aiEditHeading").hidden = firstProfile;
       $("aiClearKeyRow").hidden = !profile?.hasKey;
       $("aiConnectAutoRow").hidden = !firstProfile || config.enabled || config.autoWrite || config.autoApply;
@@ -483,10 +507,28 @@
 
     function closeEditor() {
       editorId = undefined;
+      visionEditor = false;
       profileForm.reset();
       profileForm.hidden = true;
       addProfile.setAttribute("aria-expanded", "false");
     }
+
+    visionProfile.addEventListener("change", () => {
+      if (busy) return;
+      const id = visionProfile.value;
+      if (id === "add") {
+        visionProfile.value = config.visionProfileId || "";
+        openEditor(undefined, true, true);
+        return;
+      }
+      const picked = config.profiles.find(profile => profile.id === id);
+      if (picked && !picked.visionTested) {
+        change("AI_PROFILE_TEST_VISION", { id, select: true }, modeNotice, "testing", t("visionConnected", picked));
+      } else {
+        change("AI_CONFIG_UPDATE", { config: { visionProfileId: id || null } }, modeNotice,
+          "saving", t(picked ? "visionConnected" : "visionDisabled", picked));
+      }
+    });
 
     for (const [toggle, field] of [[enabled, "enabled"], [autoApply, "autoApply"], [autoWrite, "autoWrite"]]) {
       toggle.addEventListener("change", () => {
@@ -558,7 +600,11 @@
       if (!$("aiThinkingRow").hidden) profile.thinkingMode = thinking.value;
       if (key.value.trim()) profile.key = key.value.trim();
       const optIn = $("aiConnectAutoRow").hidden ? {} : { autoOnSave: connectAuto.checked };
-      change("AI_PROFILE_CONNECT", { profile, ...optIn }, profileNotice, "testing", t("profileConnected", profile), finish);
+      if (visionEditor) {
+        change("AI_PROFILE_TEST_VISION", { profile, select: true }, profileNotice, "testing", t("visionConnected", profile), finish);
+      } else {
+        change("AI_PROFILE_CONNECT", { profile, ...optIn }, profileNotice, "testing", t("profileConnected", profile), finish);
+      }
     });
 
     profiles.addEventListener("click", async (event) => {

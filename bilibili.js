@@ -2,8 +2,30 @@
 (() => {
   function videoId(url) {
     if (typeof url !== "string" || !/^https?:\/\/(?:(?:www|m)\.)?bilibili\.com\//i.test(url)) return "";
-    const match = /^\/video\/(BV[a-z0-9]+|av\d+)(?:\/|$)/i.exec(new URL(url).pathname);
+    const match = /^\/(?:zh-Han[st]\/)?video\/(BV[a-z0-9]+|av\d+)\/?$/i.exec(new URL(url).pathname);
     return match?.[1] || "";
+  }
+
+  // Tracking, playback time and locale may change during navigation. The part must match.
+  function video(value) {
+    const raw = videoId(value);
+    if (!raw) return null;
+    const parts = new URL(value).searchParams.getAll("p");
+    if (parts.length > 1 || (parts.length && !/^\d{1,5}$/.test(parts[0]))) return null;
+    const part = Number(parts[0] || 1);
+    if (!part) return null;
+    const id = /^av/i.test(raw) ? raw.toLowerCase() : "BV" + raw.slice(2);
+    return { platform: "bilibili", id, part, key: "bilibili:" + id + ":" + part };
+  }
+
+  function watchUrl(value) {
+    const target = video(value);
+    if (!target) return "";
+    return "https://www.bilibili.com/video/" + target.id + "/" + (target.part > 1 ? "?p=" + target.part : "");
+  }
+
+  function cleanTitle(value) {
+    return (value || "").trim().replace(/(?:\s*[_|·-]\s*(?:哔哩哔哩|bilibili))+$/i, "").trim();
   }
 
   function differentVideo(url, reference) {
@@ -66,5 +88,5 @@
     return "";
   }
 
-  globalThis.LaterOnBili = { videoId, differentVideo, cleanDescription, descriptionFromDocument };
+  globalThis.LaterOnBili = { videoId, video, watchUrl, cleanTitle, differentVideo, cleanDescription, descriptionFromDocument };
 })();

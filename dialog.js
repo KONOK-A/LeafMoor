@@ -41,7 +41,9 @@
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11.2v5.4M12 7.6h.01"/></svg>',
     success: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.3 12.5 2.6 2.6 5-5.6"/></svg>'
   };
-  const CLOSE_MS = 240;
+  const CLOSE_MS = 200;
+  let previousFocus;
+  let immediateDialog = false;
 
   // ── 封面上传 ─────────────────────────────────────────────
   // 浏览器扩展的本地存储只有几 MB 的配额，一张手机照直接存进去很快就爆了。
@@ -541,6 +543,10 @@
 
   function show(config, done) {
     build();
+    previousFocus = document.activeElement;
+    const keyboard = previousFocus?.matches(":focus-visible");
+    immediateDialog = keyboard || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    host.classList.toggle("keyboard-opened", Boolean(keyboard));
     current = config;
     settle = done;
 
@@ -577,8 +583,9 @@
 
     host.hidden = false;
     host.classList.remove("is-out", "is-in");
-    const animate = () => host.classList.add("is-in");
-    if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(animate);
+    const animate = () => { if (current === config) host.classList.add("is-in"); };
+    if (immediateDialog) animate();
+    else if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(animate);
     else window.setTimeout(animate, 16);
     // 有输入框时把光标放进第一个框并全选，方便直接改写；没有输入框才聚焦面板本体。
     const firstField = fieldInputs[0]?.el;
@@ -620,12 +627,16 @@
     current = null;
     host.classList.remove("is-in");
     host.classList.add("is-out");
-    window.setTimeout(() => {
+    const finish = () => {
+      const focusIsInside = host.contains(document.activeElement);
       host.hidden = true;
       host.classList.remove("is-out");
+      if (focusIsInside && previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus({ preventScroll: true });
       done(value);
       if (resolved?.onClose) resolved.onClose(value);
-    }, CLOSE_MS);
+    };
+    if (immediateDialog) finish();
+    else window.setTimeout(finish, CLOSE_MS);
   }
 
   function normalize(input, defaults) {

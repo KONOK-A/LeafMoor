@@ -731,6 +731,44 @@ test("quick writing and editor previews retain newly retrieved X material indepe
   }
 });
 
+test("deep steps and quick writing share two slots and a canceled waiter sends nothing", async () => {
+  const worker = makeWorker({ store: { [keys.items]: [item("quick")] },
+    forWriting: () => ({ text: "", source: "metadata" }), execute: () => writingAnswer() });
+  const gate = defer();
+  const hold = () => worker.engine.withModelSlot(undefined, () => gate.promise);
+  const occupied = [hold(), hold()];
+  const abort = new AbortController();
+  let ran = false;
+  const canceled = assert.rejects(worker.engine.withModelSlot(abort.signal, () => { ran = true; }), /ABORTED/);
+  abort.abort();
+  const result = await quickWrite(worker, "quick");
+  assert.equal(result.queued, 1);
+  await worker.engine.wake();
+  assert.equal(worker.calls.length, 0);
+  assert.equal(status(worker, "quick"), "queued");
+  gate.resolve();
+  await Promise.all([...occupied, canceled]);
+  await until(() => status(worker, "quick") === "written", "waiting job completes after a slot is released");
+  assert.equal(ran, false);
+  assert.equal(worker.calls.length, 1);
+});
+
+test("refresh rewrite is idempotent and skips fields edited after the refresh snapshot", async () => {
+  const worker = makeWorker({ store: { [keys.items]: [item("page")] },
+    forWriting: () => ({ text: "", source: "metadata" }), execute: () => writingAnswer() });
+  const expected = { ...worker.config, snapshots: { page: worker.viewedItem("page") } };
+  await worker.mutate("page", { title: "New handwritten title", titleEdited: true });
+  const run = () => worker.engine.enqueueRefreshed(["page"], true, 0, "refresh-batch", expected);
+  assert.equal((await run()).queued, 1);
+  await until(() => status(worker, "page") === "written", "refresh rewrite completes");
+  assert.equal((await run()).queued, 1);
+  assert.equal(worker.calls.length, 1);
+  assert.deepEqual(clone(worker.calls[0].options.fields), ["description"]);
+  assert.equal(saved(worker, "page").title, "New handwritten title");
+  assert.equal(saved(worker, "page").description, draft.description);
+  assert.equal((await worker.engine.enqueueRefreshed(["page"], true, "reset", "other", expected)).ok, false);
+});
+
 test("quick writing uses explicit public consent without changing status, project, or a routing suggestion", async () => {
   const captures = [];
   const worker = makeWorker({ store: { [keys.projects]: [project()] }, execute: () => writingAnswer(),
@@ -746,7 +784,7 @@ test("quick writing uses explicit public consent without changing status, projec
   await until(() => jobs(worker).some(job => job.batchId === result.batchId && job.status === "written"), "explicit writing completed");
   assert.equal(captures.length, 1);
   assert.equal(captures[0][1], undefined);
-  assert.deepEqual(clone(captures[0][4]), { manual: true, allowPublicFetch: true });
+  assert.deepEqual(clone(captures[0][4]), { manual: true, allowPublicFetch: true, generation: 0, classificationOnly: false });
   assert.deepEqual(clone(worker.calls[1].options), {
     write: true, bodySource: "public", manual: true, allowPublicFetch: true, fields: ["title", "description"]
   });

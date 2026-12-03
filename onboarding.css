@@ -7,7 +7,7 @@
 .lon-guide-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
 .lon-guide-brand img { width: 28px; height: 28px; border-radius: 8px; }
 .lon-guide-progress { display: flex; gap: 6px; margin: 22px 0 18px; }
-.lon-guide-progress span { width: 22px; height: 4px; border-radius: 9px; background: var(--line); transition: width .18s, background .18s; }
+.lon-guide-progress span { width: 22px; height: 4px; border-radius: 9px; background: var(--line); }
 .lon-guide-progress span.active { width: 38px; background: var(--accent); }
 .lon-guide-page { min-height: 276px; opacity: 1; transform: translateX(0); transition: opacity .15s ease, transform .18s cubic-bezier(.4,0,.2,1); }
 .lon-guide-page.is-leaving { opacity: 0; transform: translateX(-18px); }

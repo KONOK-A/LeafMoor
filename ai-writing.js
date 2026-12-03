@@ -18,7 +18,7 @@
 
   function pageDescription(item, value) {
     const site = globalThis.LaterOnSites?.match(item?.url);
-    return site ? site.adapter.cleanDescription(value, item.url) : value;
+    return site ? site.adapter.cleanDescription(value, item.url) : globalThis.LaterOnPageContent?.cleanDescription(value) ?? value;
   }
 
   function description(item) {
@@ -40,7 +40,8 @@
   }
 
   function restoreValue(item, field) {
-    const value = original(item, field);
+    const value = item.aiWriting?.[field]?.origin === "page"
+      ? item.originalMetadata?.[field] ?? original(item, field) : original(item, field);
     return field === "description" && item.aiWriting?.[field]?.origin === "page"
       ? pageDescription(item, value) : value;
   }
@@ -82,14 +83,15 @@
 
   function sourceText(item, field) {
     const previous = quickWriteReceipt(item, field)?.previous;
-    return (previous?.source === "ai" ? undefined : previous?.value) ?? item.aiWriting?.[field]?.evidence ?? original(item, field);
+    return item.originalMetadata?.[field] ?? (previous?.source === "ai" ? undefined : previous?.value) ??
+      item.aiWriting?.[field]?.evidence ?? original(item, field);
   }
 
   function evidence(item) {
     const summary = description(item);
     let result = summary === item.description ? item : { ...item, description: summary };
     for (const field of fields) {
-      if (item.aiWriting?.[field]?.source !== "ai") continue;
+      if (item.aiWriting?.[field]?.source !== "ai" && (!item.originalMetadata?.[field] || handwritten(item, field))) continue;
       if (result === item) result = { ...item };
       // 旧拟写记录的原文也可能带平台尾注。只清理模型输入，保留撤销凭据。
       const source = sourceText(item, field);

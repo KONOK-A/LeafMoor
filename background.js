@@ -1,8 +1,9 @@
 importScripts(
   "url-utils.js", "bilibili.js", "github-page.js", "youtube-page.js", "site-content.js",
-  "ai-writing.js", "collection-storage.js", "reading-position-background.js",
+  "page-content.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
   "x-post.js", "x-post-save.js", "collection-backup.js", "tab-pack-background.js",
-  "ai-model.js", "ai-body.js", "ai-jobs.js", "ai-router.js", "ai-save.js"
+  "ai-model.js", "ai-body.js", "captions.js", "material-cache.js", "materials.js",
+  "ai-jobs.js", "deep-summary.js", "refresh.js", "ai-router.js", "ai-save.js"
 );
 const normalizeUrl = LaterOnUrl.normalize;
 
@@ -311,10 +312,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 // 不依赖 onInstalled —— 因为「重新加载扩展」不会触发 onInstalled，
 // 这里放在脚本启动时执行，并用标记位保证只真正清理一次。
 ensureLegacyCleanup().catch(() => {});
+globalThis.LaterOnMaterials?.prune().catch(() => {});
+void globalThis.LaterOnDeep?.wake();
+void globalThis.LaterOnRefresh?.wake();
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
-  if (message.type.startsWith("AI_")) {
+  if (message.type.startsWith("AI_") || message.type.startsWith("REFRESH_")) {
     return globalThis.LaterOnAIRouter?.handleMessage(message, _sender, sendResponse);
   }
   if (globalThis.LaterOnTabPacks?.handleMessage(message, _sender, sendResponse)) return true;
@@ -755,6 +759,7 @@ async function mergeSavedPage(existing, metadata, { incognito, explicit = false,
   const moved = explicit && (existing.projectId || null) !== target;
   if (moved) existing.projectId = target;
   const changedInput = updatedText || existing.title !== title || existing.description !== description;
+  if (changedInput) existing.originalMetadataRevision = (existing.originalMetadataRevision || 0) + 1;
   if (explicit || changedInput) {
     existing.aiRevision = (Number.isSafeInteger(existing.aiRevision) ? existing.aiRevision : 0) + 1;
   }
@@ -795,6 +800,7 @@ async function saveItem(item, options = {}) {
       const existing = items[index];
       const { refreshed } = await mergeSavedPage(existing, item, { incognito });
       if (refreshed) await chrome.storage.local.set({ [STORAGE_KEY]: items });
+      if (entry) globalThis.LaterOnAISave?.warm?.(existing, entry.tab, entry.meta, generation);
       return { ok: true, item: existing, updated: true, duplicated: true, refreshed };
     }
 
@@ -816,6 +822,7 @@ async function saveItem(item, options = {}) {
     items.unshift(normalized);
     const aiEntries = entry && !normalized.aiExcluded ? [LaterOnAISave.entry(normalized, entry.tab, entry.meta, "organize")] : [];
     const aiSkipped = await LaterOnAISave.commit(items, aiEntries, generation);
+    if (entry) globalThis.LaterOnAISave?.warm?.(normalized, entry.tab, entry.meta, generation);
 
     return { ok: true, item: normalized, updated: false, duplicated: false, aiSkipped };
   });
@@ -1153,7 +1160,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
               incognito: tab.incognito === true, explicit: shouldAssign, target
             });
             changed ||= merged;
-            committed.push({ duplicated: true, moved, refreshed, incomplete: isIncomplete(existing) });
+            committed.push({ duplicated: true, moved, refreshed, incomplete: isIncomplete(existing), item: existing, offset });
             continue;
           }
           const record = {
@@ -1172,9 +1179,12 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
           previousAddedId = record.id;
           byUrl.set(key, record);
           changed = true;
-          committed.push({ duplicated: false, incomplete: isIncomplete(record) });
+          committed.push({ duplicated: false, incomplete: isIncomplete(record), item: record, offset });
         }
         const skipped = changed ? await LaterOnAISave.commit(items, aiEntries, generation, aiBatch) : 0;
+        for (const { item, offset } of committed) {
+          if (item) globalThis.LaterOnAISave?.warm?.(item, slice[offset], metadata[offset], generation);
+        }
         return { committed, skipped };
       });
       if (!chunk) return { ok: false, added, duplicated };
@@ -1381,12 +1391,24 @@ function isIconLikeImage(url) {
 const SERVER_META_TIMEOUT_MS = 8000;
 const SERVER_META_MAX_BYTES = 200_000;
 
-async function refetchMetaFromServer(url) {
+async function refetchMetaFromServer(url, { signal, publicOnly = false } = {}) {
   if (!/^https?:\/\//i.test(url || "")) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SERVER_META_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { credentials: "omit", redirect: "error", signal: controller.signal });
+    const options = { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal };
+    const body = globalThis.LaterOnAIBody;
+    if (publicOnly) {
+      const target = body.anonymousTarget(url);
+      if (!target) return null;
+      url = target.url;
+      options.targetAddressSpace = "public";
+      options.cache = "no-store";
+      if (!body.supportsPublicFetch(url, options)) return null;
+    }
+    const response = await fetch(url, options);
+    if (publicOnly && (response.redirected || response.url !== url || body.responseRequiresPrivacy(response.headers))) return null;
     if (!response.ok || !response.body || !/text\/html/i.test(response.headers.get("content-type") || "")) return null;
 
     const reader = response.body.getReader();
@@ -1542,6 +1564,7 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
       title: data.title || fallback.title,
       titleFrom: data.title ? data.titleFrom || "page" : "tab",
       ...(data.githubText && !tab.incognito ? { githubText: data.githubText } : {}),
+      ...(data.imageCandidates?.length && { imageCandidates: data.imageCandidates }),
       description: hasSummary(data.description) ? data.description : fallback.description,
       image: data.image || "",
       imageFrom: data.imageFrom || "none",
@@ -1559,10 +1582,11 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
 async function readTabMetadata(tab) {
   try {
     const site = globalThis.LaterOnSites?.match(tab.url);
+    const helpers = site ? [site.file, "site-content.js"] : globalThis.LaterOnX?.id(tab.url) ? ["x-post.js"] : [];
     const injection = await withTimeout(
       chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: site ? [site.file, "site-content.js", "content-metadata.js"] : ["content-metadata.js"]
+        files: [...helpers, "page-content.js", "content-metadata.js"]
       }),
       EXTRACT_TIMEOUT_MS,
       null

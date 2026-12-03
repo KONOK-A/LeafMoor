@@ -39,7 +39,9 @@
     batch.aiCandidateUrls = candidates;
     batch.aiApproval = approval;
     batch.aiWriting = writing;
-    return { ai: { only: batch.aiOnly, maxRequests: candidates.length, duplicateSkips, ...(writing ? { writing } : {}) } };
+    const vision = globalThis.LaterOnAIModel?.visionReady?.(config || await globalThis.LaterOnAIModel?.getConfig?.());
+    return { ai: { only: batch.aiOnly, maxRequests: candidates.length, duplicateSkips,
+      ...(vision && { maxVision: candidates.length }), ...(writing ? { writing } : {}) } };
   }
 
   async function confirmIntent(batch, sender, mode, batchId) {
@@ -68,6 +70,7 @@
   function entry(item, tab, meta, intent) {
     return { item, intent, tab: {
       tabId: tab.id, windowId: tab.windowId, url: tab.url,
+      ...(meta.imageCandidates?.length && { metadata: { imageCandidates: meta.imageCandidates } }),
       documentId: meta.documentId, navigationEntryId: meta.navigationEntryId, incognito: tab.incognito === true
     } };
   }
@@ -120,5 +123,11 @@
       : `网页已保存。有 ${count} 篇未启动 AI 整理。`;
   }
 
-  globalThis.LaterOnAISave = { pickerOffer, confirmIntent, entry, commit, skippedNotice };
+  function warm(item, tab, meta, generation) {
+    if (!item || tab.incognito || item.aiExcluded || globalThis.LaterOnAIJobs?.hasPendingTab?.(item.id)) return;
+    const reference = entry(item, tab, meta).tab;
+    Promise.resolve(globalThis.LaterOnMaterials?.warm(item, reference, meta, generation)).catch(() => {});
+  }
+
+  globalThis.LaterOnAISave = { pickerOffer, confirmIntent, entry, commit, skippedNotice, warm };
 })();

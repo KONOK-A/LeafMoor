@@ -104,7 +104,7 @@ async function verifyDelayedQuickWrite() {
   let captures = 0;
   let requests = 0;
   const generatedTitle = "New title from model";
-  context.LaterOnAIBody = { async forWriting() { captures++; } };
+  context.LaterOnMaterials = { ...context.LaterOnMaterials, async collect() { captures++; } };
   context.LaterOnAIModel = {
     async getConfig() { return { enabled: true, revision: 1, activeId: "fixture", profiles: [{ id: "fixture", tested: true }] }; },
     blocked: () => false,

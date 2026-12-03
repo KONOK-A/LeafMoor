@@ -60,6 +60,9 @@ let loadGeneration = 0;
 let nextLoadGeneration = 0;
 let currentPreview = null;
 const itemMap = new Map();
+const itemCardContent = new WeakMap();
+const searchableContent = new WeakMap();
+let highlightedArticle = null;
 let currentItemId = null;     // 当前正在读的文章 id（与全屏界面共享，用于高亮 + 滚动定位）
 // 收藏一多（几百上千条），一次性把卡片全画出来会把主线程占住好几秒——
 // 界面在这期间是一点不动的白屏。所以分批画：先快速画出第一屏，
@@ -313,6 +316,8 @@ async function init() {
   // 不等待它，避免一次冷 storage 读取把侧栏首屏拖到几秒之后。
   languagePromise.then(() => {
     window.LaterOnI18n?.applyStatic();
+    const refreshActivity = document.querySelector("#refreshActivity");
+    if (refreshActivity && window.LaterOnRefreshUI) nextIdle(() => window.LaterOnRefreshUI.attach(refreshActivity, () => items));
     if (currentItem) syncSaveButtonState(!!currentItemId);
     if (sidePanelReady || cacheHit) {
       render();
@@ -766,7 +771,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   // 当前页面从未收藏过：取消旧的“正在阅读”高亮并回到侧栏顶部，方便直接收藏。
   pendingLocate = false;
   clearTimeout(locateTimer);
-  for (const article of itemMap.values()) article.classList.remove("is-current");
+  syncCurrentHighlight();
   if (followProject) window.scrollTo({ top: 0, behavior: "auto" });
 }
 
@@ -816,7 +821,7 @@ document.querySelector("#openLibrary").addEventListener("click", async () => {
 });
 document.querySelector("#searchInput").addEventListener("input", (event) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { query = event.target.value.trim().toLowerCase(); render(); }, 120);
+  searchTimer = setTimeout(() => { query = event.target.value.trim().toLowerCase(); render(); }, 90);
 });
 
 // 事件委托：整页只挂一个监听器，避免给每张卡片单独绑监听。
@@ -837,8 +842,12 @@ list.addEventListener("click", (event) => {
     const preview = event.target.closest(".view-tab-pack");
     if (preview) window.LaterOnTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
-  } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
-  else if (event.target.closest(".ai-quick-write")) {
+  } else if (event.target.closest(".read-toggle")) {
+    const button = event.target.closest(".read-toggle");
+    if (button.hasAttribute("aria-busy")) return;
+    button.setAttribute("aria-busy", "true");
+    void updateItem(item.id, { status: nextStatus(item.status) }).finally(() => button.removeAttribute("aria-busy"));
+  } else if (event.target.closest(".ai-quick-write")) {
     void window.LaterOnWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
   }
   else if (event.target.closest(".open-item")) {
@@ -1103,6 +1112,15 @@ function showItemContextMenu(item, x, y) {
       : sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
     pack ? sidepanelMenuItem(tr("renameTabPack"), "pencil", () => editItem(item))
       : sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
+    ...(!pack && safeTarget(item.url) && window.LaterOnRefreshUI
+      ? [sidepanelMenuItem(tr("refreshBookmarks"), "refresh", async () => {
+        try {
+          await ensureDialogLoaded();
+          await window.LaterOnRefreshUI.open([item.id], collectionGeneration);
+        } catch {
+          status.textContent = tr("operationFailed");
+        }
+      })] : []),
     sidepanelMenuItem(tr("delete"), "trash", () => deleteItem(item.id), true)
   );
   document.body.append(menu);
@@ -1112,8 +1130,11 @@ function showItemContextMenu(item, x, y) {
   const rect = menu.getBoundingClientRect();
   const width = rect.width || 172;
   const height = rect.height || 120;
-  menu.style.left = `${Math.min(Math.max(margin, x - width), Math.max(margin, window.innerWidth - width - margin))}px`;
-  menu.style.top = `${Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - height - margin))}px`;
+  const left = Math.min(Math.max(margin, x - width), Math.max(margin, window.innerWidth - width - margin));
+  const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - height - margin));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  menu.style.transformOrigin = `${Math.max(0, Math.min(width, x - left))}px ${Math.max(0, Math.min(height, y - top))}px`;
   requestAnimationFrame(() => menu.classList.add("is-open"));
   menu.querySelector("button")?.focus({ preventScroll: true });
 }
@@ -1126,6 +1147,7 @@ function sidepanelMenuItem(label, icon, onPick, danger = false) {
   const paths = {
     open: "M14 5h5v5M19 5l-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5",
     pencil: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
+    refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
     trash: "M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m3 0-1 13H7L6 7"
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1197,9 +1219,13 @@ function render() {
     const matchesFilter = filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
     if (!matchesProject || !matchesFilter) return false;
     if (!query) return true;
-    const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
-    const text = [item.title, item.description, item.source, item.url, originalTitle].join(" ");
-    if (text.toLowerCase().includes(query)) return true;
+    let text = searchableContent.get(item);
+    if (text === undefined) {
+      const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
+      text = [item.title, item.description, item.source, item.url, originalTitle].join(" ").toLowerCase();
+      searchableContent.set(item, text);
+    }
+    if (text.includes(query)) return true;
     if (window.LaterOnWritingUI?.matchesXPost(item, query)) return true;
     return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
@@ -1243,15 +1269,20 @@ function render() {
 function renderSlice(visible, start, token) {
   if (token !== renderToken) return;
   const end = Math.min(start + FIRST_BATCH, visible.length);
+  const pendingCards = document.createDocumentFragment();
   for (let index = start; index < end; index += 1) {
     const item = visible[index];
     let article = itemMap.get(item.id);
+    const content = article && itemCardContent.get(article);
     if (!article) { article = createItem(item); itemMap.set(item.id, article); }
-    else updateItemCard(article, item);
-    article.dataset.currentLabel = tr("currentReading");
-    article.classList.toggle("is-current", !isTabPack(item) && item.id === currentItemId);
-    if (list.children[index] !== article) list.insertBefore(article, list.children[index] || null);
+    else if (content?.item !== item || content.projects !== projects || content.covers !== covers ||
+      content.language !== document.documentElement.lang) updateItemCard(article, item);
+    const next = list.children[index];
+    if (!next && article.parentNode !== list) pendingCards.append(article);
+    else if (next !== article) list.insertBefore(article, next || null);
   }
+  if (pendingCards.childNodes.length) list.append(pendingCards);
+  syncCurrentHighlight();
   if (end < visible.length) {
     const next = () => renderSlice(visible, end, token);
     // 有定位任务在等 → 不等空闲了，下一帧接着画，让列表尽快铺完（没铺完量不准位置）。
@@ -1275,10 +1306,14 @@ function finishRender(token) {
 // 分两步：卡片已经画出来就立刻定位（快路径）；还没画到 / 列表没铺完，
 // 就挂一个定位任务，等整张列表画完（finishRender）再定位。
 function syncCurrentHighlight() {
-  for (const [id, article] of itemMap) {
-    article.dataset.currentLabel = tr("currentReading");
-    article.classList.toggle("is-current", id === currentItemId && !article.classList.contains("is-tab-pack"));
+  const candidate = itemMap.get(currentItemId);
+  const article = candidate?.classList.contains("is-tab-pack") ? null : candidate || null;
+  if (highlightedArticle !== article) {
+    highlightedArticle?.classList.remove("is-current");
+    article?.classList.add("is-current");
+    highlightedArticle = article;
   }
+  if (article) article.dataset.currentLabel = tr("currentReading");
 }
 
 function applyCurrentAndLocate() {
@@ -1359,7 +1394,8 @@ function scrollCardToCenter(article, smooth) {
   else target = Math.max(0, target);
   if (Math.abs(target - current) < 2) return;   // 已经在那儿了，不用滚
   try {
-    window.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
+    const animate = smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: target, behavior: animate ? "smooth" : "auto" });
   } catch {
     window.scrollTo(0, target);   // 老式写法兜底
   }
@@ -1398,30 +1434,39 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
     else unfiled += 1;
   }
   const container = projectFilters;
-  container.replaceChildren();
+  const existing = new Map([...container.children].map(button => [button.dataset.project, button]));
   // 侧栏只保留「等待整理 + 具体项目」：它陪伴当前阅读范围，不承担全库总览。
   // 「等待整理」和普通项目走完全相同的点击、存储与跨视图同步逻辑。
   const choices = [
     { id: "unfiled", name: tr("inbox"), count: unfiled },
     ...projects.map((project) => ({ ...project, count: counts.get(project.id) || 0 }))
   ];
-  choices.forEach((choice) => {
-    const button = document.createElement("button");
-    button.className = `project-filter${activeProject === choice.id ? " active" : ""}`;
-    const name = document.createElement("span");
-    name.className = "project-name";
-    name.textContent = choice.name;
-    const count = document.createElement("strong");
-    count.textContent = choice.count;
-    button.append(name, count);
-    button.addEventListener("click", () => {
-      activeProject = normalizeProject(choice.id);
-      renderProjectFilters({ revealActive: true });
-      render();
-      chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject });
-    });
-    container.append(button);
+  choices.forEach((choice, index) => {
+    let button = existing.get(choice.id);
+    existing.delete(choice.id);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "project-filter";
+      button.dataset.project = choice.id;
+      const name = document.createElement("span");
+      name.className = "project-name";
+      button.append(name, document.createElement("strong"));
+      button.addEventListener("click", () => {
+        activeProject = normalizeProject(choice.id);
+        renderProjectFilters({ revealActive: true });
+        render();
+        chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject });
+      });
+    }
+    const selected = activeProject === choice.id;
+    button.classList.toggle("active", selected);
+    if (button.getAttribute("aria-pressed") !== String(selected)) button.setAttribute("aria-pressed", String(selected));
+    setText(button.firstElementChild, choice.name);
+    setText(button.lastElementChild, choice.count);
+    if (container.children[index] !== button) container.insertBefore(button, container.children[index] || null);
   });
+  for (const button of existing.values()) button.remove();
   // 更新计数与项目按钮时保留横向位置，只有切换项目才定位选中的按钮。
   container.scrollLeft = scrollLeft;
   if (revealActive) nextFrame(ensureActiveProjectVisible);
@@ -1639,6 +1684,7 @@ function showTabPackProject(select, projectId, expanded) {
 }
 
 function updateItemCard(article, item) {
+  itemCardContent.set(article, { item, projects, covers, language: document.documentElement.lang });
   const pack = isTabPack(item);
   const wasPack = article.classList.contains("is-tab-pack");
   article.classList.toggle("is-read", !pack && item.status === "done");
@@ -1732,7 +1778,7 @@ async function editItem(item) {
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
     renderExtra: pack ? undefined : (mount, context) =>
-      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting),
+      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting, aiWritingState?.visionReady),
     confirmText: tr("save")
   });
   if (!result?.ok) return;
@@ -1869,11 +1915,16 @@ async function deleteItem(id) {
   if (await commitItemMutation("delete", [id]) && pack) status.textContent = tr("tabPackDeleted");
 }
 
+const savedDateFormatters = new Map();
 function formatTime(timestamp) {
   const days = Math.floor((Date.now() - timestamp) / 86400000);
   if (days < 1) return tr("today");
   if (days < 30) return tr("daysAgo", { n: days });
-  return new Intl.DateTimeFormat(document.documentElement.lang === "en" ? "en" : "zh-CN", { month: "short", day: "numeric" }).format(timestamp);
+  const language = document.documentElement.lang === "en" ? "en" : "zh-CN";
+  if (!savedDateFormatters.has(language)) {
+    savedDateFormatters.set(language, new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }));
+  }
+  return savedDateFormatters.get(language).format(timestamp);
 }
 
 // YouTube 的最大分辨率封面（maxresdefault）对部分视频并不存在，

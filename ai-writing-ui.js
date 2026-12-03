@@ -143,7 +143,7 @@
     return window.LaterOnWriting.original(item, field);
   }
 
-  function renderEditor(mount, { inputs, isOpen, setSaving, coverChanged }, initialItem, fields, canDraft, generation, openWriting = false, report) {
+  function renderEditor(mount, { inputs, isOpen, setSaving, coverChanged }, initialItem, fields, canDraft, generation, openWriting = false, report, visionReady = false) {
     let item = initialItem;
     let draft = null;
     let pending = false;
@@ -189,13 +189,18 @@
     excerptLabel.append(node("span", "lod-field-label", t("aiWritingExcerpt")), excerptInput);
 
     const optionsLabel = node("summary", "", t("aiWritingExcerpt"));
+    const visionLabel = node("label", "lod-field-check", t("aiForceVision"));
+    const vision = node("input");
+    vision.type = "checkbox";
+    visionLabel.prepend(vision);
+    visionLabel.hidden = !visionReady;
     const overwriteLabel = node("label", "lod-field-check lod-writing-overwrite");
     const overwriteInput = node("input", "ai-overwrite-handwritten");
     overwriteInput.type = "checkbox";
     overwriteLabel.append(overwriteInput, node("span", "", t("aiOverwriteHandwritten")));
     const overwrite = button("overwrite", "aiWritingApplyDirect", overwriteWriting);
     overwriteInput.addEventListener("change", updateRows);
-    consent.append(optionsLabel, excerptLabel, overwriteLabel, overwrite);
+    consent.append(optionsLabel, excerptLabel, visionLabel, overwriteLabel, overwrite);
 
     const undo = button("undo", "aiQuickUndo", undoWriting);
     const snapshotControls = xSupported ? renderXPost({
@@ -211,6 +216,20 @@
     if (snapshotControls) wrapper.append(snapshotControls.section);
     toolbar.append(compare, ask);
     wrapper.append(toolbar, comparison, consent, status, drafts);
+    if (window.LaterOnDeepUI) {
+      const video = node("div", "lod-video-summary");
+      wrapper.append(video);
+      window.LaterOnDeepUI.mount(video, item, generation, {
+        editor: true, canStart: () => !pending && !available.some(dirty) && !coverChanged(),
+        onFieldsChanged(saved) {
+          if (!isOpen() || saved.id !== item.id) return;
+          for (const field of available) takeSavedField(saved, field);
+          item = { ...item, videoSummaryId: saved.videoSummaryId, originalMetadata: saved.originalMetadata };
+          draft = null;
+          paint();
+        }
+      });
+    }
     mount.append(wrapper);
 
     function row(panel, field, label, value, action, actionLabel) {
@@ -236,7 +255,7 @@
       const undoable = Boolean(window.LaterOnWriting.quickWriteId(item));
       compare.hidden = !undoable && !available.some((field) => original(item, field) !== null);
       const hasManuscript = Boolean(report && hasHandwritten(item));
-      optionsLabel.textContent = t(hasManuscript ? "aiWritingOptions" : "aiWritingExcerpt");
+      optionsLabel.textContent = t(hasManuscript || visionReady ? "aiWritingOptions" : "aiWritingExcerpt");
       overwriteLabel.hidden = overwrite.hidden = !hasManuscript;
       const overwriteAvailable = !overwriteLabel.hidden && !excerptInput.value.trim();
       if (!overwriteAvailable) overwriteInput.checked = false;
@@ -289,6 +308,7 @@
 
     function updateSourceControls() {
       excerptInput.readOnly = pending;
+      vision.disabled = pending;
       snapshotControls?.setDisabled(pending, Boolean(excerptInput.value));
       updateRows();
     }
@@ -310,8 +330,10 @@
       status.textContent = t("aiWritingGenerating");
       const excerpt = excerptInput.value.trim();
       const result = await send("AI_WRITE_PREVIEW", {
-        expected: expectedItem(item, generation), allowPublicFetch: !excerpt, ...(excerpt && { excerpt })
+        expected: expectedItem(item, generation), allowPublicFetch: !excerpt, ...(excerpt && { excerpt }),
+        ...(vision.checked && { forceVision: true })
       });
+      vision.checked = false;
       if (!isOpen()) return;
       setPending(false);
       snapshotControls?.setPost(result?.xPost);

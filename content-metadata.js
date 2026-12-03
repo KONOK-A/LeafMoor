@@ -10,6 +10,9 @@ function extractPageMetadataForShortcut() {
     }
   };
   const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
+  const cleaner = globalThis.LaterOnPageContent;
+  const meaningfulSummary = value => cleaner?.cleanDescription(value) ?? value;
+  const ignored = node => cleaner?.ignored(node) === true;
   const usableSummary = (text) => !!text && !/^(暂无摘要|no summary)[.!。！]?$/i.test(squeeze(text));
 
   const host = location.hostname.replace(/^www\./, "");
@@ -20,6 +23,7 @@ function extractPageMetadataForShortcut() {
     return {
       title, description, image, source: site.source,
       ...(publicRepo && body ? { githubText: body } : {}),
+      imageCandidates: cleaner?.images(document, location.href, image) || [],
       titleFrom: title ? site.name : "none", imageFrom: image ? site.name : "none",
       favicon: absolute(document.querySelector('link[rel~="icon"]')?.href || "") || `${location.origin}/favicon.ico`,
       url: location.href, navigationEntryId: globalThis.navigation?.currentEntry?.id || ""
@@ -133,6 +137,7 @@ function extractPageMetadataForShortcut() {
     const limit = Math.min(nodes.length, 40);
     for (let i = 0; i < limit; i += 1) {
       const node = nodes[i];
+      if (ignored(node)) continue;
       const style = node.style || {};
       const url = urlFromCss(style.backgroundImage || style.background || "");
       if (!url) continue;
@@ -160,6 +165,7 @@ function extractPageMetadataForShortcut() {
     const limit = Math.min(nodes.length, 40);
     for (let i = 0; i < limit; i += 1) {
       const node = nodes[i];
+      if (ignored(node)) continue;
       const raw =
         node.getAttribute("data-src") ||
         node.getAttribute("data-original") ||
@@ -189,6 +195,7 @@ function extractPageMetadataForShortcut() {
     const count = Math.min(images.length, IMAGE_LIMIT);
     for (let i = 0; i < count; i += 1) {
       const img = images[i];
+      if (ignored(img)) continue;
       const naturalArea = img.naturalWidth * img.naturalHeight;
       if (img.naturalWidth >= 320 && img.naturalHeight >= 160 && naturalArea > loadedArea) {
         loadedArea = naturalArea;
@@ -314,11 +321,11 @@ function extractPageMetadataForShortcut() {
   // 依次尝试：分享标签 → 结构化数据 → 正文第一段 → 常见的「简介容器」，
   // 全程限量扫描、命中即停。
   const metaDescriptions = [
+    jsonLd.description,
     meta('meta[property="og:description"]'),
     meta('meta[name="description"]'),
-    meta('meta[name="twitter:description"]'),
-    jsonLd.description
-  ];
+    meta('meta[name="twitter:description"]')
+  ].map(meaningfulSummary);
   // 抖音例外：它的「正文文案」其实就是标题（h1），页面上并不存在独立的简介；
   // 而通用的 `.desc` 选择器实测会命中**合集里下一集**的文案（抓回来是错的），
   // 所以抖音不做正文扫描，宁可如实显示「暂无摘要」，也不填一段别的视频的文案。
@@ -328,10 +335,12 @@ function extractPageMetadataForShortcut() {
     ? globalThis.LaterOnBili.descriptionFromDocument(document, location.href)
     : metaDescriptions.find(usableSummary) || "";
   if (!description && allowBodyDescription) {
-    const nodes = document.querySelectorAll("article p, main p, p");
+    const scope = document.querySelector("main article, article, main, [role='main']") || document.body;
+    const nodes = scope?.querySelectorAll("p") || [];
     const count = Math.min(nodes.length, PARAGRAPH_LIMIT);
     for (let i = 0; i < count; i += 1) {
-      const text = squeeze(nodes[i].textContent);
+      if (ignored(nodes[i])) continue;
+      const text = meaningfulSummary(squeeze(nodes[i].textContent));
       if (text.length >= 60) {
         description = text;
         break;
@@ -350,7 +359,9 @@ function extractPageMetadataForShortcut() {
       "[class*='summary']"
     ];
     for (const selector of containers) {
-      const text = squeeze(document.querySelector(selector)?.textContent || "");
+      const node = document.querySelector(selector);
+      if (!node || ignored(node)) continue;
+      const text = meaningfulSummary(squeeze(node.textContent || ""));
       if (text.length >= 20) {
         description = text.length > 300 ? `${text.slice(0, 300).trim()}…` : text;
         break;
@@ -520,6 +531,11 @@ function extractPageMetadataForShortcut() {
   };
 
   const headline = headlineFromDom() || headlineFromClass();
+  // On multi-part Bilibili pages the main heading often names the whole series.
+  const part = biliVideo && globalThis.LaterOnBili.video(location.href);
+  const sharedUrl = meta('meta[property="og:url"]') || document.querySelector('link[rel="canonical"]')?.href;
+  const partTitle = part?.part > 1 && (!sharedUrl || globalThis.LaterOnBili.video(absolute(sharedUrl))?.key === part.key)
+    ? globalThis.LaterOnBili.cleanTitle(meta('meta[property="og:title"]') || document.title) : "";
   // 抖音的文案（h1）常常很长——带一堆话题标签和 @提及，卡片上放不下，
   // 所以给它单独限长到 140 字并加省略号。先剥后缀、再截断，避免把「 - 抖音」切一半留着。
   const clipTitle = (text, max) => (max && text.length > max ? `${text.slice(0, max).trim()}…` : text);
@@ -527,15 +543,16 @@ function extractPageMetadataForShortcut() {
   const titleCandidates = [
     { text: douyin?.title || "", from: "douyin", max: 140 },
     { text: douyin?.larkTitle || "", from: "douyin-lark", max: 140 },
+    { text: partTitle, from: "bilibili-part" },
     { text: headline, from: "dom-headline" },
+    { text: jsonLd.title, from: "jsonld" },
     { text: meta('meta[property="og:title"]'), from: "share" },
     { text: meta('meta[name="twitter:title"]'), from: "twitter" },
     { text: meta('meta[name="title"]'), from: "meta-title" },
-    { text: jsonLd.title, from: "jsonld" },
     { text: document.title, from: "page-title" }
   ].map(({ text, from, max }) => ({ text: clipTitle(stripSiteSuffix(text), max), from }));
   const pickedTitle = titleCandidates.find(
-    (candidate) => candidate.text && candidate.text.length <= 300 && !looksLikeSiteName(candidate.text)
+    (candidate) => candidate.text && candidate.text.length <= 300 && !looksLikeSiteName(candidate.text) && !cleaner?.invalidTitle(candidate.text)
   );
   let title = pickedTitle?.text || "";
   let titleFrom = pickedTitle?.from || "none";
@@ -570,6 +587,7 @@ function extractPageMetadataForShortcut() {
     description,
     image,
     imageFrom,
+    imageCandidates: cleaner?.images(document, location.href, image) || [],
     favicon:
       absolute(document.querySelector('link[rel~="icon"]')?.href || "") ||
       (douyin?.icon || "") ||

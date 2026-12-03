@@ -65,9 +65,12 @@ async function readFolderCovers(folders) {
       ? (en ? "AI write and classify each page" : "AI 逐页撰写并分类")
       : (en ? "Organize each page with AI" : "AI 逐页整理");
     const writeLabel = en ? "Add to project and write" : "添加到项目并写作";
-    const usage = en
+    let usage = en
       ? `This will send up to ${maxRequests} request${maxRequests === 1 ? "" : "s"} to your configured AI service. AI will skip ${duplicateSkips} duplicate tab${duplicateSkips === 1 ? "" : "s"}.`
       : `这次最多向你配置的 AI 服务发送 ${maxRequests} 次请求，跳过 ${duplicateSkips} 个重复标签页。`;
+    if (payload.ai.maxVision) usage += en
+      ? ` Up to ${payload.ai.maxVision} pages may use images.`
+      : `最多 ${payload.ai.maxVision} 篇可能使用图片。`;
     let submit;
     cancel.textContent = en ? "Cancel" : "取消";
     const stop = () => {

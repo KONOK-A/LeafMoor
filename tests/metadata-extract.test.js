@@ -17,7 +17,7 @@ const { JSDOM } = require("jsdom");
 const ROOT = path.join(__dirname, "..");
 const BACKGROUND = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
 const PAGE_SCRIPT = fs.readFileSync(path.join(ROOT, "content-metadata.js"), "utf8");
-const SITE_SCRIPTS = ["bilibili.js", "github-page.js", "youtube-page.js", "site-content.js"]
+const SITE_SCRIPTS = ["bilibili.js", "github-page.js", "youtube-page.js", "site-content.js", "page-content.js"]
   .map(file => fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n");
 
 let passed = 0;
@@ -606,6 +606,9 @@ console.log("\n=== 十七、标题抓取（og 缺失 / 陈旧 / 写成平台名�
   const noise = ", 视频播放量 159848、弹幕量 96、点赞数 11083、投硬币枚数 5273、收藏人数 7383、转发人数 255, 视频作者 示例, 作者简介 示例，相关视频：无关教程";
   const meta = `<meta property="og:description" content="分享摘要${noise}">`;
   const videoUrl = "https://www.bilibili.com/video/BV1example/?p=2";
+  const partMeta = `<meta property="og:url" content="${videoUrl}"><meta property="og:title" content="第二讲_哔哩哔哩_bilibili"><h1>系列课程</h1>`;
+  check("B 站分 P 使用对应分集标题", runExtractor(partMeta, videoUrl).result.title === "第二讲");
+  check("切换分 P 后不使用上一集分享标题", runExtractor(partMeta, videoUrl.replace("p=2", "p=3")).result.title === "系列课程");
   const intro = '<div id="v_desc"><div class="basic-desc-info"><span class="desc-info-text">课程简介<br>练习</span><a>素材</a><button>展开</button></div><span>字幕制作者</span></div>';
   check("B 站优先使用完整视频简介并保留换行和链接文字",
     runExtractor(meta + intro, videoUrl).result.description === "课程简介\n练习素材");

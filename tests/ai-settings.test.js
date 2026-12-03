@@ -76,6 +76,18 @@ async function open(t, { page = "ai-settings", language = "en", config = {}, sha
           if (state.testError) return { ok: false, error: state.testError };
           current.profiles.find(({ id }) => id === message.id).tested = true;
         }
+        if (message.type === "AI_PROFILE_TEST_VISION") {
+          if (state.testError) return { ok: false, error: state.testError };
+          let profile = current.profiles.find(({ id }) => id === message.id);
+          if (message.profile) {
+            const { name, model, endpoint, key } = message.profile;
+            profile = { id: `profile-${current.profiles.length + 1}`, name, model, endpoint, hasKey: Boolean(key), tested: false };
+            current.profiles.push(profile);
+          }
+          profile.visionTested = true;
+          if (message.select) current.visionProfileId = profile.id;
+          response.id = profile.id;
+        }
         if (message.type === "AI_PROFILE_DELETE") {
           current.profiles = current.profiles.filter(({ id }) => id !== message.id);
           if (current.activeId === message.id) current.activeId = null;
@@ -305,6 +317,38 @@ test("an existing untested profile can be tested and enabled with its saved key"
   assert.equal(state.current.enabled, true);
   assert.equal(state.current.activeId, profile.id);
   assert.equal(state.current.profiles[0].hasKey, true);
+});
+
+test("the optional vision picker verifies once and adds a separate model using the existing form", async (t) => {
+  const profile = { id: "text", name: "Text", endpoint: "https://api.example.org/v1",
+    model: "text-model", tested: true, hasKey: true, thinkingMode: "default" };
+  const { $, state, submit, window } = await open(t, { config: { enabled: true, activeId: profile.id, profiles: [profile] } });
+  const selector = $("aiVisionProfile");
+  const choose = async value => {
+    selector.value = value;
+    selector.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle();
+  };
+  assert.equal(selector.value, "");
+  assert.match(selector.options[1].textContent, /text model/);
+  await choose(profile.id);
+  assert.deepEqual(state.requests.at(-1), { type: "AI_PROFILE_TEST_VISION", id: profile.id, select: true, expectedRevision: 0 });
+  assert.equal(selector.value, profile.id);
+  await choose("");
+  assert.deepEqual(state.requests.at(-1).config, { visionProfileId: null });
+  await choose(profile.id);
+  assert.equal(state.requests.at(-1).type, "AI_CONFIG_UPDATE");
+  await choose("add");
+  assert.equal($("aiProfileForm").hidden, false);
+  assert.equal($("aiEditHeading").textContent, "Vision model profile");
+  $("aiProfileName").value = "Separate image model";
+  $("aiProfileModel").value = "image-fixture";
+  $("aiProfileEndpoint").value = "https://vision.example.org/v1";
+  $("aiProfileKey").value = "synthetic-test-key";
+  await submit("aiProfileForm");
+  assert.equal(state.requests.at(-1).type, "AI_PROFILE_TEST_VISION");
+  assert.equal(selector.value, "profile-2");
+  assert.equal(state.current.activeId, profile.id);
 });
 
 test("automation is explicit during setup and the on-demand switch preserves advanced choices", async (t) => {
@@ -574,7 +618,7 @@ test("general settings shows readiness and opens AI settings, and export exclude
   assert.deepEqual(state.requests, [{ type: "AI_SETTINGS_STATUS" }]);
   await click($("exportBtn"));
   const payload = JSON.parse(await backup.text());
-  assert.equal(payload.version, 4);
+  assert.equal(payload.version, 6);
   assert.deepEqual(payload.items, [{ id: "a", aiExcluded: true }, { id: "b", kind: "tabs" }]);
   assert.deepEqual(payload.projects, [{ id: "p", aiEligible: true, aiKeywords: ["plants"] }]);
   assert.equal(Object.hasOwn(payload, "laterOnAIJobs"), false);

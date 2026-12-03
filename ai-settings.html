@@ -145,6 +145,13 @@
               <option value="en" data-ai-copy="writingEnglish">英语</option>
             </select>
           </div>
+          <div class="ai-row ai-language-row" id="aiVisionRow" hidden>
+            <div>
+              <label class="ai-label" for="aiVisionProfile" data-ai-copy="visionModel"></label>
+              <p class="ai-note" id="aiVisionHint" data-ai-copy="visionHint"></p>
+            </div>
+            <select id="aiVisionProfile" aria-describedby="aiVisionHint"></select>
+          </div>
           <div class="ai-destination">
             <p class="ai-note" id="aiDestination"></p>
             <p class="ai-note" data-ai-copy="sentFields"></p>

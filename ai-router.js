@@ -1,6 +1,6 @@
 (() => {
   const settingsActions = new Set([
-    "AI_CONFIG_GET", "AI_PROFILE_CONNECT", "AI_PROFILE_SAVE", "AI_PROFILE_TEST", "AI_PROFILE_DELETE", "AI_CONFIG_UPDATE"
+    "AI_CONFIG_GET", "AI_PROFILE_CONNECT", "AI_PROFILE_SAVE", "AI_PROFILE_TEST", "AI_PROFILE_TEST_VISION", "AI_PROFILE_DELETE", "AI_CONFIG_UPDATE"
   ]);
   const singleReviewActions = new Set([
     "AI_REVIEW_STATE", "AI_APPLY", "AI_DISMISS", "AI_RETRY", "AI_UNDO", "AI_CANCEL",
@@ -72,6 +72,16 @@
     if (message.type === "AI_SETTINGS_STATUS") {
       if (!isTrustedPage(sender, "settings.html")) return;
       result = status();
+    } else if (message.type === "AI_DEEP_EXPORT") {
+      if (!isTrustedPage(sender, "settings.html") || !Array.isArray(message.items) || message.items.length > 32) return;
+      result = globalThis.LaterOnDeep.exportRecords(message.items).then(records => ({ ok: true, records }));
+    } else if (message.type.startsWith("AI_DEEP_") || message.type.startsWith("REFRESH_")) {
+      const service = message.type.startsWith("REFRESH_") ? globalThis.LaterOnRefresh : globalThis.LaterOnDeep;
+      if (isTrustedPage(sender, "library.html")) result = service.handle(message);
+      else if (matchesPage(sender, "sidepanel.html")) {
+        result = isTrustedSidePanel(sender).then(allowed =>
+          allowed ? service.handle(message) : { ok: false, error: "FORBIDDEN" });
+      } else return;
     } else if (settingsActions.has(message.type)) {
       if (!isTrustedPage(sender, "ai-settings.html")) return;
       result = settings(message);

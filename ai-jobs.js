@@ -18,6 +18,23 @@
   const identityFields = ["url", "source", "kind", "savedAt"];
   const processing = new Set(["queued", "sent", "answered"]);
   const pending = new Set(["queued", "sent", "answered", "suggested"]);
+  const slotWaiters = [];
+  let slotsUsed = 0;
+
+  // Wait outside the collection writer, before marking a request as sent.
+  async function withModelSlot(signal, task) {
+    if (signal?.aborted) throw new Error("ABORTED");
+    if (slotsUsed < PARALLEL_LIMIT) slotsUsed++;
+    else await new Promise(resolve => slotWaiters.push(resolve));
+    try {
+      if (signal?.aborted) throw new Error("ABORTED");
+      return await task();
+    } finally {
+      const next = slotWaiters.shift();
+      if (next) next();
+      else slotsUsed--;
+    }
+  }
   const retryable = new Set(["failed", "interrupted", "stale", "no_match"]);
   const suppressed = new Set(["dismissed", "canceled", "undone"]);
   const providerCodes = new Set([
@@ -81,6 +98,8 @@
   function writingIdentity(item) {
     const input = writingIdentityInput(item);
     if (item.githubText) input.push(item.githubText);
+    if (item.originalMetadata) input.push(item.originalMetadata);
+    if (item.originalMetadataRevision) input.push(item.originalMetadataRevision);
     return hash(input);
   }
 
@@ -576,8 +595,17 @@
     return updated.xPost;
   }
 
-  function hasWritingEvidence(item, text, fields) {
-    return model().hasWritingEvidence?.(item, text, fields) ?? Boolean(text || item.description || item.summary);
+  function modelMaterials(body, item, config) {
+    if (!body || !model().liveBodyAllowed?.(item, config)) return {};
+    return {
+      ...(body.images?.length && model().visionReady?.(config) && { images: body.images }),
+      ...(body.captionText && { captionText: body.captionText }),
+      ...(body.materialKind && { materialKind: body.materialKind })
+    };
+  }
+
+  function hasWritingEvidence(item, text, fields, materials) {
+    return model().hasWritingEvidence?.(item, text, fields, materials) ?? Boolean(text || item.description || item.summary);
   }
 
   async function dispatch(jobId, body, controller) {
@@ -595,8 +623,9 @@
       const page = evidenceItem(item);
       const options = isQuickWrite(job) ? { ...quickWriteOptions, fields } : undefined;
       const excerpt = allowedExcerpt(body, page, state.config, write, options?.allowPublicFetch);
+      const materials = modelMaterials(body, page, state.config);
       addMissingPost(state, item, excerpt.xPost);
-      const writingRequested = write && hasWritingEvidence(page, excerpt.text, options?.fields);
+      const writingRequested = write && hasWritingEvidence(page, excerpt.text, options?.fields, materials);
       const { candidates, evidenceById, evidenceId } = route ? await prepare(state, item) : { candidates: [] };
       if (!candidates.length && !writingRequested) {
         if (writingOnly(job)) finishWriting(state, job, isQuickWrite(job) && !write ? { code: "CONFLICT" } : undefined);
@@ -606,13 +635,13 @@
         return null;
       }
       const { text, source } = writingRequested ? excerpt : allowedExcerpt(body, page, state.config, false);
-      const evidence = text ? "body" : "metadata";
+      const evidence = text || materials.images || materials.captionText ? "body" : "metadata";
       const definitions = new Map(await Promise.all(candidates.map(async candidate =>
         [candidate.id, await definitionInput(candidate)])));
       transition(state, job, "sent", { evidence });
       await save(state);
       // Persist the dispatch intent before invoking the provider. Only await it outside the collection writer.
-      const requestOptions = writingRequested ? { write: true, bodySource: source, ...options } : { bodySource: source };
+      const requestOptions = { bodySource: source, ...materials, ...(writingRequested && { write: true, ...options }) };
       const outcome = Promise.resolve()
         .then(() => model().classify(state.config, page, candidates, text, controller.signal, requestOptions))
         .then(answer => ({ answer }), error => ({ error }));
@@ -681,15 +710,17 @@
     });
   }
 
-  async function run(job, item, config, controller, hasProjects, write) {
+  async function run(job, item, config, controller, hasProjects, write, generation) {
     if (controller.signal.aborted) return;
     const ref = tabRefs.get(job.itemId);
     const capture = globalThis.LaterOnAIBody;
     let body;
-    if (write) {
+    if (write || (globalThis.LaterOnMaterials && hasProjects && !writingOnly(job))) {
       const quick = isQuickWrite(job);
-      const tab = quick ? undefined : ref?.jobId === job.id ? ref.tab : null;
-      body = await writingExcerpt(item, tab, config, controller.signal, quick ? quickWriteOptions : undefined);
+      const tab = ref?.jobId === job.id ? ref.tab : job.source === "selected" ? undefined : null;
+      body = await writingExcerpt(item, tab, config, controller.signal, {
+        ...(quick && quickWriteOptions), generation, metadata: tab?.metadata, classificationOnly: !write
+      });
     } else if (!writingOnly(job) && hasProjects && model().bodyAllowed(evidenceItem(item), config)) {
       try {
         const post = item.xPost && globalThis.LaterOnX.normalize(item.xPost, item.url);
@@ -708,12 +739,15 @@
       }
       catch { /* Current metadata is enough to continue. */ }
     }
-    const request = await dispatch(job.id, body, controller);
-    if (request) await finish(job.id, request);
+    await withModelSlot(controller.signal, async () => {
+      const request = await dispatch(job.id, body, controller);
+      if (request) await finish(job.id, request);
+    });
   }
 
   async function writingExcerpt(item, tab, config, signal, options) {
-    try { return await globalThis.LaterOnAIBody?.forWriting?.(evidenceItem(item), tab, config, signal, options); }
+    const collect = globalThis.LaterOnMaterials?.collect ?? globalThis.LaterOnAIBody?.forWriting;
+    try { return await collect?.(evidenceItem(item), tab, config, signal, options); }
     catch { return null; }
   }
 
@@ -747,7 +781,7 @@
           if (manualRequests.has(job.itemId)) continue;
           const { code, item, write } = await jobWork(state, job);
           if (code) transition(state, job, "stale", { code });
-          else starts.push({ job, item, config: state.config, controller: new AbortController(), write });
+          else starts.push({ job, item, config: state.config, controller: new AbortController(), write, generation: state.generation });
         }
       }
       await save(state);
@@ -764,8 +798,8 @@
       const hasProjects = starts.length > 0 && state.projects.some(project => model().projectDefinition(project));
       return { starts, hasQueue, hasHistory: state.jobs.length > 0 || state.batches.length > 0, hasProjects };
     });
-    for (const { job, item, config, controller, write } of starts) {
-      void run(job, item, config, controller, hasProjects, write).then(
+    for (const { job, item, config, controller, write, generation } of starts) {
+      void run(job, item, config, controller, hasProjects, write, generation).then(
         () => { inFlight.delete(job.id); void wake(); },
         () => { inFlight.delete(job.id); }
       );
@@ -857,15 +891,17 @@
     }
     const page = evidenceItem(item);
     const source = excerpt ? { text: excerpt, source: "provided" } : allowedExcerpt(body, page, state.config, true, allowPublicFetch);
+    const materials = modelMaterials(body, page, state.config);
     const added = addMissingPost(state, item, source.xPost);
     if (added) await save(state);
     const xPost = added || item.xPost;
-    if (!hasWritingEvidence(page, source.text)) {
+    if (!hasWritingEvidence(page, source.text, undefined, materials)) {
       return { ...failure("NO_WRITING_EVIDENCE"), ...(xPost && { xPost }) };
     }
     const outcome = Promise.resolve()
       .then(() => model().classify(state.config, page, [], source.text, active.controller.signal, {
-        write: true, manual: true, bodySource: source.source, allowPublicFetch, providedExcerpt: Boolean(excerpt), reportSource: true
+        write: true, manual: true, bodySource: source.source, allowPublicFetch, providedExcerpt: Boolean(excerpt), reportSource: true,
+        ...materials
       }))
       .then(answer => ({ answer }), error => ({ error }));
     return success({ outcome, xPost });
@@ -897,7 +933,8 @@
   }
 
   async function manualPreview(message) {
-    const { itemId, expected, allowPublicFetch, excerpt } = message;
+    const { itemId, expected, allowPublicFetch, excerpt, forceVision = false } = message;
+    if (typeof forceVision !== "boolean") return failure("INVALID_REQUEST");
     if ((Object.hasOwn(message, "allowPublicFetch") && typeof allowPublicFetch !== "boolean") ||
         (Object.hasOwn(message, "excerpt") && (typeof excerpt !== "string" || excerpt.length > MAX_EXCERPT_CHARS))) {
       return failure("INVALID_REQUEST");
@@ -907,14 +944,18 @@
     const { active, item, config } = reservation;
     try {
       const provided = excerpt?.trim();
-      const body = provided ? null : await writingExcerpt(item, undefined, config, active.controller.signal,
-        { manual: true, allowPublicFetch });
-      const request = await queueItemWrite(() => startPreview(active, body, provided, allowPublicFetch));
-      if (!request.success) return request;
-      const { answer, error } = await request.outcome;
-      const result = await queueItemWrite(() => keepPreview(active, answer, error));
-      if (request.xPost && result.code !== "STALE") result.xPost = request.xPost;
-      return result;
+      const body = provided && !forceVision ? null : await writingExcerpt(item, undefined, config, active.controller.signal,
+        { manual: true, allowPublicFetch, generation: active.generation, forceVision });
+      return await withModelSlot(active.controller.signal, async () => {
+        const request = await queueItemWrite(() => startPreview(active, body, provided, allowPublicFetch));
+        if (!request.success) return request;
+        const { answer, error } = await request.outcome;
+        const result = await queueItemWrite(() => keepPreview(active, answer, error));
+        if (request.xPost && result.code !== "STALE") result.xPost = request.xPost;
+        return result;
+      });
+    } catch (error) {
+      return failure(active.controller.signal.aborted ? "STALE" : providerFailure(error));
     } finally {
       manualRequests.delete(itemId);
       void wake();
@@ -1026,7 +1067,8 @@
     if (preview) {
       const approval = approvalForConfig(state.config, state.generation);
       if (approval) approval.items = await Promise.all(items.map(async item => ({ id: item.id, ...await itemStamp(state, item) })));
-      return success({ eligibleIds: items.map(item => item.id), eligible: items.length, total, approval });
+      return success({ eligibleIds: items.map(item => item.id), eligible: items.length, total, approval,
+        ...visionBudget(state.config, items.length) });
     }
     if (!ready(state.config)) return failure("NOT_READY");
     if (!matchesApproval(approval, state.config, state.generation)) return failure("CONFIG_CHANGED");
@@ -1048,6 +1090,10 @@
 
   function quickWritingFields(item, overwriteHandwritten) {
     return writingFields.filter(field => writing().quickWritable(item, field, overwriteHandwritten));
+  }
+
+  function visionBudget(config, count) {
+    return count && model().visionReady?.(config) ? { maxVision: count } : {};
   }
 
   async function getQuickApprovals() {
@@ -1079,14 +1125,15 @@
       await chrome.storage.local.set({ [QUICK_APPROVALS]: stored });
     }
     return success({ total: ids.length, eligible: eligibleIds.length, eligibleIds, approval,
-      ...(hasHandwritten && { withHandwritten: { eligible: entries.length, approval: withHandwrittenToken } }) });
+      ...visionBudget(state.config, eligibleIds.length),
+      ...(hasHandwritten && { withHandwritten: { eligible: entries.length, approval: withHandwrittenToken,
+        ...visionBudget(state.config, entries.length) } }) });
   }
 
-  async function queueQuickWriting(state, entries, total, source = "selected") {
+  async function queueQuickWriting(state, entries, total, source = "selected", batchId = crypto.randomUUID()) {
     const queued = entries.length;
     const skipped = total - queued;
     if (!queued) return success({ total, queued, skipped });
-    const batchId = crypto.randomUUID();
     state.batches.push({ ...createBatch(batchId, total, queued), kind: "writing", undone: 0 });
     state.jobs = state.jobs.concat(await Promise.all(entries.map(async ({ item, stamp, eligibleFields, overwriteHandwritten }) =>
       marker(state, item, source, batchId, "quick-write", {
@@ -1096,6 +1143,45 @@
     state.write[JOBS] = state.jobs;
     state.write[BATCHES] = state.batches;
     return success({ batchId, total, queued, skipped });
+  }
+
+  // A refresh can resume between enqueuing the writes and recording its own completion.
+  async function enqueueRefreshed(ids, overwriteHandwritten, generation, batchId, expected) {
+    const result = await queueItemWrite(async () => {
+      const state = await load({ selection: true });
+      if (generation !== state.generation || !batchId) return { ok: false, error: "STALE" };
+      const existing = state.batches.find(batch => batch.id === batchId && batch.kind === "writing");
+      if (existing) {
+        const queued = existing.accepted ?? existing.total - existing.skipped;
+        return { ok: true, batchId, queued, skipped: existing.total - queued };
+      }
+      const config = state.config;
+      if (!ready(config) || executionRevision(config) !== expected?.revision || config.activeId !== expected.activeId ||
+          (config.visionProfileId ?? null) !== (expected.visionProfileId ?? null)) return { ok: false, error: "CONFIG_CHANGED" };
+      const busy = new Set(state.jobs.filter(job => processing.has(job.status)).map(job => job.itemId));
+      const entries = [];
+      const selected = new Set(ids);
+      for (const id of selected) {
+        const item = state.itemById.get(id);
+        if (!item || busy.has(id) || manualRequests.has(id) || !writingEligible(item, config)) continue;
+        const before = expected.snapshots?.[id];
+        const current = writing().snapshot(item);
+        if (!before || (before.identityRevision || 0) !== (current.identityRevision || 0)) continue;
+        const eligibleFields = quickWritingFields(item, overwriteHandwritten).filter(field =>
+          current[field] === before[field] && current[field + "Revision"] === before[field + "Revision"]);
+        if (eligibleFields.length) entries.push({ item, eligibleFields, overwriteHandwritten });
+      }
+      const queued = await queueQuickWriting(state, entries, selected.size, "selected", batchId);
+      if (queued.queued) state.batches.find(batch => batch.id === batchId).accepted = queued.queued;
+      const receipt = { ok: true, queued: queued.queued, skipped: queued.skipped, batchId: queued.batchId };
+      if (globalThis.LaterOnRefresh && !await globalThis.LaterOnRefresh.recordEnqueue(state.write, batchId, generation, receipt)) {
+        return { ok: false, error: "STALE" };
+      }
+      await save(state);
+      return receipt;
+    });
+    if (result.queued) void wake();
+    return result;
   }
 
   async function requestQuickWriting(state, message) {
@@ -1277,6 +1363,7 @@
   function reviewFlags(config, jobs, batches) {
     return {
       enabled: config?.enabled === true, ready: Boolean(ready(config)),
+      ...(model().visionReady?.(config) && { visionReady: true }),
       hasHistory: jobs.some(job => !isQuickWrite(job) && !pending.has(job.status)) ||
         batches.some(batch => batch.kind !== "writing" && !batch.open && !batch.queued && !batch.running)
     };
@@ -1404,7 +1491,10 @@
     } catch { return failure("STORAGE_UNAVAILABLE"); }
   }
 
-  globalThis.LaterOnAIJobs = { approvalFor, stageNew, closeBatch, purgeItems, wake, configChanged: wake, handle };
+  globalThis.LaterOnAIJobs = {
+    approvalFor, stageNew, closeBatch, purgeItems, wake, configChanged: wake, handle,
+    withModelSlot, enqueueRefreshed, hasPendingTab: id => tabRefs.has(id)
+  };
   const observed = [JOBS, BATCHES, ITEMS, PROJECTS, GENERATION, CONFIG_REVISION];
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;

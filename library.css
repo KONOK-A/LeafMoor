@@ -5,7 +5,7 @@
    用户看到的就是「卡片从 4 张变成 5 张以上时，左侧栏的位置会变」。
    留出固定的槽位后，有没有滚动条界面都一样宽，不再跳动。
    （系统若用「叠加式滚动条」，槽位本来就是 0，这条规则不会造成额外留白。） */
-html { scroll-behavior: smooth; scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; }
 body {
   margin: 0;
   background: var(--bg-grad);
@@ -238,8 +238,8 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
   position: fixed; z-index: 80; min-width: 172px; padding: 6px;
   border: 1px solid var(--card-line); border-radius: 15px;
   background: var(--card); box-shadow: var(--shadow-md);
-  opacity: 0; transform: translateY(-5px) scale(.98); transform-origin: top left;
-  transition: opacity .16s ease, transform .16s ease;
+  opacity: 0; transform: scale(.97);
+  transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .folder-menu.is-open { opacity: 1; transform: none; }
 .folder-menu-title {
@@ -285,17 +285,12 @@ select:hover { border-color: var(--card-line); }
   position: relative; display: flex; flex-direction: column; overflow: hidden; min-width: 0;
   border: 1px solid var(--card-line); border-radius: var(--radius);
   background: var(--card); box-shadow: var(--shadow-sm);
-  transition: transform .28s cubic-bezier(.2,.7,.3,1), box-shadow .28s ease, border-color .2s;
-  /* fill-mode 只能用 backwards，**不能用 both/forwards**：
-     forwards 会让动画结束后永远保留最后一帧（cardIn 的 to 帧是 transform:none），
-     而 CSS 动画在样式级联里的优先级**高于行内 style**，于是它会把
-     拖拽让位用的行内 transform 整个盖掉（表现：拖了但卡片纹丝不动），
-     连带 .card:hover 的「悬停抬起」也一并失效。
-     backwards 只在动画开始前应用首帧；to 帧的值本就和默认样式一致，去掉 forwards 不会有跳变。 */
-  animation: cardIn .4s ease backwards;
+  transition: border-color var(--motion-fast) ease;
 }
-@keyframes cardIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-.card:hover { transform: translateY(-6px); box-shadow: var(--shadow-md); border-color: var(--card-line); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .card { transition: transform var(--motion-fast) var(--ease-out), border-color var(--motion-fast) ease; }
+  .grid:not(.is-reordering, .selecting) .card:hover { transform: translateY(-2px); border-color: var(--line); }
+}
 /* 整张卡片的普通点击会显示详情，因此静止时用点击指针；
    只有真正进入拖拽后才变成抓取手势，避免“显示手掌却点了没反应”。 */
 .card[draggable="true"] { cursor: pointer; }
@@ -315,10 +310,8 @@ select:hover { border-color: var(--card-line); }
   background: rgba(255,92,53,.05);
 }
 .card.drag-preview { position: fixed; z-index: -1; top: 0; left: -10000px; margin: 0; pointer-events: none; opacity: 1; transform: none; box-shadow: 0 14px 30px rgba(33,29,20,.16); }
-/* 拖拽排序中：让位要跟手，默认 .28s 的过渡会显得拖沓。
-   animation:none 是双保险——万一某张卡片的入场动画还没播完（0.4s 内就拖它），
-   动画仍在覆盖 transform，这里直接掐断。 */
-.grid.is-reordering .card { animation: none; transition: transform .16s cubic-bezier(.2,.8,.2,1); }
+/* 拖拽时仅对让位的卡片执行位置过渡。 */
+.grid.is-reordering .card { animation: none; transition: transform var(--motion-fast) var(--ease-in-out); }
 /* 排序期间别让「鼠标悬停微微抬起」来抢位置，否则卡片会无故上下跳。 */
 .grid.is-reordering .card:hover { transform: none; box-shadow: var(--shadow-sm); }
 /* 松手落位那一刻关掉过渡：卡片直接从「让开的样子」变成最终排布，
@@ -326,13 +319,11 @@ select:hover { border-color: var(--card-line); }
 .grid.no-transition .card { transition: none; }
 .cover-link { display: block; color: inherit; text-decoration: none; }
 .cover { aspect-ratio: 1.62; overflow: hidden; background: var(--cover-bg); }
-.cover img { width: 100%; height: 100%; object-fit: cover; transition: transform .45s ease; }
-.card:hover .cover img { transform: scale(1.04); }
+.cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover-placeholder { display: grid; height: 100%; place-items: center; background: var(--cover-ph); }
 .cover-logo { width: 54px; height: 54px; border-radius: 0; opacity: .92; box-shadow: var(--cover-ph-shadow); }
 /* 箭头版封面源图自带一圈圆角；放大到卡片边缘外，由 .cover 的裁切只留下卡片这一层圆角。 */
-.cover-placeholder .cover-logo { width: 100%; height: 100%; transform: scale(1.12); }
-.card:hover .cover-placeholder .cover-logo { transform: scale(1.12); }
+.cover-placeholder .cover-logo { width: 100%; height: 100%; transform: scale(1.12); opacity: .62; box-shadow: none; }
 .tab-pack-cover { position: relative; aspect-ratio: 1.62; background: var(--accent-soft); color: var(--accent); }
 .tab-pack-cover::before, .tab-pack-cover::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 42px; height: 31px;
@@ -350,22 +341,19 @@ select:hover { border-color: var(--card-line); }
 .source-name { display: block; overflow: hidden; min-width: 0; max-width: 100%; color: var(--chip-text); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .source-row time { justify-self: end; min-width: max-content; white-space: nowrap; }
 .title-link { color: inherit; text-decoration: none; }
-.card h2 { display: -webkit-box; overflow: hidden; margin: 11px 0 7px; font-size: 14.5px; line-height: 1.5; letter-spacing: -.2px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.description { display: -webkit-box; overflow: hidden; margin: 0 0 13px; color: var(--muted); font-size: 11px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.card footer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--hairline); }
-.read-toggle { border: 0; border-radius: 99px; padding: 6px 11px; background: var(--btn-soft); color: var(--chip-text); font-size: 10.5px; font-weight: 600; transition: background .15s, color .15s; }
+.card h2 { display: -webkit-box; overflow: hidden; margin: 9px 0 6px; font-size: 15px; line-height: 1.45; letter-spacing: -.2px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.description { display: -webkit-box; overflow: hidden; margin: 0 0 13px; color: var(--muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.card a:focus-visible { outline-offset: -2px; border-radius: 3px; }
+.card footer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 5px; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--hairline); }
+.read-toggle { border: 0; border-radius: 99px; padding: 6px 8px; background: var(--btn-soft); color: var(--chip-text); font-size: 10.5px; font-weight: 600; transition: background .15s, color .15s; }
 /* 鼠标放到按钮上：整颗变主题色高亮（侧栏那颗同款按钮也是这个效果）。 */
 .read-toggle:hover, .read-toggle:focus-visible { background: var(--accent); color: #fff; }
 .restore-tab-pack { border: 0; border-radius: 99px; padding: 6px 9px; background: var(--accent-soft); color: var(--ink); font-size: 10.5px; font-weight: 700; }
 .restore-tab-pack:hover, .restore-tab-pack:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .view-tab-pack { align-self: start; margin-bottom: 13px; border: 0; padding: 3px 0; background: transparent; color: var(--chip-text); font-size: 11px; font-weight: 650; }
 .view-tab-pack:hover, .view-tab-pack:focus-visible { text-decoration: underline; }
-/* 卡片上的「所属项目」下拉：控件本身看着小巧（和以前一样），
-   但原生弹出菜单的字号跟随控件 font-size，所以反过来操作——
-   font-size 用 12.5px（弹出菜单就是大字），再整体 scale(.76) 缩回原来的视觉大小；
-   宽度相应放大（1 / 0.76 ≈ 132%），缩回来后正好占满格子，不留缝。 */
-.project-select { min-width: 0; width: 132%; border: 0; border-radius: 8px; padding: 7px 18px 7px 6px; background-color: var(--field-soft); background-position: right 6px center; color: var(--chip-text); font-size: 12.5px; text-overflow: ellipsis; transform: scale(.76); transform-origin: left center; }
-.delete { display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 9px; background: transparent; color: var(--subtle); transition: background .15s, color .15s; }
+.project-select { min-width: 0; width: 100%; border: 0; border-radius: 8px; padding: 6px 15px 6px 5px; background-color: var(--field-soft); background-position: right 3px center; color: var(--chip-text); font-size: 11px; text-overflow: ellipsis; }
+.delete { display: grid; place-items: center; width: 26px; height: 29px; border: 0; border-radius: 9px; background: transparent; color: var(--subtle); transition: background .15s, color .15s; }
 .delete:hover { background: var(--accent-soft); color: #df4c31; }
 .edit svg, .delete svg { width: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
 
@@ -395,8 +383,8 @@ select:hover { border-color: var(--card-line); }
 /* 触屏没有「悬停」这一说，铅笔直接常驻。 */
 @media (hover: none) { .edit { opacity: 1; transform: none; pointer-events: auto; } }
 /* 已读：整卡明显变浅 + 标题、摘要都划线，一眼和没读完的区分开。 */
-.card.is-read { opacity: .45; }
-.card.is-read h2, .card.is-read .description { text-decoration: line-through; text-decoration-color: var(--subtle); }
+.card.is-read .cover { opacity: .66; }
+.card.is-read h2 { color: var(--field-text); }
 
 /* 居中阅读详情，长内容仅在正文区域滚动。 */
 .item-details {
@@ -410,6 +398,14 @@ select:hover { border-color: var(--card-line); }
 .item-details::backdrop { background: rgb(25 22 19 / 38%); }
 [data-theme="dark"] .item-details::backdrop { background: rgb(0 0 0 / 58%); }
 .detail-sheet { display: flex; flex-direction: column; max-height: min(84dvh, 820px); }
+.item-details[open].pointer-opened .detail-sheet {
+  transition: transform var(--motion-panel) var(--ease-out), opacity var(--motion-panel) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .item-details[open].pointer-opened .detail-sheet { transform: scale(.97); opacity: .9; }
+  }
+}
 .item-details svg {
   flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor;
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
@@ -432,6 +428,7 @@ select:hover { border-color: var(--card-line); }
   padding: 0 var(--detail-pad) 28px; outline: none;
 }
 .detail-heading { display: flex; align-items: flex-start; gap: 22px; }
+.detail-reading:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .detail-heading h2 {
   flex: 1; min-width: 0; margin: 0; font-size: 24px; line-height: 1.4;
   font-weight: 750; letter-spacing: -.35px; text-wrap: pretty;
@@ -456,9 +453,9 @@ select:hover { border-color: var(--card-line); }
 .detail-open {
   display: inline-flex; align-items: center; gap: 8px; flex: none;
   padding: 10px 17px; border: 0; border-radius: 10px;
-  background: #c43d19; color: #fff; font-size: 14px; font-weight: 650;
+  background: var(--accent-button); color: #fff; font-size: 14px; font-weight: 650;
 }
-.detail-open:hover:not(:disabled) { background: #ad3212; }
+.detail-open:hover:not(:disabled) { background: var(--accent-button-hover); }
 .detail-open:disabled { opacity: .5; cursor: default; }
 .detail-open svg { width: 16px; height: 16px; stroke-width: 2; }
 @media (max-width: 520px) {
@@ -495,13 +492,12 @@ select:hover { border-color: var(--card-line); }
   /* 拖拽让位靠行内 transform 平移，所以这里要有 transform 过渡才看得出「让开」 */
   transition: transform .2s cubic-bezier(.2,.7,.3,1);
   /* 和卡片一样只用 backwards：forwards 会盖掉行内 transform（见 .card 的注释） */
-  animation: cardIn .4s ease backwards;
 }
 .board-create {
   align-self: start; display: grid; place-items: center; align-content: center; gap: 10px;
   width: 100%; aspect-ratio: 1.42; border: 1.5px dashed var(--hairline-2); border-radius: 14px;
   background: color-mix(in srgb, var(--card) 38%, transparent); color: var(--muted);
-  font: inherit; cursor: pointer; animation: cardIn .4s ease backwards;
+  font: inherit; cursor: pointer;
   transition: border-color .2s, background .2s, color .2s, transform .2s cubic-bezier(.2,.7,.3,1);
 }
 .board-create:hover { border-color: color-mix(in srgb, var(--accent) 62%, var(--hairline-2)); background: var(--accent-soft); color: var(--accent); transform: translateY(-2px); }
@@ -580,7 +576,7 @@ select:hover { border-color: var(--card-line); }
 .empty-icon { display: block; width: 76px; height: 76px; margin: auto; padding: 0; border-radius: 24px; object-fit: cover; background: transparent; box-shadow: var(--shadow-sm); }
 .empty h2 { margin: 20px 0 8px; font-family: Georgia, "Songti SC", serif; font-size: 28px; font-weight: 500; }
 .empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
-.toast { position: fixed; right: 25px; bottom: 25px; transform: translateY(20px); border-radius: 14px; padding: 12px 16px; background: var(--toast-bg); color: var(--active-text); font-size: 12px; box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: .25s; }
+.toast { position: fixed; right: 25px; bottom: 25px; transform: translateY(8px); border-radius: 14px; padding: 12px 16px; background: var(--toast-bg); color: #fff; font-size: 12px; box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--motion-panel) var(--ease-out), transform var(--motion-panel) var(--ease-out); }
 .toast.show { transform: translateY(0); opacity: 1; }
 /* 全屏页按 Alt+1 / Alt+2 的说明提示：复用网页上「已收藏」通知的真实位置与外观。
    只给这类快捷键说明加 pill-toast，项目管理等普通 toast 仍留在右下角。 */
@@ -671,33 +667,50 @@ select:hover { border-color: var(--card-line); }
 .bulk-bar {
   position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%) translateY(18px);
   display: flex; align-items: center; gap: 8px;
-  padding: 9px 9px 9px 8px; border-radius: 999px;
+  padding: 8px; border-radius: 24px;
   background: rgba(23,22,20,.96);
-  backdrop-filter: blur(18px) saturate(150%);
   box-shadow: var(--shadow-pill);
   border: 1px solid rgba(255,255,255,.09);
   z-index: 40; max-width: min(940px, calc(100vw - 28px));
   opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity .28s ease, transform .28s cubic-bezier(.2,.8,.3,1), visibility .28s;
+  transition: opacity var(--motion-panel) var(--ease-out), transform var(--motion-panel) var(--ease-out), visibility var(--motion-panel);
 }
 .bulk-bar.is-open { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
 .bulk-count { display: flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .bulk-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
 .bulk-actions button {
-  height: 40px; border: 0; border-radius: 999px; padding: 0 16px;
+  height: 38px; border: 0; border-radius: 14px; padding: 0 13px;
   background: rgba(255,255,255,.13); color: #fff; font-size: 13px; font-weight: 650;
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-  transition: background .15s, transform .12s, filter .15s;
+  transition: background var(--motion-fast) ease, transform var(--motion-fast) var(--ease-out);
 }
 .bulk-actions button:hover { background: rgba(255,255,255,.24); }
 .bulk-actions button[hidden] { display: none; }
 .bulk-actions button:disabled { opacity: .5; cursor: default; }
 .bulk-actions button:active { transform: scale(.96); }
-.bulk-actions button.primary { background: var(--accent); color: #fff; box-shadow: 0 6px 16px -6px rgba(255,80,50,.7); }
-.bulk-actions button.primary:hover { filter: brightness(1.07); }
+.bulk-actions button.primary { background: var(--accent-button); color: #fff; }
+.bulk-actions button.primary:hover { background: var(--accent-button-hover); }
 .bulk-actions button.danger { background: rgba(255,92,53,.22); color: #ffb6a6; }
 .bulk-actions button.danger:hover { background: rgba(255,92,53,.34); }
 .bulk-actions .bulk-project { min-width: 122px; justify-content: space-between; }
 .bulk-project svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: .72; }
 
+@media (max-width: 900px) {
+  .bulk-bar { gap: 6px; width: max-content; max-width: calc(100vw - 24px); bottom: 14px; }
+  .bulk-actions { gap: 4px; }
+  .bulk-actions button { height: 34px; padding-inline: 10px; }
+}
+@media (max-width: 640px) {
+  .bulk-bar { flex-direction: column; align-items: stretch; }
+  .bulk-count { height: 28px; justify-content: center; }
+}
+
 .sidebar-setting.active { background: var(--glass-strong); color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .cover img, .board-card, .board-cell .board-img, .board-create, .board-create-plus,
+  .grid.is-reordering .card, .board-grid.is-reordering .board-card, .edit, .board-edit,
+  .folder-menu, .toast, .bulk-bar, .bulk-actions button { animation: none; transition: none; }
+  .board-create:hover, .board-create:hover .board-create-plus, .board-card:hover .board-cell .board-img,
+  .bulk-actions button:active { transform: none; }
+}

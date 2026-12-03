@@ -32,7 +32,7 @@ function harness({ indexedDB = fakeIndexedDB(), failStorage = false, shortTimeou
   let fixtureFetch = () => wrapped();
   let writerTail = Promise.resolve();
   const context = vm.createContext({
-    indexedDB: failStorage ? undefined : indexedDB, crypto: webcrypto, URL, AbortController, TextDecoder, clearTimeout,
+    indexedDB: failStorage ? undefined : indexedDB, crypto: webcrypto, URL, AbortController, TextEncoder, TextDecoder, clearTimeout,
     setTimeout: (callback, delay) => setTimeout(callback, shortTimeout ? 30 : delay),
     queueItemWrite(task) {
       const result = writerTail.then(task);
@@ -60,6 +60,123 @@ async function activate(h, profile = fixtureProfile, patch = {}) {
   assert.equal(updated.ok, true, updated.error);
   return updated.config;
 }
+
+const completion = (object) => new Response(JSON.stringify({
+  choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(object) } }]
+}));
+const syntheticImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAALUlEQVR4nO3OsQkAMBDEMO+/9GWJ7yJwbVTbSTeXFhAQEBAQEBAQEBAQUF+BHjXo93lgey+JAAAAAElFTkSuQmCC";
+
+async function selectVision(h, config) {
+  h.mockFetch(() => completion({ left: "cyan", right: "magenta" }));
+  const result = await h.send("AI_PROFILE_TEST_VISION", {
+    profile: { ...fixtureProfile, model: "fixture-vision" }, expectedRevision: config.revision, select: true
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.config.activeId, config.activeId);
+  return result;
+}
+
+test("optional vision selection verifies an image, preserves the text model and invalidates stale work", async () => {
+  const h = harness();
+  const original = await activate(h);
+  assert.equal(h.model.visionReady(original), false);
+  assert.equal((await h.send("AI_CONFIG_UPDATE", { config: { visionProfileId: original.activeId } })).error, "VISION_UNTESTED");
+  h.mockFetch(() => completion({ left: "red", right: "orange" }));
+  const unsupported = await h.send("AI_PROFILE_TEST_VISION", { id: original.activeId, select: true });
+  assert.equal(unsupported.error, "TEST_FAILED");
+  assert.equal((await h.model.getConfig()).visionProfileId, null);
+  const { id, config } = await selectVision(h, original);
+  assert.equal(config.visionProfileId, id);
+  assert.equal(config.profiles.find(profile => profile.id === id).tested, false);
+  assert.equal(h.model.visionReady(config), true);
+  const probe = h.calls.at(-1).payload.messages[1].content;
+  assert.equal(probe[1].image_url.url, syntheticImage);
+  assert.doesNotMatch(JSON.stringify(config), /fixture-secret-key/);
+  assert.ok(config.executionRevision > original.executionRevision);
+  await assert.rejects(h.model.classify(original, sample, [project]), { message: "CONFIG_CHANGED" });
+  const removed = await h.send("AI_PROFILE_DELETE", { id, expectedRevision: config.revision });
+  assert.equal(h.model.visionReady(removed.config), false);
+  assert.equal(removed.config.activeId, original.activeId);
+});
+
+test("one multimodal request writes image-only bookmarks and reads numbers from indexed visible text", async () => {
+  const h = harness();
+  const { config } = await selectVision(h, await activate(h));
+  const picture = { ...sample, title: "Untitled", description: "" };
+  const options = { write: true, manual: true, images: [syntheticImage, syntheticImage], materialKind: "diagram" };
+  assert.equal(h.model.hasWritingEvidence(picture, "", ["description"], options), true);
+  const draft = { title: "3 层部署图", description: "图中标注了 3 层服务。" };
+  h.mockFetch(() => completion({ ...draft, visualEvidence: [{ image: 1, text: "3 layers" }] }));
+  const before = h.calls.length;
+  const answer = await h.model.classify(config, picture, [], "", undefined, options);
+  assert.deepEqual(plain(answer.writing), draft);
+  assert.equal(h.calls.length, before + 1);
+  const request = h.calls.at(-1);
+  assert.equal(request.payload.model, "fixture-vision");
+  assert.equal(request.payload.messages[1].content.length, 2);
+  assert.match(request.payload.messages[0].content, /attached images.*diagram/);
+  assert.match(request.payload.messages[0].content, /Return exactly one JSON object \{"visualEvidence":.*"title":string\|null,"description":string\|null\}/);
+  // Some providers return plain OCR strings during combined classification and writing.
+  // Only a single attachment has an unambiguous source for such a quote.
+  h.mockFetch(() => completion({ ...writingOnly, writing: draft, visualEvidence: ["3 layers"] }));
+  const combined = await h.model.classify(config, picture, [project], "", undefined, options);
+  assert.deepEqual(plain(combined.writing), draft);
+  assert.match(h.calls.at(-1).payload.messages[0].content, /keys visualEvidence, choice, alternatives, clear, reason, writing/);
+  const multi = { ...options, images: [syntheticImage, "data:image/png;base64,YQ=="] };
+  assert.deepEqual(plain((await h.model.classify(config, picture, [project], "", undefined, multi)).writing),
+    { title: null, description: null });
+  h.mockFetch(() => completion({ ...draft, visualEvidence: [{ image: 2, text: "3 layers" }] }));
+  assert.deepEqual(plain((await h.model.classify(config, picture, [], "", undefined, options)).writing),
+    { title: null, description: null });
+  h.mockFetch(() => wrapped());
+  await h.model.classify(config, picture, [project], "", undefined, { images: [syntheticImage] });
+  assert.equal(h.calls.at(-1).payload.model, "fixture-vision");
+  assert.match(h.calls.at(-1).payload.messages[0].content, /Classify one bookmarked page/);
+  assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /visualEvidence/);
+  const beforeError = h.calls.length;
+  h.mockFetch(() => new Response("", { status: 500 }));
+  await assert.rejects(h.model.classify(config, picture, [], "", undefined, options), { message: "HTTP_ERROR" });
+  assert.equal(h.calls.length, beforeError + 1, "no automatic billable resend after a vision request");
+});
+
+test("image and caption sharing honor the site rules and large caption evidence stays grounded", async () => {
+  const h = harness();
+  const { config } = await selectVision(h, await activate(h));
+  const picture = { ...sample, title: "Untitled", description: "" };
+  const captionText = "字幕说明怎样复现这个步骤。".repeat(500) + "第 36 章讨论约束。";
+  const draft = { title: "第 36 章的约束", description: "第 36 章讨论约束。" };
+  h.mockFetch(() => completion(draft));
+  const options = { write: true, manual: true, captionText, reportSource: true };
+  const answer = await h.model.classify(config, picture, [], "", undefined, options);
+  assert.deepEqual(plain(answer.writing), draft);
+  assert.equal(answer.writingSource, "captions");
+  const request = h.calls.at(-1).payload;
+  assert.equal(request.model, fixtureProfile.model);
+  assert.ok(JSON.parse(request.messages[1].content).page.captions.length > 6000);
+  assert.doesNotMatch(request.messages[1].content, /private_query/);
+  const limited = (await h.send("AI_CONFIG_UPDATE", { config: { bodyMode: "listed", bodyDomains: [] } })).config;
+  const before = h.calls.length;
+  const unavailable = await h.model.classify(limited, picture, [], "", undefined, { ...options, images: [syntheticImage] });
+  assert.equal(unavailable.writing.description, null);
+  assert.equal(h.calls.length, before);
+});
+
+test("deep completion uses one bounded text call and rejects stale settings", async () => {
+  const h = harness();
+  const config = await activate(h);
+  h.mockFetch(() => completion({ highlights: [{ id: "cue-2", text: "先验证环境" }] }));
+  const before = h.calls.length;
+  const input = { cues: [{ id: "cue-2", text: "先验证环境" }] };
+  assert.deepEqual(plain(await h.model.deepCompletion(config, { instructions: "Return highlights as JSON", input })),
+    { highlights: [{ id: "cue-2", text: "先验证环境" }] });
+  assert.equal(h.calls.length, before + 1);
+  assert.deepEqual(JSON.parse(h.calls.at(-1).payload.messages[1].content), input);
+  await assert.rejects(h.model.deepCompletion(config, { instructions: "Summarize", input: "字".repeat(23000) }),
+    { message: "INVALID_CONFIG" });
+  await h.send("AI_CONFIG_UPDATE", { config: { autoWrite: true } });
+  await assert.rejects(h.model.deepCompletion(config, { instructions: "Summarize", input }), { message: "CONFIG_CHANGED" });
+  assert.equal(h.calls.length, before + 1);
+});
 
 test("AI uses bookmark text by default, supports optional exact sites and always honors exclusions", async () => {
   const h = harness();

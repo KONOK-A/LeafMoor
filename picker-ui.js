@@ -297,9 +297,10 @@
       let top = rect.bottom + 8;
       if (top + ph > window.innerHeight - 8) top = rect.top - ph - 8;
       if (top < 8) top = 8;
-      let left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - pw - 8));
+      const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - pw - 8));
       panel.style.top = `${top}px`;
       panel.style.left = `${left}px`;
+      panel.style.transformOrigin = `${Math.max(0, Math.min(pw, (rect.left + rect.right) / 2 - left))}px ${top >= rect.bottom ? "top" : "bottom"}`;
     };
 
     const close = () => {
@@ -312,7 +313,8 @@
       window.removeEventListener("resize", positionPanel);
       root.classList.remove("is-in");
       root.classList.add("is-out");
-      window.setTimeout(() => host.remove(), 260);
+      if (immediate) host.remove();
+      else window.setTimeout(() => host.remove(), 200);
     };
 
     // 输入框里写了新项目名 → 先建项目，再应用进去。
@@ -455,9 +457,12 @@
 
     renderFolders();
     if (isPopover) positionPanel();
+    const immediate = Boolean(document.activeElement?.matches(":focus-visible") ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    root.classList.toggle("is-immediate", immediate);
     panel.focus({ preventScroll: true });
-    // 入场动画：下一帧再加类，保证 transition 生效。
-    window.requestAnimationFrame(() => root.classList.add("is-in"));
+    if (immediate) root.classList.add("is-in");
+    else window.requestAnimationFrame(() => { if (!closed) root.classList.add("is-in"); });
 
     return { close, setFolderCovers };
   }
@@ -506,7 +511,7 @@
         background: rgba(20,18,14,.44);
         -webkit-backdrop-filter: blur(4px) saturate(130%);
         backdrop-filter: blur(4px) saturate(130%);
-        opacity: 0; transition: opacity .22s ease;
+        opacity: 0; transition: opacity 200ms cubic-bezier(.23,1,.32,1);
       }
       .lon-panel {
         position: relative; display: flex; flex-direction: column; gap: 15px;
@@ -514,8 +519,8 @@
         padding: 24px 24px 20px;
         border: 1px solid var(--lon-line); border-radius: 22px;
         background: var(--lon-card); box-shadow: var(--lon-panel-shadow);
-        opacity: 0; transform: translateY(12px) scale(.97);
-        transition: opacity .24s ease, transform .3s cubic-bezier(.2,.8,.3,1);
+        opacity: 0; transform: scale(.97);
+        transition: opacity 200ms cubic-bezier(.23,1,.32,1), transform 200ms cubic-bezier(.23,1,.32,1);
         outline: none;
       }
       .lon-root.is-in .lon-backdrop { opacity: 1; }
@@ -606,10 +611,17 @@
         position: absolute; pointer-events: auto;
         width: min(360px, calc(100vw - 16px));
         max-height: min(560px, calc(100vh - 16px));
+        transition-duration: 150ms;
       }
       /* 浮层没有品牌标识那一行了，标题的上边距是当初用来跟它拉开距离的，一起收掉，
          否则顶部会白留 12px。 */
       .lon-root.lon-popover .lon-title { margin-top: 0; }
+      .lon-root.is-immediate .lon-panel, .lon-root.is-immediate .lon-backdrop { transition: none; }
+      @media (prefers-reduced-motion: reduce) {
+        .lon-panel, .lon-backdrop, .lon-chev, .lon-folder, .lon-folder-tick,
+        .lon-primary, .lon-ghost, .lon-writing { transition: none; }
+        .lon-primary:active:not(:disabled) { transform: none; }
+      }
 
       @media (max-width: 460px) {
         .lon-root { padding: 12px; }

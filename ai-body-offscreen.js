@@ -49,41 +49,61 @@
       || Array.from(source.querySelectorAll("h1")).some(heading => SHELL_TITLE.test(heading.textContent.trim()));
   }
 
-  function readArticle(html, fragment, deadline) {
-    // This document has no browsing context. Readability reads a second, sanitized copy.
-    const source = new DOMParser().parseFromString(html, "text/html");
-    if (isAccessPage(source)) return "";
-    if (fragment && !source.getElementById(fragment)
-      && !Array.from(source.getElementsByName(fragment)).some(node => node.localName === "a")) return "";
-
-    const text = globalThis.__laterOnReadArticle(source, MAX_ARTICLE_CHARS, deadline, visibilityCheck(source, deadline));
+  function readArticle(source, deadline, visible) {
+    const text = globalThis.__laterOnReadArticle(source, MAX_ARTICLE_CHARS, deadline, visible);
     return !SHELL_TEXT.test(text) && Date.now() < deadline ? text : "";
   }
 
-  function readSiteArticle(html, url, deadline) {
-    const source = new DOMParser().parseFromString(html, "text/html");
-    if (isAccessPage(source)) return "";
+  function readSiteArticle(source, url, deadline, visible) {
     const github = globalThis.LaterOnGitHub;
     const text = github?.kind(url)
-      ? github.publicBody(source, url, visibilityCheck(source, deadline))
+      ? github.publicBody(source, url, visible)
       : globalThis.LaterOnSites.readBody(source, url, MAX_ARTICLE_CHARS);
     return Date.now() < deadline ? text : "";
   }
 
-  navigator.serviceWorker.addEventListener("message", (event) => {
+  async function compressImage(blob, maxBytes, deadline) {
+    if (!(blob instanceof Blob) || blob.size > 8 * 1024 * 1024 ||
+        !/^image\/(?:jpeg|png|webp|gif)$/.test(blob.type) ||
+        !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024) return "";
+    const bitmap = await createImageBitmap(blob);
+    try {
+      if (Date.now() >= deadline) return "";
+      const image = await globalThis.LaterOnPageContent.encodeImage(bitmap, bitmap.width, bitmap.height, maxBytes);
+      return Date.now() < deadline ? image : "";
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  navigator.serviceWorker.addEventListener("message", async (event) => {
     const port = event.ports[0];
     if (!port || event.origin !== location.origin || event.source?.scriptURL !== chrome.runtime.getURL("background.js")) return;
     const { type, html, fragment, deadline } = event.data || {};
     let result = "";
     try {
-      if (type === "lateron-x-embed" && Number.isFinite(deadline) && Date.now() < deadline) {
+      if (type === "lateron-compress-image" && Number.isFinite(deadline) && Date.now() < deadline) {
+        result = await compressImage(event.data.blob, event.data.maxBytes, deadline);
+      } else if (type === "lateron-x-embed" && Number.isFinite(deadline) && Date.now() < deadline) {
         const { data, url } = event.data;
         result = globalThis.LaterOnX.fromEmbed(data, url);
       } else if (typeof html === "string" && html.length <= MAX_HTML_CHARS && Number.isFinite(deadline) && Date.now() < deadline) {
-        if (type === "lateron-anonymous-article" && typeof fragment === "string" && fragment.length <= 192) {
-          result = readArticle(html, fragment, deadline);
-        } else if (type === "lateron-site-article") {
-          result = readSiteArticle(html, event.data.url, deadline);
+        const article = type === "lateron-anonymous-article" && typeof fragment === "string" && fragment.length <= 192;
+        const site = type === "lateron-site-article";
+        if (article || site) {
+          // This document has no browsing context. Readability reads a second, sanitized copy.
+          const source = new DOMParser().parseFromString(html, "text/html");
+          const hasFragment = !article || !fragment || source.getElementById(fragment)
+            || Array.from(source.getElementsByName(fragment)).some(node => node.localName === "a");
+          if (hasFragment && !isAccessPage(source)) {
+            const pageUrl = event.data.pageUrl;
+            const includeImages = event.data.includeImages === true && typeof pageUrl === "string" && /^https?:\/\//i.test(pageUrl);
+            const visible = (article || includeImages || globalThis.LaterOnGitHub?.kind(event.data.url))
+              ? visibilityCheck(source, deadline) : undefined;
+            const text = article ? readArticle(source, deadline, visible) : readSiteArticle(source, event.data.url, deadline, visible);
+            result = includeImages && Date.now() < deadline
+              ? { text, imageCandidates: globalThis.LaterOnPageContent.images(source, pageUrl, "", visible) } : text;
+          }
         }
       }
     } catch {
