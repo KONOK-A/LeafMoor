@@ -91,3 +91,52 @@
 .ai-current-review h2 { margin: 0 0 5px; font-size: 12px; }
 .ai-current-review .ai-button { padding: 5px 8px; }
 .ai-current-review .ai-alternative { padding: 4px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+
+.ai-writing-activity:not([hidden]) {
+  display: flex;
+  align-items: center;
+  color: var(--field-text);
+  font-size: 12px;
+}
+.ai-writing-notices p { margin: 0; }
+.ai-writing-notices p:empty { display: none; }
+.ai-writing-notices p + p:not(:empty) { margin-top: 4px; }
+.ai-history-link {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: .85em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ai-history-link:hover { background: var(--btn-soft); color: var(--ink); }
+.ai-quick-write:not([hidden]) {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  color: var(--field-text);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.ai-quick-write svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linejoin: round; }
+.ai-quick-write:hover, .ai-quick-write[aria-busy="true"] { color: var(--accent); }
+.ai-quick-write:focus-visible, .ai-history-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .ai-quick-write { opacity: 0; pointer-events: none; }
+  :is(.card, .item):hover .ai-quick-write,
+  .ai-quick-write:focus,
+  .ai-quick-write[aria-busy="true"] { opacity: 1; pointer-events: auto; }
+}
+.ai-writing-batch h3 { margin: 0; font-size: .95em; }
+.ai-writing-batch > .ai-job { padding: 12px 0 12px 12px; border-bottom: 1px solid var(--line); }
+.ai-writing-batch .ai-job h3 { font-size: 1rem; }

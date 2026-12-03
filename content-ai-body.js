@@ -22,14 +22,13 @@
   ]);
   const inline = new Set(["a", "b", "br", "cite", "code", "em", "i", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time"]);
 
-  function isVisible(node) {
-    if (node.namespaceURI !== HTML_NAMESPACE || node.matches(excluded)) return false;
-    const style = getComputedStyle(node);
+  function isDisplayed(style) {
     return style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse"
       && style.contentVisibility !== "hidden" && style.opacity !== "0";
   }
 
-  function copyVisiblePage(source, expiresAt) {
+  function copyVisiblePage(source, expiresAt, getVisibility) {
+    const isVisible = node => node.namespaceURI === HTML_NAMESPACE && !node.matches(excluded) && getVisibility(node);
     if (!source.body || !isVisible(source.documentElement) || !isVisible(source.body)) return null;
     const copy = source.implementation.createHTMLDocument(source.title.slice(0, 512));
     let visited = 0;
@@ -63,13 +62,10 @@
     return copy;
   }
 
-  globalThis.__laterOnExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
-    if (window !== window.top || document.prerendering || location.href !== expectedUrl || Date.now() >= expiresAt
-      || globalThis.navigation?.transition || (globalThis.navigation?.currentEntry?.id || "") !== entryId
-      || typeof Readability !== "function") return "";
-
+  globalThis.__laterOnReadArticle = function (source, limit, expiresAt, getVisibility) {
+    if (typeof Readability !== "function") return "";
     try {
-      const copy = copyVisiblePage(document, expiresAt);
+      const copy = copyVisiblePage(source, expiresAt, getVisibility);
       if (!copy || Date.now() >= expiresAt) return "";
       const article = new Readability(copy, {
         maxElemsToParse: MAX_VISITED_NODES + 4,
@@ -81,5 +77,11 @@
     } catch {
       return "";
     }
+  };
+
+  globalThis.__laterOnExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
+    if (window !== window.top || document.prerendering || location.href !== expectedUrl || Date.now() >= expiresAt
+      || globalThis.navigation?.transition || (globalThis.navigation?.currentEntry?.id || "") !== entryId) return "";
+    return globalThis.__laterOnReadArticle(document, limit, expiresAt, node => isDisplayed(getComputedStyle(node)));
   };
 })();

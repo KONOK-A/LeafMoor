@@ -1,32 +1,59 @@
 (function () {
   const copy = {
-    title: ["AI 分类", "AI classification"],
-    entryLabel: ["模型与隐私", "Models and privacy"],
+    title: ["AI 助手", "AI assistant"],
+    entryLabel: ["标题、摘要与分类", "Titles, summaries, and classification"],
     openSettings: ["打开 AI 设置", "Open AI settings"],
     backToSettings: ["返回设置", "Back to settings"],
-    intro: ["让模型为新收藏推荐项目。请先测试并选用自己的模型。", "Get project suggestions for new saves. Start by testing and selecting your own model."],
+    intro: ["连接自己的模型，为收藏拟写标题、摘要并推荐项目。", "Connect your own model to draft titles and summaries and suggest projects for saved pages."],
     loading: ["正在读取 AI 设置…", "Loading AI settings…"],
     loadError: ["无法读取 AI 设置，请重试。", "AI settings couldn’t be loaded. Try again."],
     conflictLoadError: ["设置已在其他标签页更改，暂时无法读取最新设置。请重试，查看后重新修改。", "Settings changed in another tab and couldn’t be refreshed. Retry to see the latest settings before making your changes again."],
     retry: ["重试", "Retry"],
-    modeHeading: ["分类方式", "Classification mode"],
-    enableLabel: ["启用 AI 分类", "Enable AI classification"],
-    enableHint: ["测试并选用一个模型配置后，即可开启 AI 分类。", "Test and select a model profile to enable AI classification."],
-    enabledProfileHint: ["为新收藏提供项目建议。", "Get project suggestions for new saves."],
+    modeHeading: ["AI 功能", "AI features"],
+    enableLabel: ["启用 AI", "Enable AI"],
+    enableHint: ["连接并选用模型后即可使用 AI。", "Connect and select a model to use AI."],
+    enabledProfileHint: ["可在收藏卡片上拟写，也可多选后批量处理。", "Draft from a bookmark card or select several pages to work on together."],
+    autoOnSaveLabel: ["收藏时自动使用 AI", "Use AI automatically when saving"],
+    autoOnSaveHint: ["开启后，新收藏可自动拟写和归类。", "Draft and organize new bookmarks as you save them."],
     autoApplyLabel: ["自动移动", "Move automatically"],
-    autoApplyHint: ["模型与唯一匹配的项目名称或关键词一致时，可将符合条件的新收藏从收件箱移入项目。保存时手动选的位置优先。", "Eligible new saves can move from Inbox when the model agrees with a single project name or keyword match. Your choice of location when saving takes priority."],
+    autoApplyHint: ["分类明确时移入匹配项目。手动选择的项目优先。", "Move clear matches into a project. Your own project choice takes priority."],
+    autoWriteLabel: ["自动生成标题和摘要", "Automatically write titles and summaries"],
+    autoWriteHint: ["新收藏自动拟写标题和摘要，保留手写内容。", "Automatically draft titles and summaries for new bookmarks and keep your edits."],
+    writingLanguageLabel: ["生成标题和摘要的语言", "Title and summary language"],
+    writingChinese: ["简体中文", "Simplified Chinese"],
+    writingSource: ["原文语言", "Source language"],
+    writingEnglish: ["英语", "English"],
     off: ["已关闭", "Off"],
     modelRequired: ["需要选用模型", "Model required"],
+    onDemand: ["仅手动使用", "On demand"],
     suggest: ["仅建议", "Suggestions only"],
     automatic: ["自动移动", "Automatic moves"],
+    withWriting: ["{classification} · 自动生成标题和摘要", "{classification} · Automatic titles and summaries"],
     destination: ["请求目标为 {endpoint}", "Requests go to {endpoint}"],
     noDestination: ["选用模型后，这里会显示请求目标。", "Select a model to see where requests will go."],
-    sentFields: ["分类请求会发送网页标题、站点域名、现有摘要，以及候选项目的临时编号、名称、备注和关键词。只有下方允许的站点可能附带正文片段。", "Classification sends the page title, hostname, and existing summary, plus a temporary label, name, note, and keywords for each candidate project. Pages can include an excerpt when their hostname is allowed below."],
+    sentFields: ["AI 使用所选收藏的标题、摘要和正文。分类时也会参考候选项目。", "AI uses the title, summary and text of the bookmarks being processed. Classification also uses candidate project details."],
+    writingDisclosure: ["正文可来自打开的网页、已保存的 X 原文或公开页面。可在网站规则中排除域名。", "Text can come from open pages, saved X posts or public pages. You can exclude sites in the site rules."],
     profilesHeading: ["模型配置", "Model profiles"],
     addProfile: ["添加配置", "Add profile"],
-    profilesHint: ["连接测试会向该配置的 API 地址发送合成样例。测试通过后可选用该配置。", "A connection test sends a synthetic example to the profile’s API endpoint. Select the profile after it passes."],
-    emptyProfiles: ["还没有模型配置。添加一个 OpenAI 兼容的服务开始。", "No model profiles yet. Add an OpenAI-compatible service to get started."],
+    profilesHint: ["连接时会向服务商发送合成样例。测试通过后自动选用模型并启用 AI。", "Connecting sends a synthetic example to your provider. If the test passes, LaterOn selects the model and enables AI."],
     newProfile: ["新模型配置", "New model profile"],
+    profileDetails: ["模型、API 地址和高级选项", "Model, API endpoint, and advanced options"],
+    providerTemplate: ["服务商模板", "Provider template"],
+    customTemplate: ["自定义（手动填写）", "Custom (enter manually)"],
+    providerDocs: ["官方配置文档", "Provider documentation"],
+    templateHint: ["选择模板可填入示例模型和地址，也可直接填写下方字段。", "Choose a template to fill in an example model and endpoint, or enter your own below."],
+    qwenBeijing: ["阿里云百炼（北京）", "Alibaba Cloud Model Studio (Beijing)"],
+    kimiChina: ["Kimi（中国内地）", "Kimi (China mainland)"],
+    ollamaLocal: ["Ollama（本机）", "Ollama (local)"],
+    qwenHint: ["预填北京地域按量付费地址。使用业务空间专属地址或其他地域时，请填入与密钥配套的 Base URL。", "The example uses the Beijing pay-as-you-go endpoint. For a dedicated workspace or another region, enter the base URL paired with your key."],
+    kimiHint: ["使用与中国内地接口配套的 Kimi 开放平台密钥。", "Use a Kimi platform key for the China mainland endpoint."],
+    geminiHint: ["填写 Gemini Developer API 密钥。", "Enter a Gemini Developer API key."],
+    ollamaHint: ["本机 Ollama 默认免密钥，可运行 ollama list 查看已安装的模型 ID。", "Local Ollama normally accepts an empty key. Run ollama list to find an installed model ID."],
+    thinkingMode: ["DeepSeek 思考模式", "DeepSeek thinking mode"],
+    thinkingDefault: ["跟随服务商默认", "Use provider default"],
+    thinkingOn: ["开启思考", "Enable thinking"],
+    thinkingOff: ["关闭思考", "Disable thinking"],
+    thinkingHint: ["连接测试和日常收藏使用同一模式。开启思考可能增加耗时和 token 用量。", "Connection tests and saved pages use the same mode. Thinking can increase latency and token usage."],
     editProfile: ["编辑模型配置", "Edit model profile"],
     profileName: ["配置名称", "Profile name"],
     profileModel: ["模型 ID", "Model ID"],
@@ -34,15 +61,21 @@
     endpointHint: ["使用兼容 Chat Completions 的服务地址，例如以 /v1 结尾。远程地址需要 HTTPS，回环地址可用 HTTP。", "Use a Chat Completions-compatible base URL, such as one ending in /v1. Remote endpoints require HTTPS. Loopback addresses can use HTTP."],
     profileKey: ["API 密钥", "API key"],
     keyMissing: ["如果该服务允许免密钥访问，可以留空。", "Leave blank if your service accepts requests without a key."],
-    keySaved: ["已保存密钥。只修改名称时可留空。修改地址或模型时，请输入密钥或选择删除。", "A key is saved. Leave blank to keep it when renaming. When changing the endpoint or model, enter a key or choose to remove it."],
-    keyStorage: ["密钥仅保存在此浏览器配置文件中，不随收藏备份导出。请求 API 时使用该配置的密钥进行身份验证。", "Keys are stored in this browser profile and stay out of collection backups. The API uses this profile’s key to authenticate requests."],
-    clearKey: ["删除已保存的密钥", "Remove saved key"],
+    keySaved: ["留空可沿用已存密钥。更换地址或模型 ID 时请重新填写密钥。", "Leave blank to keep the saved key. Enter a key again if you change the endpoint or model ID."],
+    keyStorage: ["密钥仅保存在此浏览器配置文件中，不随收藏备份导出。", "Keys stay in this browser profile and are excluded from collection backups."],
+    clearKey: ["清除已保存的密钥", "Clear saved key"],
     keyConfigured: ["已保存密钥", "Key saved"],
     keyNotConfigured: ["未设置密钥", "No key saved"],
-    saveProfile: ["保存配置", "Save profile"],
+    connectProfile: ["连接并启用", "Connect and enable"],
+    renameProfile: ["保存名称", "Save name"],
+    disconnectProfile: ["清除密钥并断开", "Clear key and disconnect"],
+    connectAuto: ["新收藏自动拟写并归类", "Automatically draft and organize new saves"],
+    connectAutoHint: ["处理收藏时会向所选模型发送网页内容，服务商可能计费。", "Processing bookmarks sends page content to your model. Your provider may charge for requests."],
     cancel: ["取消", "Cancel"],
     test: ["测试连接", "Test connection"],
+    testAndEnable: ["测试并启用", "Test and enable"],
     activate: ["选用", "Use model"],
+    activateAndEnable: ["选用并启用", "Use and enable"],
     edit: ["编辑", "Edit"],
     delete: ["删除", "Delete"],
     active: ["已选用", "Selected"],
@@ -55,23 +88,24 @@
     saving: ["正在保存…", "Saving…"],
     testing: ["正在发送合成样例并测试连接…", "Testing the connection with a synthetic example…"],
     deleting: ["正在删除配置…", "Deleting profile…"],
-    profileSaved: ["配置已保存。", "Profile saved."],
+    profileConnected: ["连接成功，已启用「{name}」。", "Connected and enabled “{name}”."],
+    profileRenamed: ["配置名称已保存。", "Profile name saved."],
+    profileDisconnected: ["「{name}」的密钥已清除，配置已断开。", "Key cleared and profile “{name}” disconnected."],
     connectionPassed: ["「{name}」的连接测试通过。", "“{name}” passed the connection test."],
     modelActivated: ["已选用「{name}」。", "“{name}” is selected."],
     profileDeleted: ["已删除「{name}」。", "“{name}” was deleted."],
-    modeSaved: ["分类方式已保存。", "Classification mode saved."],
-    privacyHeading: ["网站隐私", "Site privacy"],
+    modeSaved: ["AI 设置已保存。", "AI settings saved."],
+    writingSaved: ["标题和摘要设置已保存。", "Title and summary settings saved."],
+    privacyHeading: ["网站规则", "Site rules"],
     excludedDomains: ["排除的网站", "Excluded sites"],
-    excludedHint: [
-      "这些域名及其子域名跳过 AI 分类。排除优先于正文许可。从 1.68 起，在隐身窗口新收藏的网页会标记为排除。旧收藏没有隐身来源记录，只能手动选择后整理。选择前，请将私密网址的域名加入排除列表。",
-      "These hostnames and their subdomains skip AI classification. Exclusions take precedence over permission to share excerpts. Starting in 1.68, new saves from incognito windows are marked as excluded. Older saves lack this record and can only be organized by selecting them manually. Before selecting, add the domains of private URLs to the exclusion list."
-    ],
-    bodyDomains: ["允许提供正文的网站", "Sites allowed to share excerpts"],
-    bodyHint: ["摘要不足 80 个字符或缺失时，可从已打开且经过核对的网页发送最多 6,000 个字符的正文。许可仅适用于列出的域名。", "When the summary is missing or under 80 characters, LaterOn can send up to 6,000 characters of text from a verified open page. Permission applies only to the exact hostnames listed."],
-    domainsFormat: ["每行填一个域名，例如 example.com。", "Enter one hostname per line, such as example.com."],
+    excludedHint: ["AI 会跳过这些网站及其子域名，也会跳过隐身窗口中新收藏的网页。", "AI skips these sites, their subdomains and new bookmarks saved in private windows."],
+    limitBodySites: ["仅对指定网站使用已打开页面或本地快照", "Limit open page text and local snapshots to specific sites"],
+    bodyDomains: ["使用本地正文的网站", "Sites that can supply local text"],
+    bodyHint: ["按完整域名匹配。其他网站仍可使用公开正文和已有标题、摘要。", "Match exact hostnames. Other sites can still use public text and saved titles and summaries."],
+    domainsFormat: ["每行一个域名，例如 example.com。", "Enter one hostname per line, such as example.com."],
     saveSites: ["保存网站规则", "Save site rules"],
     sitesSaved: ["网站规则已保存。", "Site rules saved."],
-    entryOff: ["AI 分类已关闭", "AI classification is off"],
+    entryOff: ["AI 助手已关闭", "AI assistant is off"],
     entryReady: ["已关闭，可启用「{name}」", "Off. “{name}” is ready"],
     entryMode: ["{mode} · {name}", "{mode} · {name}"],
     errorGeneric: ["操作未完成，请重试。", "This action couldn’t be completed. Try again."],
@@ -97,6 +131,15 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const providerTemplates = {
+    deepseek: { name: "DeepSeek", endpoint: "https://api.deepseek.com/v1", model: "deepseek-flash", docs: "https://api-docs.deepseek.com/" },
+    qwen: { nameKey: "qwenBeijing", endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus", hint: "qwenHint", docs: "https://help.aliyun.com/zh/model-studio/base-url" },
+    kimi: { nameKey: "kimiChina", endpoint: "https://api.moonshot.cn/v1", model: "kimi-k3.1-pro", hint: "kimiHint", docs: "https://platform.moonshot.cn/docs/guide/start-using-kimi-api" },
+    openai: { name: "OpenAI", endpoint: "https://api.openai.com/v1", model: "gpt-4.1-mini", docs: "https://developers.openai.com/api/docs/models/gpt-4.1-mini" },
+    gemini: { name: "Google Gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", hint: "geminiHint", docs: "https://ai.google.dev/gemini-api/docs/openai" },
+    openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1", model: "openai/gpt-4.1-mini", docs: "https://openrouter.ai/docs/quickstart" },
+    ollama: { nameKey: "ollamaLocal", endpoint: "http://localhost:11434/v1", model: "qwen3:8b", hint: "ollamaHint", docs: "https://docs.ollama.com/api/openai-compatibility" }
+  };
   const back = $("aiBackToSettings");
   if (back) window.LaterOnTabs?.bindBackLink(back);
   const t = (key, values) => copy[key][document.documentElement.lang === "en" ? 1 : 0]
@@ -117,7 +160,13 @@
   function mode(config) {
     if (!config.enabled) return t("off");
     if (!activeProfile(config)) return t("modelRequired");
-    return t(config.autoApply ? "automatic" : "suggest");
+    return onSaveMode(config);
+  }
+
+  function onSaveMode(config) {
+    if (config.autoOnSave === false) return t("onDemand");
+    const classification = t(config.autoApply ? "automatic" : "suggest");
+    return config.autoWrite ? t("withWriting", { classification }) : classification;
   }
 
   async function setupEntry(summary) {
@@ -127,7 +176,7 @@
       if (!status?.ok) throw new Error("STORAGE_UNAVAILABLE");
       const name = status.activeName;
       summary.textContent = status.enabled
-        ? (status.ready ? t("entryMode", { mode: t(status.autoApply ? "automatic" : "suggest"), name }) : t("modelRequired"))
+        ? (status.ready ? t("entryMode", { mode: onSaveMode(status), name }) : t("modelRequired"))
         : (status.ready ? t("entryReady", { name }) : t("entryOff"));
     } catch {
       summary.textContent = t("loadError");
@@ -138,8 +187,20 @@
     document.title = `LaterOn · ${t("title")}`;
     const enabled = $("aiEnabled");
     const autoApply = $("aiAutoApply");
+    const autoWrite = $("aiAutoWrite");
+    const autoOnSave = $("aiAutoOnSave");
+    const writingLanguage = $("aiWritingLanguage");
     const profiles = $("aiProfiles");
     const profileForm = $("aiProfileForm");
+    const profileSubmit = profileForm.querySelector("button[type=submit]");
+    const details = $("aiProfileDetails");
+    const connectAuto = $("aiConnectAuto");
+    const template = $("aiProviderTemplate");
+    const thinking = $("aiThinkingMode");
+    for (const [id, provider] of Object.entries(providerTemplates)) {
+      template.add(new Option(provider.name || t(provider.nameKey), id));
+    }
+    template.add(new Option(t("customTemplate"), ""));
     const addProfile = $("aiAddProfile");
     const name = $("aiProfileName");
     const model = $("aiProfileModel");
@@ -148,11 +209,15 @@
     const clearKey = $("aiClearKey");
     const excluded = $("aiExcludedDomains");
     const body = $("aiBodyDomains");
+    const limitSites = $("aiLimitBodySites");
+    const bodySites = $("aiBodySites");
+    limitSites.addEventListener("change", () => { bodySites.hidden = !limitSites.checked; });
     const profileNotice = $("aiProfileNotice");
     const siteNotice = $("aiSitesNotice");
     const modeNotice = $("aiModeNotice");
     let config;
     let editorId;
+    let lastEndpoint;
     let busy = false;
     let conflictNotice;
 
@@ -163,18 +228,31 @@
 
     function renderAvailability() {
       const active = activeProfile(config);
+      const paused = config.autoOnSave === false;
       enabled.disabled = !active && !config.enabled;
-      autoApply.disabled = !config.enabled || !active;
+      autoOnSave.disabled = !config.enabled || !active;
+      autoApply.disabled = paused || !config.enabled || !active;
+      autoWrite.disabled = paused || ((!config.enabled || !active) && !config.autoWrite);
+      writingLanguage.disabled = busy;
       for (const control of $("aiControls").querySelectorAll("button, input[role='switch']")) {
         control.setAttribute("aria-disabled", String(busy || control.disabled));
       }
       for (const field of [name, model, endpoint, key, excluded, body]) field.readOnly = busy;
+      limitSites.disabled = busy;
       clearKey.disabled = busy;
+      connectAuto.disabled = busy;
+      template.disabled = busy;
+      thinking.disabled = busy;
     }
 
     function renderMode() {
       enabled.checked = !!config.enabled;
+      autoOnSave.checked = config.autoOnSave !== false && !!activeProfile(config);
       autoApply.checked = !!config.autoApply;
+      autoWrite.checked = config.autoWrite === true;
+      autoApply.closest(".ai-row").hidden = !autoOnSave.checked;
+      autoWrite.closest(".ai-row").hidden = !autoOnSave.checked;
+      writingLanguage.value = config.writingLanguage || "zh-CN";
       const modeLabel = $("aiMode");
       modeLabel.textContent = mode(config);
       modeLabel.dataset.enabled = String(config.enabled && !!activeProfile(config));
@@ -188,6 +266,8 @@
 
     function renderSites() {
       excluded.value = config.excludedDomains.join("\n");
+      limitSites.checked = config.bodyMode === "listed";
+      bodySites.hidden = !limitSites.checked;
       body.value = config.bodyDomains.join("\n");
     }
 
@@ -198,12 +278,15 @@
       return el;
     }
 
-    function profileButton(profile, action, disabled = false) {
-      const btn = textElement("button", t(action), action === "delete" ? "setting-action ai-delete" : "setting-action");
+    function profileButton(profile, action) {
+      let labelKey = action;
+      if (action === "test" && !profile.tested) labelKey = "testAndEnable";
+      if (action === "activate" && !config.enabled) labelKey = "activateAndEnable";
+      const label = t(labelKey);
+      const btn = textElement("button", label, action === "delete" ? "setting-action ai-delete" : "setting-action");
       btn.type = "button";
-      btn.disabled = disabled;
       btn.dataset.action = action;
-      btn.setAttribute("aria-label", t("profileAction", { action: t(action), name: profile.name }));
+      btn.setAttribute("aria-label", t("profileAction", { action: label, name: profile.name }));
       return btn;
     }
 
@@ -220,14 +303,14 @@
         const actions = document.createElement("div");
         actions.className = "ai-actions";
         actions.append(profileButton(profile, "test"));
-        if (!selected) actions.append(profileButton(profile, "activate", !profile.tested));
+        if (profile.tested && (!selected || !config.enabled)) actions.append(profileButton(profile, "activate"));
         actions.append(profileButton(profile, "edit"), profileButton(profile, "delete"));
         row.append(header, textElement("p", t("modelDetails", { model: profile.model }), "ai-note ai-profile-meta"),
           textElement("p", profile.endpoint, "ai-note"), actions);
         return row;
       });
       profiles.replaceChildren(...entries);
-      $("aiEmptyProfiles").hidden = config.profiles.length > 0;
+      addProfile.hidden = !entries.length;
       if (focusId) {
         const row = entries.find((entry) => entry.dataset.profileId === focusId);
         (row?.querySelector(`[data-action="${focusAction}"]:not(:disabled)`) || addProfile).focus();
@@ -243,9 +326,10 @@
         renderSites();
         renderMode();
         $("aiControls").hidden = false;
+        if (!config.profiles.length) openEditor(undefined, false);
         if (conflictNotice) {
           showNotice(conflictNotice, t("configRefreshed"), true);
-          if (conflictNotice === profileNotice) addProfile.focus();
+          if (conflictNotice === profileNotice) (profileForm.hidden ? addProfile : template).focus();
           conflictNotice = undefined;
         }
       } catch {
@@ -283,19 +367,118 @@
       }
     }
 
-    function openEditor(profile) {
+    function deepSeekRoute(value) {
+      try {
+        const url = new URL(value);
+        if (url.origin !== "https://api.deepseek.com" || url.username || url.password || url.search || url.hash) return "";
+        const path = url.pathname.replace(/\/+$/, "");
+        if (path === "/chat/completions") return path;
+        if (!path || path === "/v1" || path === "/v1/chat/completions") return "/v1/chat/completions";
+      } catch { /* An endpoint can be incomplete while typing. */ }
+      return "";
+    }
+
+    function syncThinking() {
+      const route = deepSeekRoute(endpoint.value);
+      const saved = editingProfile();
+      const available = route && (!saved || route === deepSeekRoute(saved.endpoint));
+      $("aiThinkingRow").hidden = !available;
+      if (!available) thinking.value = "default";
+    }
+
+    function editingProfile() {
+      return config.profiles.find(profile => profile.id === editorId);
+    }
+
+    function profileSubmitAction(saved) {
+      if (saved?.hasKey && clearKey.checked) return "disconnectProfile";
+      if (saved && saved.endpoint === endpoint.value.trim() && saved.model === model.value.trim() &&
+          (saved.thinkingMode || "default") === thinking.value && !key.value.trim()) return "renameProfile";
+      return "connectProfile";
+    }
+
+    function syncProfileSubmit() {
+      const action = profileSubmitAction(editingProfile());
+      profileSubmit.textContent = t(action);
+      profileForm.noValidate = action === "disconnectProfile";
+    }
+
+    function showTemplateHint(provider) {
+      const hint = $("aiProviderHint");
+      hint.textContent = provider ? (provider.hint ? t(provider.hint) : "") : t("templateHint");
+      hint.hidden = !hint.textContent;
+      const docs = $("aiProviderDocs");
+      if (provider) docs.href = provider.docs;
+      else docs.removeAttribute("href");
+      docs.hidden = !provider;
+    }
+
+    function applyTemplate() {
+      const provider = providerTemplates[template.value];
+      name.value = provider ? template.selectedOptions[0].textContent : "";
+      model.value = provider?.model || "";
+      endpoint.value = provider?.endpoint || "";
+      lastEndpoint = endpoint.value;
+      key.value = "";
+      key.required = !!provider && template.value !== "ollama";
+      $("aiProfileKeyHint").textContent = key.required ? "" : t("keyMissing");
+      thinking.value = "default";
+      details.open = !provider || template.value === "ollama";
+      showTemplateHint(provider);
+      syncThinking();
+      syncProfileSubmit();
+    }
+
+    template.addEventListener("change", applyTemplate);
+
+    endpoint.addEventListener("input", () => {
+      if (lastEndpoint !== endpoint.value.trim()) {
+        key.value = "";
+        clearKey.checked = false;
+        lastEndpoint = endpoint.value.trim();
+      }
+      const preset = providerTemplates[template.value];
+      if (preset && preset.endpoint !== endpoint.value.trim().replace(/\/+$/, "")) {
+        template.value = "";
+        key.required = false;
+        $("aiProfileKeyHint").textContent = t("keyMissing");
+        showTemplateHint();
+      }
+      syncThinking();
+      syncProfileSubmit();
+    });
+
+    function openEditor(profile, focus = true) {
       editorId = profile?.id;
       profileForm.reset();
-      name.value = profile?.name || "";
-      model.value = profile?.model || "";
-      endpoint.value = profile?.endpoint || "";
+      const firstProfile = !config.profiles.length;
+      if (profile) {
+        name.value = profile.name;
+        model.value = profile.model;
+        endpoint.value = profile.endpoint;
+        lastEndpoint = endpoint.value;
+        template.value = "";
+        key.required = false;
+        details.open = true;
+        thinking.value = profile.thinkingMode || "default";
+        $("aiProfileKeyHint").textContent = t(profile.hasKey ? "keySaved" : "keyMissing");
+        showTemplateHint();
+        syncThinking();
+      } else {
+        template.value = firstProfile ? "deepseek" : "";
+        applyTemplate();
+      }
+      $("aiProviderRow").hidden = !!profile;
       $("aiEditHeading").textContent = t(profile ? "editProfile" : "newProfile");
-      $("aiProfileKeyHint").textContent = t(profile?.hasKey ? "keySaved" : "keyMissing");
+      $("aiEditHeading").hidden = firstProfile;
       $("aiClearKeyRow").hidden = !profile?.hasKey;
+      $("aiConnectAutoRow").hidden = !firstProfile || config.enabled || config.autoWrite || config.autoApply;
+      $("aiCancelEdit").hidden = firstProfile;
+      syncProfileSubmit();
       profileForm.hidden = false;
       addProfile.setAttribute("aria-expanded", "true");
       showNotice(profileNotice);
-      name.focus();
+      if (focus) (profile ? name : template).focus();
     }
 
     function closeEditor() {
@@ -305,16 +488,29 @@
       addProfile.setAttribute("aria-expanded", "false");
     }
 
-    function updateMode(event) {
-      const toggle = event.currentTarget;
-      const field = toggle === enabled ? "enabled" : "autoApply";
-      const checked = toggle.checked;
-      toggle.checked = !!config[field];
-      if (!toggle.disabled) change("AI_CONFIG_UPDATE", { config: { [field]: checked } }, modeNotice, "saving", t("modeSaved"));
+    for (const [toggle, field] of [[enabled, "enabled"], [autoApply, "autoApply"], [autoWrite, "autoWrite"]]) {
+      toggle.addEventListener("change", () => {
+        const checked = toggle.checked;
+        toggle.checked = !!config[field];
+        if (!toggle.disabled) change("AI_CONFIG_UPDATE", { config: { [field]: checked } },
+          modeNotice, "saving", t(field === "autoWrite" ? "writingSaved" : "modeSaved"),
+          field === "enabled" ? () => renderProfiles() : undefined);
+      });
     }
+    autoOnSave.addEventListener("change", () => {
+      const checked = autoOnSave.checked;
+      autoOnSave.checked = config.autoOnSave !== false;
+      const preferences = { autoOnSave: checked };
+      if (checked && !config.autoWrite && !config.autoApply) {
+        preferences.autoWrite = true;
+        preferences.autoApply = true;
+      }
+      if (!autoOnSave.disabled) change("AI_CONFIG_UPDATE", { config: preferences }, modeNotice, "saving", t("modeSaved"));
+    });
+    writingLanguage.addEventListener("change", () => {
+      change("AI_CONFIG_UPDATE", { config: { writingLanguage: writingLanguage.value } }, modeNotice, "saving", t("writingSaved"));
+    });
 
-    enabled.addEventListener("change", updateMode);
-    autoApply.addEventListener("change", updateMode);
     addProfile.addEventListener("click", () => { if (!busy) openEditor(); });
     $("aiCancelEdit").addEventListener("click", () => {
       if (busy) return;
@@ -325,21 +521,44 @@
     });
     clearKey.addEventListener("change", () => {
       if (clearKey.checked) key.value = "";
+      syncProfileSubmit();
     });
     key.addEventListener("input", () => {
       if (key.value.trim()) clearKey.checked = false;
+      syncProfileSubmit();
     });
+    model.addEventListener("input", syncProfileSubmit);
+    thinking.addEventListener("change", syncProfileSubmit);
+
+    profileForm.addEventListener("invalid", (event) => {
+      if (details.contains(event.target)) details.open = true;
+    }, true);
 
     profileForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (busy || profileForm.hidden) return;
+      const saved = editingProfile();
+      const action = profileSubmitAction(saved);
+      const finish = (response) => {
+        closeEditor();
+        renderProfiles(response.id, "edit");
+      };
+      if (action !== "connectProfile") {
+        const { id, endpoint, model, thinkingMode } = saved;
+        const profile = { id, endpoint, model, thinkingMode, name: saved.name };
+        const disconnect = action === "disconnectProfile";
+        if (disconnect) profile.clearKey = true;
+        else profile.name = name.value.trim();
+        change("AI_PROFILE_SAVE", { profile }, profileNotice, "saving",
+          t(disconnect ? "profileDisconnected" : "profileRenamed", profile), finish);
+        return;
+      }
       const profile = { name: name.value.trim(), model: model.value.trim(), endpoint: endpoint.value.trim() };
       if (editorId) profile.id = editorId;
-      if (clearKey.checked) profile.clearKey = true;
-      else if (key.value.trim()) profile.key = key.value.trim();
-      change("AI_PROFILE_SAVE", { profile }, profileNotice, "saving", t("profileSaved"), (response) => {
-        closeEditor();
-        renderProfiles(response.id || profile.id, "test");
-      });
+      if (!$("aiThinkingRow").hidden) profile.thinkingMode = thinking.value;
+      if (key.value.trim()) profile.key = key.value.trim();
+      const optIn = $("aiConnectAutoRow").hidden ? {} : { autoOnSave: connectAuto.checked };
+      change("AI_PROFILE_CONNECT", { profile, ...optIn }, profileNotice, "testing", t("profileConnected", profile), finish);
     });
 
     profiles.addEventListener("click", async (event) => {
@@ -354,10 +573,17 @@
           openEditor(profile);
           break;
         case "test":
-          change("AI_PROFILE_TEST", { id }, profileNotice, "testing", t("connectionPassed", values), () => renderProfiles(id, "test"));
+          if (profile.tested) {
+            change("AI_PROFILE_TEST", { id }, profileNotice, "testing", t("connectionPassed", values), () => renderProfiles(id, "test"));
+          } else {
+            const { name, endpoint, model, thinkingMode } = profile;
+            change("AI_PROFILE_CONNECT", { profile: { id, name, endpoint, model, thinkingMode } }, profileNotice,
+              "testing", t("profileConnected", values), () => renderProfiles(id, "edit"));
+          }
           break;
         case "activate":
-          change("AI_CONFIG_UPDATE", { config: { activeId: id } }, profileNotice, "saving", t("modelActivated", values), () => renderProfiles(id, "edit"));
+          change("AI_CONFIG_UPDATE", { config: { activeId: id, enabled: true } }, profileNotice, "saving", t("modelActivated", values),
+            () => renderProfiles(id, "edit"));
           break;
         case "delete": {
           const expectedRevision = config.revision;
@@ -368,7 +594,8 @@
             change("AI_PROFILE_DELETE", { id, expectedRevision }, profileNotice, "deleting", t("profileDeleted", values), () => {
               if (editorId === id) closeEditor();
               renderProfiles();
-              addProfile.focus();
+              if (config.profiles.length) addProfile.focus();
+              else openEditor();
             });
           }
           break;
@@ -379,8 +606,12 @@
     $("aiSitesForm").addEventListener("submit", (event) => {
       event.preventDefault();
       const domains = (value) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      change("AI_CONFIG_UPDATE", { config: { excludedDomains: domains(excluded.value), bodyDomains: domains(body.value) } },
-        siteNotice, "saving", t("sitesSaved"), renderSites);
+      const sites = {
+        excludedDomains: domains(excluded.value),
+        bodyMode: limitSites.checked ? "listed" : "all",
+        bodyDomains: limitSites.checked ? domains(body.value) : config.bodyDomains
+      };
+      change("AI_CONFIG_UPDATE", { config: sites }, siteNotice, "saving", t("sitesSaved"), renderSites);
     });
     $("aiRetryLoad").addEventListener("click", load);
     load();

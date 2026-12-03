@@ -9,6 +9,7 @@ const root = path.join(__dirname, "..");
 const read = (name) => readFileSync(path.join(root, name), "utf8");
 const source = read("ai-body.js");
 const url = "https://example.com/article?id=42#reading";
+const anonymousUrl = "https://example.com/article?id=42";
 const item = { id: "saved-42", url };
 const sourceTab = { id: 7, windowId: 2, url, status: "complete" };
 const tabRef = { tabId: 7, windowId: 2, url, documentId: "original", navigationEntryId: "entry-42" };
@@ -16,6 +17,19 @@ const firstParagraph = "这篇文章介绍了候鸟如何寻找方向，以及�
 const secondParagraph = "植物と野鳥の関係は季節によって変わり、森の中ではさまざまな音を聞くことができる。";
 const thirdParagraph = "Les oiseaux traversent les montagnes au lever du soleil, puis ils se reposent près de la rivière. ";
 const article = `<main><article><p>${firstParagraph.repeat(5)}</p><p>${secondParagraph.repeat(5)}</p><p>${thirdParagraph.repeat(4)}</p></article></main>`;
+const defaults = { autoWrite: true, bodyMode: "listed", bodyDomains: [], excludedDomains: [] };
+const granted = { ...defaults, bodyDomains: ["example.com"] };
+const metadata = { text: "", source: "metadata" };
+const publicArticle = `<title>Field notes</title><main><article id="reading"><p>Anonymous article. ${thirdParagraph.repeat(10)}</p>
+  <p hidden>HIDDEN-CONTENT</p><p style="display:none">HIDDEN-CONTENT</p><span aria-hidden="true">HIDDEN-CONTENT</span>
+  <form><label>HIDDEN-CONTENT<textarea>HIDDEN-CONTENT</textarea></label></form><script>HIDDEN-CONTENT</script>
+  <iframe src="https://images.example.com/resource">HIDDEN-CONTENT</iframe></article></main>`;
+
+function response(body = publicArticle, options = {}) {
+  const reply = new Response(body, { status: options.status || 200, headers: { "Content-Type": "text/html; charset=utf-8", ...options.headers } });
+  Object.defineProperty(reply, "url", { value: options.url || anonymousUrl });
+  return reply;
+}
 
 function browser(t, markup = article) {
   const dom = new JSDOM(`<!doctype html><title>Observations</title>${markup}`, { url, runScripts: "outside-only" });
@@ -23,10 +37,81 @@ function browser(t, markup = article) {
   t.after(() => window.close());
   window.navigation = { currentEntry: { id: tabRef.navigationEntryId }, transition: null };
   window.fetch = () => assert.fail("Extraction must avoid network requests");
-  const state = { tab: { ...sourceTab }, documentId: tabRef.documentId, frameId: 0, injections: [], reads: [], queries: 0 };
+  const state = {
+    tab: { ...sourceTab }, documentId: tabRef.documentId, frameId: 0, injections: [], reads: [], queries: 0,
+    fetches: [], creates: 0, closes: 0, messages: 0, hasOffscreen: false, supportsAddressSpace: true,
+    brands: [{ brand: "Chromium", version: "158" }],
+    respond: () => response()
+  };
+  const extensionOrigin = "chrome-extension://lateron-test-id";
+  const getURL = (file) => `${extensionOrigin}/${file}`;
+  let offscreen;
+  function initializeOffscreen() {
+    const dom = new JSDOM(read("ai-body-offscreen.html"), { url: getURL("ai-body-offscreen.html"), runScripts: "outside-only" });
+    t.after(() => dom.window.close());
+    const serviceWorker = {
+      addEventListener(type, listener) {
+        assert.equal(type, "message");
+        serviceWorker.onmessage = listener;
+      },
+      startMessages() {}
+    };
+    Object.defineProperty(dom.window.navigator, "serviceWorker", { value: serviceWorker });
+    dom.window.chrome = { runtime: { getURL } };
+    dom.window.matchMedia = (media) => ({ matches: media === "screen" });
+    dom.window.CSS = { supports: (condition) => /^\(display:\s*grid\)$/.test(condition) };
+    dom.window.CSSStyleSheet.prototype.replaceSync = function (css) {
+      const style = dom.window.document.createElement("style");
+      style.textContent = css;
+      dom.window.document.head.append(style);
+      this.cssRules = style.sheet.cssRules;
+      style.remove();
+    };
+    for (const file of ["vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
+    return {
+      url: getURL("ai-body-offscreen.html"),
+      postMessage(data, ports) {
+        state.messages += 1;
+        serviceWorker.onmessage({ data, ports, origin: dom.window.location.origin, source: { scriptURL: getURL("background.js") } });
+      }
+    };
+  }
   const context = vm.createContext({
-    AbortSignal,
+    AbortSignal, AbortController, setTimeout, clearTimeout,
+    Request: class extends Request {
+      constructor(url, options) {
+        super(url, options);
+        if (state.supportsAddressSpace) this.targetAddressSpace = options.targetAddressSpace;
+      }
+    },
+    TextDecoder,
+    Uint8Array,
+    URL,
+    MessageChannel,
+    navigator: { get userAgentData() { return { brands: state.brands }; } },
+    clients: {
+      async matchAll() { return state.hasOffscreen ? [{ url: getURL("settings.html") }, offscreen] : []; }
+    },
+    async fetch(target, options) {
+      state.fetches.push({ target, options });
+      return state.respond(options.signal);
+    },
     chrome: {
+      runtime: {
+        getURL,
+        async getContexts() { return state.hasOffscreen ? [{}] : []; }
+      },
+      offscreen: {
+        async createDocument(details) {
+          state.creates += 1;
+          assert.equal(details.url, "ai-body-offscreen.html");
+          assert.deepEqual(Array.from(details.reasons), ["DOM_PARSER"]);
+          await state.pauseCreation;
+          state.hasOffscreen = true;
+          offscreen ||= initializeOffscreen();
+        },
+        async closeDocument() { state.closes += 1; state.hasOffscreen = false; }
+      },
       tabs: {
         async get(tabId) {
           state.reads.push(tabId);
@@ -53,15 +138,18 @@ function browser(t, markup = article) {
             for (const file of details.files) window.eval(read(file));
             state.afterSetup?.();
           } else {
-            injection.result = window.eval(`(${details.func.toString()})(...${JSON.stringify(details.args || [])})`);
+            injection.result = await window.eval(`(${details.func.toString()})(...${JSON.stringify(details.args || [])})`);
           }
           return [injection];
         }
       }
     }
   });
+  vm.runInContext(read("x-post.js"), context, { filename: "x-post.js" });
+  vm.runInContext(read("x-post-save.js"), context, { filename: "x-post-save.js" });
+  vm.runInContext(read("ai-model.js"), context, { filename: "ai-model.js" });
   vm.runInContext(source, context, { filename: "ai-body.js" });
-  return { window, state, ...context.LaterOnAIBody };
+  return { window, state, navigate: url => dom.reconfigure({ url }), ...context.LaterOnAIBody };
 }
 
 test("extracts multilingual article text and excludes form, hidden, and interface content", async (t) => {
@@ -157,4 +245,300 @@ test("manual lookup binds a single already-loaded exact URL and never guesses am
 
   window.history.pushState({}, "", "?id=41#reading");
   assert.equal(await findOpen(item), null);
+});
+
+test("default writing reads the selected tab or saved X post directly and skips excluded sites", async t => {
+  const { state, forWriting } = browser(t);
+  const policy = { autoWrite: true, bodyDomains: [], excludedDomains: [] };
+  assert.equal((await forWriting(item, undefined, policy)).source, "live");
+  const page = { url: "https://x.com/alice/status/321", xPost: {
+    id: "321", text: "离线阅读功能发布", author: "@alice", publishedAt: "2026-11-27", source: "local"
+  } };
+  assert.equal((await forWriting(page, null, policy)).text, page.xPost.text);
+  assert.deepEqual({ ...await forWriting(page, null, { ...policy, excludedDomains: ["x.com"] }) }, metadata);
+  assert.equal(state.fetches.length, 0);
+});
+
+test("writing uses anonymous HTML in a closed tab and never inspects a tab without exact consent", async (t) => {
+  const { state, forWriting } = browser(t);
+  state.tab = null;
+  const result = await forWriting(item, tabRef, { ...defaults, bodyDomains: ["other.example.com"] });
+  assert.equal(result.source, "public");
+  assert.match(result.text, /Anonymous article/);
+  assert.doesNotMatch(result.text, /HIDDEN-CONTENT/);
+  assert.deepEqual(state.reads, []);
+  assert.deepEqual(state.injections, []);
+  assert.equal(state.queries, 0);
+  assert.equal(state.fetches.length, 1);
+  const [{ target, options }] = state.fetches;
+  assert.equal(target, anonymousUrl);
+  assert.equal(options.method, "GET");
+  assert.equal(options.credentials, "omit");
+  assert.equal(options.referrer, "");
+  assert.equal(options.referrerPolicy, "no-referrer");
+  assert.equal(options.cache, "no-store");
+  assert.equal(options.redirect, "error");
+  assert.equal(options.targetAddressSpace, "public");
+  assert.deepEqual(Object.keys(options.headers), ["Accept"]);
+  assert.equal(state.creates, 1);
+  assert.equal(state.messages, 1);
+  assert.equal(state.closes, 1);
+});
+
+test("short public articles reach the writing model's evidence check", async t => {
+  const { state, forWriting } = browser(t);
+  state.respond = () => response('<article id="reading"><p>用 Blender 批量烘焙贴图</p></article>');
+  const result = await forWriting(item, null, defaults);
+  assert.equal(result.source, "public");
+  assert.match(result.text, /批量烘焙贴图/);
+});
+
+test("X writing reads short public posts by ID, rejects mismatches and never parses replies as articles", async t => {
+  const { state, forWriting } = browser(t);
+  const page = { ...item, url: "https://twitter.com/alice/status/321/photo/1?ref=tracking" };
+  const postUrl = "https://x.com/alice/status/321";
+  const data = {
+    url: postUrl, author_name: "Alice", author_url: "https://x.com/alice", type: "rich", provider_name: "X",
+    html: '<blockquote class="twitter-tweet"><p lang="zh">今天发布了离线阅读功能</p>— Alice (@alice) ' +
+      '<a href="https://x.com/alice/status/321">March 21, 2026</a></blockquote>'
+  };
+  const reply = (payload, type = "application/json") => response(payload, {
+    url: state.fetches.at(-1).target, headers: { "Content-Type": type, "Content-Disposition": "attachment; filename=json.json" }
+  });
+  state.respond = () => reply(JSON.stringify(data));
+  const result = await forWriting(page, undefined, defaults);
+  assert.equal(result.source, "public");
+  assert.equal(result.xPost.source, "public");
+  assert.equal(result.xPost.id, "321");
+  assert.match(result.text, /离线阅读/);
+  assert.equal(state.queries, 0);
+  const request = state.fetches[0];
+  assert.equal(request.options.credentials, "omit");
+  assert.equal(request.options.redirect, "error");
+  assert.equal(new URL(request.target).origin, "https://publish.x.com");
+  assert.equal(new URL(request.target).searchParams.get("url"), "https://x.com/i/status/321");
+  assert.doesNotMatch(request.target, /alice|tracking/);
+  for (const invalid of [
+    () => reply(JSON.stringify({ ...data, url: postUrl + "9" })),
+    () => reply(publicArticle, "text/html"),
+    () => reply("{"),
+    () => reply(JSON.stringify({ ...data, extra: "x".repeat(131072) }))
+  ]) {
+    state.respond = invalid;
+    assert.deepEqual({ ...await forWriting(page, undefined, defaults) }, metadata);
+  }
+});
+
+test("live X capture matches tracking and photo variants only on the same authorized host and post", async t => {
+  const markup = '<article><a href="/alice/status/321"><time datetime="2026-01-12">Jan 12</time></a>' +
+    '<div data-testid="tweetText">离线阅读功能发布</div></article>';
+  const { state, navigate, forWriting, fillXPost } = browser(t, markup);
+  const page = { ...item, url: "https://x.com/alice/status/321?s=20" };
+  const config = { ...defaults, autoWrite: false, bodyDomains: ["x.com"] };
+  state.tab.url = "https://x.com/alice/status/321/photo/1";
+  navigate(state.tab.url);
+  const live = await forWriting(page, undefined, config);
+  assert.equal(live.source, "live");
+  assert.equal(live.xPost.text, "离线阅读功能发布");
+  assert.equal((await fillXPost(page, defaults)).source, "local");
+  state.injections.length = 0;
+  for (const other of ["https://twitter.com/alice/status/321", "https://x.com/alice/status/322"]) {
+    state.tab.url = other;
+    navigate(other);
+    assert.deepEqual({ ...await forWriting(page, undefined, config) }, metadata);
+  }
+  assert.equal(state.injections.length, 0);
+  assert.equal(state.fetches.length, 0);
+});
+
+test("closed X snapshots honor local site grants, public consent and exclusions independently", async t => {
+  const { state, forWriting, fillXPost } = browser(t);
+  const post = { id: "321", text: "离线模式上线", author: "@alice", publishedAt: "", source: "local" };
+  const page = { ...item, url: "https://x.com/alice/status/321", xPost: post };
+  const publicPage = { ...page, xPost: { ...post, source: "public" } };
+  const local = { ...defaults, bodyDomains: ["x.com"] };
+  const denied = { manual: true, allowPublicFetch: false };
+  const excluded = { ...local, excludedDomains: ["x.com"] };
+  assert.equal((await forWriting(page, null, local, undefined, denied)).source, "snapshot");
+  assert.equal((await forWriting(publicPage, null, defaults)).source, "publicSnapshot");
+  assert.deepEqual({ ...await forWriting(page, null, granted, undefined, denied) }, metadata);
+  assert.deepEqual({ ...await forWriting(publicPage, null, defaults, undefined, denied) }, metadata);
+  assert.deepEqual({ ...await forWriting(page, null, excluded) }, metadata);
+  assert.equal(await fillXPost({ ...page, xPost: undefined }, excluded), null);
+  assert.equal(state.queries, 0);
+  assert.equal(state.fetches.length, 0);
+  state.respond = () => response("", { status: 404 });
+  assert.deepEqual({ ...await forWriting(page, undefined, defaults) }, metadata);
+  assert.equal(state.queries, 0);
+  assert.equal(state.fetches.length, 1);
+});
+
+test("writing uses a verified live document when granted even if saved description is useful", async (t) => {
+  const { state, forWriting } = browser(t);
+  const described = { ...item, description: thirdParagraph.repeat(5) };
+  const captured = await forWriting(described, tabRef, granted);
+  assert.equal(captured.source, "live");
+  assert.match(captured.text, /候鸟/);
+  assert.equal(state.queries, 0);
+  const manual = await forWriting(described, undefined, granted);
+  assert.deepEqual(manual, captured);
+  assert.equal(state.queries, 1);
+  assert.equal(state.fetches.length, 0);
+
+  state.documentId = "old-reference";
+  assert.equal((await forWriting(described, tabRef, granted)).source, "public");
+  assert.equal((await forWriting(described, null, granted)).source, "public");
+  assert.equal(state.queries, 1);
+});
+
+test("anonymous body uses matching media and supported CSS visibility rules only", async (t) => {
+  const { state, forWriting } = browser(t);
+  state.respond = () => response(`<style media="print">article { visibility:hidden }</style><style>
+    @media print { article { display:none } }
+    @media screen { .screen-hidden { display:none } }
+    @supports (display:grid) { .support-hidden { display:none } }
+    @supports (display:unsupported-value) { article { display:none } }
+    </style>${publicArticle.replace("</article>", '<p class="screen-hidden">HIDDEN-CONTENT</p><p class="support-hidden">HIDDEN-CONTENT</p></article>')}`);
+  const result = await forWriting(item, null, defaults);
+  assert.equal(result.source, "public");
+  assert.match(result.text, /Anonymous article/);
+  assert.doesNotMatch(result.text, /HIDDEN-CONTENT/);
+});
+
+test("disabling automatic writing leaves only the separately granted live source for manual writing", async (t) => {
+  const { state, forWriting } = browser(t);
+  const disabled = { ...granted, autoWrite: false };
+  assert.equal((await forWriting(item, undefined, disabled)).source, "live");
+  state.tab = null;
+  assert.deepEqual({ ...await forWriting(item, tabRef, disabled) }, metadata);
+  assert.deepEqual({ ...await forWriting(item, undefined, { ...defaults, autoWrite: false }) }, metadata);
+  assert.deepEqual(state.fetches, []);
+});
+
+test("without a public address-space restriction writing keeps the live grant and avoids anonymous requests", async (t) => {
+  const { state, forWriting } = browser(t);
+  state.supportsAddressSpace = false;
+  assert.equal((await forWriting(item, tabRef, granted)).source, "live");
+  assert.deepEqual({ ...await forWriting(item, tabRef, defaults) }, metadata);
+  assert.deepEqual(state.fetches, []);
+  assert.equal(state.creates, 0);
+});
+
+test("address-space detection skips Chromium builds that could bypass extension enforcement", async (t) => {
+  const { state, forWriting } = browser(t);
+  for (const version of ["149", "150"]) {
+    state.brands = [{ brand: "Chromium", version }];
+    assert.deepEqual({ ...await forWriting(item, null, defaults) }, metadata);
+  }
+  state.brands = [{ brand: "Unrecognized", version: "158" }];
+  assert.deepEqual({ ...await forWriting(item, null, defaults) }, metadata);
+  assert.deepEqual(state.fetches, []);
+  state.brands = [{ brand: "Chromium", version: "151" }];
+  assert.equal((await forWriting(item, null, defaults)).source, "public");
+});
+
+test("writing honors privacy exclusions and refuses HTTP lookups that may carry credentials or SPA routes", async (t) => {
+  const { state, forWriting } = browser(t);
+  for (const candidate of [{ ...item, incognito: true }, { ...item, aiExcluded: true }, { ...item, kind: "tabs" },
+    ...["http://127.0.0.1/article", "https://work.internal/report", "https://usr:pass@example.com/article"].map(url => ({ ...item, url }))]) {
+    assert.deepEqual({ ...await forWriting(candidate, undefined, granted) }, metadata);
+  }
+  assert.deepEqual({ ...await forWriting(item, undefined, { ...granted, excludedDomains: ["example.com"] }) }, metadata);
+  assert.deepEqual({ ...await forWriting(item, { ...tabRef, incognito: true }, granted) }, metadata);
+  for (const url of ["https://example.com/articles?X-Amz-Signature=secret", "https://example.com/articles?access_token=secret",
+    "https://example.com/articles?share_token=secret", "https://example.com/articles?resourcekey=secret",
+    "https://www.dropbox.com/scl/fi/id/filename?rlkey=secret&dl=0",
+    "https://example.com/login?next=article", "https://example.com/article#!/report/42", "https://example.com/article#%2Freport%2F42"]) {
+    assert.deepEqual({ ...await forWriting({ ...item, url }, undefined, defaults) }, metadata);
+  }
+  assert.equal(state.fetches.length, 0);
+  assert.equal(state.queries, 0);
+});
+
+test("anonymous writing discards responses carrying privacy directives or authentication challenges before reading", async (t) => {
+  const { state, forWriting } = browser(t);
+  let readAttempts = 0;
+  const restricted = [
+    { "Cache-Control": "No-Store, max-age=300" },
+    { "Cache-Control": 'public, private="Authorization, Content-Type"' },
+    { "WWW-Authenticate": 'Basic realm="members"' },
+    { "Proxy-Authenticate": 'Basic realm="internal"' }
+  ];
+  for (const headers of restricted) {
+    const reply = response(publicArticle, { headers });
+    reply.body.getReader = () => { readAttempts += 1; };
+    state.respond = () => reply;
+    assert.deepEqual({ ...await forWriting(item, null, defaults) }, metadata);
+  }
+  assert.equal(readAttempts, 0);
+  assert.equal(state.creates, 0);
+  assert.equal(state.fetches.length, restricted.length);
+
+  for (const headers of [{}, { "Cache-Control": 'public, max-age=3600, ext="cache hints, private"' }]) {
+    state.respond = () => response(publicArticle, { headers });
+    assert.equal((await forWriting(item, null, defaults)).source, "public");
+  }
+});
+
+test("writing falls back for non-article responses and unresolved fragments without reading a live tab", async (t) => {
+  const { state, forWriting } = browser(t);
+  const invalid = [
+    () => response(publicArticle, { status: 403 }),
+    () => response(publicArticle, { url: "https://example.com/redirected" }),
+    () => response(publicArticle, { headers: { "Content-Type": "application/json" } }),
+    () => response(publicArticle, { headers: { "Content-Length": "2097153" } }),
+    () => response(`<p>${"A".repeat(2097153)}</p>`),
+    () => response(`<title>Sign in</title><main><form><input type="password"></form>${publicArticle}</main>`),
+    () => response(`<main><meta http-equiv="refresh" content="0; url=https://other.example.com">${publicArticle}</main>`),
+    () => response(`<title>Page not found</title>${publicArticle}`),
+    () => response(`<article><p>Loading...</p></article>`),
+    () => response(publicArticle.replace('id="reading"', 'id="different-section"'))
+  ];
+  for (const makeResponse of invalid) {
+    state.respond = makeResponse;
+    assert.deepEqual({ ...await forWriting(item, tabRef, defaults) }, metadata);
+  }
+  assert.equal(state.fetches.length, invalid.length);
+  assert.deepEqual(state.injections, []);
+});
+
+test("concurrent public parsing shares the offscreen document and drops an aborted parse", async (t) => {
+  const { state, forWriting } = browser(t);
+  let resume;
+  state.pauseCreation = new Promise((resolve) => { resume = resolve; });
+  const controller = new AbortController();
+  const abandoned = forWriting(item, tabRef, defaults, controller.signal);
+  const continued = forWriting(item, tabRef, defaults);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.creates, 1);
+  controller.abort();
+  assert.deepEqual({ ...await abandoned }, metadata);
+  resume();
+  assert.equal((await continued).source, "public");
+  assert.equal(state.messages, 1);
+  assert.equal(state.closes, 1);
+  assert.equal(state.hasOffscreen, false);
+});
+
+test("only manual consent overrides automatic public fetching, while live consent still applies", async (t) => {
+  const { state, forWriting } = browser(t);
+  const autoOff = { ...defaults, autoWrite: false };
+  const allow = { manual: true, allowPublicFetch: true };
+  const deny = { manual: true, allowPublicFetch: false };
+  state.tab = null;
+  assert.deepEqual({ ...await forWriting(item, undefined, autoOff, undefined, { allowPublicFetch: true }) }, metadata);
+  assert.deepEqual({ ...await forWriting(item, undefined, defaults, undefined, deny) }, metadata);
+  assert.deepEqual({ ...await forWriting({ ...item, incognito: true }, undefined, autoOff, undefined, allow) }, metadata);
+  assert.equal(state.fetches.length, 0);
+  assert.equal(state.queries, 0);
+
+  assert.equal((await forWriting(item, undefined, autoOff, undefined, allow)).source, "public");
+  assert.equal(state.fetches.length, 1);
+  assert.equal(state.fetches[0].options.credentials, "omit");
+  assert.deepEqual({ ...await forWriting(item, undefined, autoOff) }, metadata);
+
+  state.tab = { ...sourceTab };
+  assert.equal((await forWriting(item, undefined, granted, undefined, deny)).source, "live");
+  assert.equal(state.queries, 1);
+  assert.equal(state.fetches.length, 1);
 });

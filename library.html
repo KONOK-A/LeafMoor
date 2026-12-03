@@ -113,6 +113,7 @@
             <p id="countText">正在读取你的网页…</p>
             <button id="selectMode" type="button" class="select-mode" data-i18n="select" aria-pressed="false">选择</button>
             <button id="openAIReview" type="button" class="select-mode" data-i18n="aiReview" aria-haspopup="dialog" hidden>AI 整理</button>
+            <button id="openAIWriting" class="ai-history-link" type="button" aria-haspopup="dialog" data-i18n="aiQuickHistory" hidden>拟写记录</button>
           </div>
           <div class="collection-right">
             <!-- 全部项目固定是图板视图，待整理 / 单个项目是卡片视图，不再需要手动切换 -->
@@ -125,6 +126,12 @@
           </div>
         </section>
 
+        <section id="aiWritingActivity" class="ai-writing-activity" aria-label="AI 拟标题和摘要" data-i18n-aria-label="aiQuickWrite" hidden>
+          <div class="ai-writing-notices">
+            <p id="aiWritingProgress" role="status"></p>
+            <p id="aiWritingMessage" role="status"></p>
+          </div>
+        </section>
         <section id="emptyState" class="empty" hidden>
           <img class="empty-icon" src="icon128.png" alt="" />
           <h2 data-i18n="quiet">这里还很安静</h2>
@@ -149,6 +156,7 @@
         <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
           <svg viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4"/></svg>
         </button>
+        <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 13.9 8l5.6 2-5.6 1.9L12 17.5l-2-5.6L4.5 10 10 8zM18 14.5l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg></button>
         <div class="card-body">
           <div class="source-row"><img class="favicon" alt="" referrerpolicy="no-referrer" /><span class="source-name"></span><span class="dot">·</span><time></time></div>
           <a class="title-link" target="_blank" rel="noreferrer"><h2></h2></a>
@@ -191,6 +199,8 @@
         <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow">在新窗口打开</button>
         <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
         <button id="bulkAIReview" type="button" data-i18n="aiEnqueueSelected" aria-haspopup="dialog" hidden>整理所选网页</button>
+        <button id="bulkAIWrite" type="button" data-i18n="aiQuickWrite" aria-haspopup="dialog" hidden>AI 拟标题和摘要</button>
+        <button id="bulkFillXPost" type="button" data-i18n="xPostFill" data-i18n-title="xPostFillHelp" hidden>补全 X 原文</button>
         <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移动到项目" aria-haspopup="dialog">
           <span data-i18n="moveTo">移动到…</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
@@ -220,6 +230,9 @@
     <script src="tab-navigation.js"></script>
     <script src="tab-pack-preview.js"></script>
     <script src="ai-review-ui.js"></script>
+    <script src="ai-writing.js"></script>
+    <script src="x-post.js"></script>
+    <script src="ai-writing-ui.js"></script>
     <script src="library.js"></script>
   </body>
 </html>

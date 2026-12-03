@@ -1,9 +1,24 @@
-// Optional article extraction for the source document of a just-saved item.
+// Optional article extraction from a verified tab or an anonymous HTTP response.
 (function () {
   "use strict";
 
   const MAX_BODY_CHARS = 6000;
   const EXTRACT_TIMEOUT_MS = 1800;
+  const PUBLIC_TIMEOUT_MS = 4500;
+  const MAX_HTML_BYTES = 2 * 1024 * 1024;
+  const MIN_PUBLIC_ADDRESS_CHROMIUM = 151;
+  const OFFSCREEN_PATH = "ai-body-offscreen.html";
+  const METADATA = Object.freeze({ text: "", source: "metadata" });
+  const AUTH_PARAMS = new Set([
+    "accesskey", "apikey", "auth", "authcode", "authentication", "authorization", "awsaccesskeyid",
+    "bearer", "code", "expires", "hdnea", "jwt", "key", "keypairid", "passcode", "password",
+    "policy", "resourcekey", "rlkey", "samlresponse", "session", "sessionid", "sharekey", "sig", "signed", "ticket"
+  ]);
+  const AUTH_PARAM_PATTERN = /^(?:xamz|xgoog)|(?:credential|secret|signature|token)$/;
+  const JWT = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/;
+  let openingOffscreen;
+  let closingOffscreen;
+  let pendingParses = 0;
 
   function isReadableTab(tab, url) {
     return tab?.url === url && Number.isInteger(tab.id) && tab.id >= 0
@@ -21,11 +36,15 @@
     return injection?.frameId === 0 && injection.documentId === documentId;
   }
 
-  async function findSourceDocument(url, signal) {
-    const matches = (await chrome.tabs.query({})).filter((tab) => isReadableTab(tab, url));
+  async function findSourceDocument(expectedUrl, signal, samePost) {
+    const tabs = await chrome.tabs.query({});
+    let matches = tabs.filter((tab) => isReadableTab(tab, expectedUrl));
+    if (!matches.length && samePost) {
+      matches = tabs.filter(tab => isReadableTab(tab, tab.url) && samePost(tab.url));
+    }
     // An explicit collection selection identifies one URL. Several open copies may hold different page state.
     if (matches.length !== 1 || signal.aborted) return null;
-    const [{ id: tabId, windowId }] = matches;
+    const [{ id: tabId, windowId, url }] = matches;
     const tabRef = { tabId, windowId, url };
     if (!await isCurrentTab(tabRef) || signal.aborted) return null;
 
@@ -67,10 +86,10 @@
     return await isCurrentTab(tabRef) && !signal.aborted ? body.result : "";
   }
 
-  async function withDeadline(signal, fallback, task) {
+  async function withDeadline(signal, fallback, task, timeoutMs = EXTRACT_TIMEOUT_MS) {
     if (signal?.aborted) return fallback;
-    const deadline = Date.now() + EXTRACT_TIMEOUT_MS;
-    const timeout = AbortSignal.timeout(EXTRACT_TIMEOUT_MS);
+    const deadline = Date.now() + timeoutMs;
+    const timeout = AbortSignal.timeout(timeoutMs);
     const cancellation = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let cancel;
     const cancelled = new Promise((resolve) => {
@@ -101,9 +120,228 @@
     if (!isPage(item) || tabRef?.incognito || url !== item.url || !Number.isInteger(tabId) || tabId < 0
       || !Number.isInteger(windowId) || windowId < 0 || typeof documentId !== "string" || !documentId) return "";
 
+    if (globalThis.LaterOnX?.id(url)) {
+      const post = await globalThis.LaterOnXSave.capture(tabRef, { signal });
+      return post ? globalThis.LaterOnX.text(post) : "";
+    }
     return withDeadline(signal, "", (cancellation, deadline) =>
       readBody({ tabId, windowId, url, documentId, navigationEntryId }, cancellation, deadline));
   }
 
-  globalThis.LaterOnAIBody = Object.freeze({ findOpen, extract });
+  function anonymousTarget(value) {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8192) return null;
+    const path = decodeURIComponent(url.pathname);
+    const fragment = decodeURIComponent(url.hash.slice(1));
+    if (fragment && !/^[\p{L}\p{N}_.-]{1,192}$/u.test(fragment)) return null;
+    if (/(?:^|\/)(?:login|log[-_]?in|sign[-_]?in|sso|oauth2?|authorize|magic[-_]?link|reset[-_]?password|access[-_]?token)(?:[/.]|$)/i.test(path)
+      || path.split("/").some(segment => JWT.test(segment))) return null;
+    for (const [key, value] of url.searchParams) {
+      const normalized = key.toLowerCase().replace(/[^a-z\d]/g, "");
+      if (AUTH_PARAMS.has(normalized) || AUTH_PARAM_PATTERN.test(normalized) || JWT.test(value)) return null;
+    }
+    url.hash = "";
+    return { url: url.href, fragment };
+  }
+
+  function responseRequiresPrivacy(headers) {
+    const directives = (headers.get("cache-control") || "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    return /(?:^|,)\s*(?:private|no-store)(?=\s*(?:=|,|$))/i.test(directives)
+      || headers.has("www-authenticate") || headers.has("proxy-authenticate");
+  }
+
+  async function readPayload(response, signal, json) {
+    const type = response.headers.get("content-type") || "";
+    const accepted = json ? /^\s*application\/json\s*(?:;|$)/i : /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
+    const limit = json ? 128 * 1024 : MAX_HTML_BYTES;
+    // X serves its JSON as an attachment. Ordinary article downloads still stay out of the parser.
+    if (!accepted.test(type)
+      || (!json && /^\s*attachment\b/i.test(response.headers.get("content-disposition") || ""))
+      || Number(response.headers.get("content-length")) > limit || !response.body) return "";
+
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (!signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) return "";
+        chunks.push(value);
+      }
+    } finally {
+      if (signal.aborted || size > limit) void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+    if (signal.aborted || !size) return "";
+
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    if (json) return JSON.parse(new TextDecoder().decode(bytes));
+    const mimeCharset = /;\s*charset\s*=\s*["']?([\w.-]+)/i.exec(type)?.[1];
+    const start = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
+    const metaCharset = /<meta\s[^>]*?\bcharset\s*=\s*["']?([\w.-]+)/i.exec(start)?.[1];
+    const html = new TextDecoder(mimeCharset || metaCharset || "utf-8").decode(bytes);
+    return /^\s*</.test(html) && !html.includes("\0") ? html : "";
+  }
+
+  function getOffscreenContexts() {
+    return chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [chrome.runtime.getURL(OFFSCREEN_PATH)] });
+  }
+
+  function openOffscreen() {
+    if (!openingOffscreen) {
+      openingOffscreen = (async () => {
+        await closingOffscreen;
+        if (!(await getOffscreenContexts()).length) {
+          await chrome.offscreen.createDocument({
+            url: OFFSCREEN_PATH,
+            reasons: ["DOM_PARSER"],
+            justification: "Parse anonymous article responses in an inert DOM for AI writing."
+          });
+        }
+        const url = chrome.runtime.getURL(OFFSCREEN_PATH);
+        const exactClients = (await clients.matchAll({ type: "window", includeUncontrolled: true })).filter(client => client.url === url);
+        return exactClients.length === 1 ? exactClients[0] : null;
+      })().finally(() => { openingOffscreen = undefined; });
+    }
+    return openingOffscreen;
+  }
+
+  function closeOffscreenWhenUnused() {
+    if (!pendingParses && !closingOffscreen) {
+      closingOffscreen = (async () => {
+        if ((await getOffscreenContexts()).length && !pendingParses) await chrome.offscreen.closeDocument();
+      })().catch(() => {}).finally(() => { closingOffscreen = undefined; });
+    }
+  }
+
+  async function parseOffscreen(message, deadline, signal) {
+    pendingParses += 1;
+    try {
+      const client = await openOffscreen();
+      if (!client || signal.aborted || Date.now() >= deadline) return "";
+      // Only the offscreen parser receives the anonymous response.
+      const { port1, port2 } = new MessageChannel();
+      let cancel;
+      try {
+        const result = await new Promise((resolve, reject) => {
+          cancel = () => resolve("");
+          signal.addEventListener("abort", cancel, { once: true });
+          port1.onmessage = (event) => resolve(event.data);
+          port1.onmessageerror = reject;
+          client.postMessage({ ...message, deadline }, [port2]);
+        });
+        return signal.aborted ? "" : result;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+        port1.close();
+        port2.close();
+      }
+    } finally {
+      pendingParses -= 1;
+      closeOffscreenWhenUnused();
+    }
+  }
+
+  async function fetchPublic(item, signal, deadline) {
+    const postId = globalThis.LaterOnX?.id(item.url);
+    const target = anonymousTarget(item.url);
+    if (!target || signal.aborted) return "";
+    const postUrl = postId && "https://x.com/i/status/" + postId;
+    if (postUrl) {
+      // Send only the public post ID. Query parameters, usernames and fragments stay local.
+      target.url = "https://publish.x.com/oembed?url=" + encodeURIComponent(postUrl)
+        + "&omit_script=true&hide_thread=true&dnt=true";
+    }
+    const options = {
+      method: "GET", credentials: "omit", referrer: "", referrerPolicy: "no-referrer",
+      cache: "no-store", redirect: "error", targetAddressSpace: "public", signal,
+      headers: { Accept: postId ? "application/json" : "text/html, application/xhtml+xml" }
+    };
+    const chromium = navigator.userAgentData?.brands?.find(({ brand }) => brand === "Chromium");
+    // Early Chromium builds exposed this option but bypassed its check for extensions (issue 511815165).
+    // Require a milestone after the fix because the browser reports only a major version here.
+    if (!/^\d+$/.test(chromium?.version) || Number(chromium.version) < MIN_PUBLIC_ADDRESS_CHROMIUM
+      || new Request(target.url, options).targetAddressSpace !== "public") return "";
+    // Fetch as the extension worker so the site's service worker cannot intercept the request.
+    const response = await fetch(target.url, options);
+    try {
+      if (response.status !== 200 || response.redirected || response.url !== target.url
+        || signal.aborted || responseRequiresPrivacy(response.headers)) return "";
+      const payload = await readPayload(response, signal, Boolean(postId));
+      if (!payload || signal.aborted) return "";
+      if (postUrl) {
+        const post = await parseOffscreen({ type: "lateron-x-embed", data: payload, url: postUrl }, deadline, signal);
+        return globalThis.LaterOnX.normalize(post, postUrl);
+      }
+      const text = await parseOffscreen({
+        type: "lateron-anonymous-article", html: payload, fragment: target.fragment
+      }, deadline, signal);
+      return typeof text === "string" && text.length <= MAX_BODY_CHARS ? text : "";
+    } finally {
+      if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
+    }
+  }
+
+  async function postMaterial(item, tabRef, config, signal, allowPublic, localFill = false) {
+    const posts = globalThis.LaterOnX;
+    const model = globalThis.LaterOnAIModel;
+    const saved = posts.normalize(item.xPost, item.url);
+    const canRead = localFill || model.liveBodyAllowed(item, config);
+    if (saved?.source === "public" && allowPublic) {
+      return { text: posts.text(saved), source: "publicSnapshot" };
+    }
+    if (saved && canRead) return { text: posts.text(saved), source: "snapshot" };
+    if (canRead) {
+      const live = await withDeadline(signal, null, async cancellation => {
+        // A URL can change when X strips tracking parameters or opens a photo.
+        // Keep the saved hostname so its site rules also apply to the captured text.
+        const samePost = url => posts.id(url) === posts.id(item.url) &&
+          new URL(url).hostname === new URL(item.url).hostname;
+        const ref = tabRef === undefined ? await findSourceDocument(item.url, cancellation, samePost) : tabRef;
+        if (!ref || !samePost(ref.url)) return null;
+        return globalThis.LaterOnXSave.capture(ref, { signal: cancellation, waitMs: 650 });
+      });
+      if (live && !signal?.aborted) return { text: posts.text(live), source: "live", xPost: live };
+    }
+    if (!allowPublic || signal?.aborted || model.blocked({ url: "https://publish.x.com/" }, config)) return METADATA;
+    const post = await withDeadline(signal, null, (cancellation, deadline) =>
+      fetchPublic(item, cancellation, deadline), PUBLIC_TIMEOUT_MS);
+    return post && !signal?.aborted ? { text: posts.text(post), source: "public", xPost: post } : METADATA;
+  }
+
+  async function fillXPost(item, config) {
+    if (!isPage(item) || !globalThis.LaterOnX.id(item.url) || globalThis.LaterOnAIModel.blocked(item, config)) return null;
+    // Backfilling stores a snapshot without starting an AI job.
+    const material = await postMaterial(item, undefined, config, undefined, true, true);
+    return material.xPost || null;
+  }
+
+  async function forWriting(item, tabRef, config, signal, options = {}) {
+    const model = globalThis.LaterOnAIModel;
+    if (!isPage(item) || tabRef?.incognito || signal?.aborted || model.blocked(item, config)) return METADATA;
+    const allowPublicFetch = options.manual === true ? options.allowPublicFetch ?? config.autoWrite : config.autoWrite;
+    if (globalThis.LaterOnX?.id(item.url)) {
+      return postMaterial(item, tabRef, config, signal, allowPublicFetch === true);
+    }
+
+    if (model.liveBodyAllowed(item, config)) {
+      const reference = tabRef === undefined ? await findOpen(item, signal) : tabRef;
+      const text = await extract(item, reference, signal);
+      if (text && !signal?.aborted) return { text, source: "live" };
+    }
+    if (allowPublicFetch !== true) return METADATA;
+
+    const text = await withDeadline(signal, "", (cancellation, deadline) =>
+      fetchPublic(item, cancellation, deadline), PUBLIC_TIMEOUT_MS);
+    return text && !signal?.aborted ? { text, source: "public" } : METADATA;
+  }
+
+  globalThis.LaterOnAIBody = Object.freeze({ findOpen, extract, forWriting, fillXPost });
 })();

@@ -19,14 +19,19 @@ RUNTIME_FILES = (
     "LICENSE",
     "manifest.json",
     "ai-body.js",
+    "ai-body-offscreen.html",
+    "ai-body-offscreen.js",
     "ai-jobs.js",
     "ai-model.js",
     "ai-review-ui.css",
     "ai-review-ui.js",
     "ai-router.js",
+    "ai-save.js",
     "ai-settings.css",
     "ai-settings.html",
     "ai-settings.js",
+    "ai-writing.js",
+    "ai-writing-ui.js",
     "article-cover-placeholder.png",
     "background.js",
     "batch-picker.html",
@@ -72,6 +77,8 @@ RUNTIME_FILES = (
     "vendor/LICENSE.Apache-2.0",
     "vendor/Readability.LICENSE",
     "vendor/Readability.js",
+    "x-post.js",
+    "x-post-save.js",
 )
 RUNTIME_DIRS = ("_locales",)
 

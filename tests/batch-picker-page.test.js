@@ -25,6 +25,7 @@ async function openPicker(payload) {
       getURL: (file) => `chrome-extension://lateron/${file}`,
       async sendMessage(message) {
         messages.push({ ...message });
+        if (message.type === "CREATE_PROJECT") return { ok: true, project: { id: "new-project", name: message.name } };
         return message.type === "GET_BATCH_PICKER" ? payload : { ok: true };
       }
     },
@@ -116,6 +117,56 @@ async function openPicker(payload) {
     assert.deepEqual(explicitAI.messages.at(-1), { type: "CANCEL_BATCH_SAVE", batchId });
     assert.equal(explicitAI.closed, true);
   } finally { explicitAI.cleanup(); }
+
+  const batchWithWriting = {
+    ok: true, payload: {
+      language: "en", selected: "work", savedCount: 1,
+      folders: [{ id: "work", name: "Work" }],
+      pages: [{ title: "Example", url: "https://fixture.test/first" }],
+      ai: { only: false, maxRequests: 2, duplicateSkips: 1, writing: true }
+    }
+  };
+  const writing = await openPicker(batchWithWriting);
+  try {
+    const document = writing.window.document;
+    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    const chooseWrite = shadow.querySelector(".lon-writing");
+    const confirm = document.querySelector("#ai-batch-confirm");
+    const newProject = shadow.querySelector(".lon-new-input");
+    const plain = shadow.querySelector(".lon-primary");
+    const organize = shadow.querySelector(".lon-alternative");
+    assert.equal(plain.textContent, "Just add to “Work”");
+    assert.match(organize.textContent, /write and classify/);
+    assert.equal(chooseWrite.textContent, "Add to project and write");
+    chooseWrite.click();
+    assert.equal(confirm.open, true);
+    assert.match(confirm.textContent, /Add to “Work” and write/);
+    assert.match(confirm.textContent, /up to 2 requests.+skip 1 duplicate tab/);
+    document.querySelector("#ai-batch-cancel").click();
+    assert.equal(confirm.open, false);
+    assert.deepEqual(writing.messages, [{ type: "GET_BATCH_PICKER", batchId }]);
+    newProject.value = "Fresh reading";
+    chooseWrite.click();
+    assert.match(confirm.textContent, /Add to “Fresh reading” and write/);
+    assert.equal(writing.messages.length, 1, "确认写作前不新建项目");
+    document.querySelector("#ai-batch-accept").click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(writing.messages.slice(1), [
+      { type: "CREATE_PROJECT", batchId, name: "Fresh reading" },
+      { type: "CONFIRM_BATCH_SAVE", batchId, mode: "write", projectId: "new-project" }
+    ]);
+    assert.equal(writing.closed, true);
+  } finally { writing.cleanup(); }
+
+  const justSave = await openPicker(batchWithWriting);
+  try {
+    const document = justSave.window.document;
+    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    shadow.querySelector(".lon-primary").click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(document.querySelector("#ai-batch-confirm").open, false);
+    assert.deepEqual(justSave.messages.at(-1), { type: "CONFIRM_BATCH_SAVE", batchId, projectId: "work" });
+  } finally { justSave.cleanup(); }
 
   const expired = await openPicker({ ok: false, language: "en", error: "This selection has expired" });
   try {

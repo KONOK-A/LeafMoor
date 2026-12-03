@@ -1,4 +1,5 @@
 const STORAGE_KEY = "laterOnItems";
+const COLLECTION_GENERATION_KEY = "laterOnCollectionGeneration";
 const PROJECTS_KEY = "laterOnProjects";
 const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
 const PROJECT_SCROLL_KEY = "laterOnPanelProjectScrollLeft";
@@ -43,6 +44,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 let items = [];
 let collectionRevision = 0;
+let collectionGeneration = 0;
 let projects = [];
 let archivedProjectIds = new Set();
 let currentItem = null;
@@ -139,11 +141,19 @@ const aiReview = window.LaterOnAIReview;
 const aiCurrentReview = document.querySelector("#aiCurrentReview");
 const aiCurrentContent = document.querySelector("#aiCurrentReviewContent");
 const aiCurrentStatus = document.querySelector("#aiCurrentReviewStatus");
+const aiWritingActivity = document.querySelector("#aiWritingActivity");
+const aiWritingProgress = document.querySelector("#aiWritingProgress");
+const aiWritingMessage = document.querySelector("#aiWritingMessage");
+const aiWritingEntry = document.querySelector("#openAIWriting");
+const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry);
 let aiCurrentItemId = null;
 let aiCurrentState = null;
 let aiCurrentMessage = "";
 let aiCurrentRefresh = null;
 let aiCurrentAction = null;
+let aiWritingState = null;
+let aiWritingRefresh = false;
+let aiWritingRefreshPending = false;
 
 // 先让浏览器完成一帧绘制骨架屏，再启动数据读取和真实列表渲染。
 // 如果这里直接同步 init()，首屏缓存很快时骨架会在第一次 paint 前就被移除，
@@ -317,7 +327,7 @@ async function init() {
   // 封面（COVERS_KEY）故意不在这批里：它可能比整个列表还大，
   // 排在首屏之后单独读，列表才能最快出来。
   const storedPromise = chrome.storage.local
-    .get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
+    .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
     .catch((error) => ({ __laterOnLoadError: String(error?.message || error || "读取失败") }));
 
   // ② 读「秒开缓存」并立刻画第一屏：上一回的列表快照就在本页 localStorage 里，
@@ -362,6 +372,7 @@ async function init() {
   // 读回来的这批数据有多大？体积是「读数据慢」最常见的解释——
   // 早期版本把封面 base64 直接塞在条目里，能塞到好几兆，读完必然慢。
   try { seg.bytes = JSON.stringify(stored[STORAGE_KEY] || []).length; } catch { /* 量不出来就不量 */ }
+  collectionGeneration = stored[COLLECTION_GENERATION_KEY] ?? 0;
   items = normalizeItems(migrated || stored[STORAGE_KEY]);
   archivedProjectIds = new Set((stored[PROJECTS_KEY] || []).filter((project) => project.archived).map((project) => project.id));
   projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
@@ -386,6 +397,7 @@ async function init() {
   // 封面留到最后单独读：它大，但缺了它也只是晚几毫秒显示缩略图，不影响列表先出来。
   loadCovers();
   sidePanelReady = true;
+  void refreshAIWritingSummary();
   // 如果这次打开是因为在别处点开了一篇，直接把那篇滚到可视区域里。
   applyCurrentAndLocate();
   // 顶部「当前网页」那一栏不再拖住打开流程：它要唤醒后台抓页面信息，
@@ -394,7 +406,10 @@ async function init() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY])) {
+  if (area === "local" && changes[COLLECTION_GENERATION_KEY]) {
+    collectionGeneration = changes[COLLECTION_GENERATION_KEY].newValue ?? 0;
+  }
+  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY])) {
     collectionRevision++;
     if (changes[STORAGE_KEY]) items = normalizeItems(changes[STORAGE_KEY].newValue || []);
     if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
@@ -440,7 +455,44 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === "local" && (aiReview?.updateKeys.some((key) => changes[key]) ||
     (aiCurrentState?.enabled && (changes[STORAGE_KEY] || changes[PROJECTS_KEY])))) void refreshCurrentAI();
+  if (area === "local" && aiReview && (changes.laterOnAIRevision || aiReview.writingActivityChanged(changes))) {
+    void refreshAIWritingSummary();
+  }
 });
+
+async function refreshAIWritingSummary() {
+  if (!aiReview) return;
+  aiWritingRefreshPending = true;
+  if (aiWritingRefresh) return;
+  aiWritingRefresh = true;
+  try {
+    do {
+      aiWritingRefreshPending = false;
+      const next = await aiReview.send("AI_REVIEW_STATE", { summaryOnly: true });
+      if (!next?.success) continue;
+      const readyChanged = aiWritingState?.ready !== next.ready;
+      aiWritingState = next;
+      if (readyChanged) {
+        for (const item of items) {
+          const card = itemMap.get(item.id);
+          if (card) updateQuickWritingActions(card, item);
+        }
+      }
+      aiWritingNotice?.update(next.latestWritingBatch);
+    } while (aiWritingRefreshPending);
+  } finally {
+    aiWritingRefresh = false;
+  }
+}
+
+async function reportQuickWriting(type, result) {
+  aiWritingNotice?.report(type, result);
+  await refreshAIWritingSummary();
+}
+
+function updateQuickWritingActions(card, item) {
+  window.LaterOnWritingUI?.updateQuickActions(card, item, aiWritingState?.ready && safeTarget(item.url));
+}
 
 function setCurrentAIItem(id) {
   if (!aiReview || aiCurrentItemId === id) return;
@@ -478,7 +530,7 @@ async function refreshCurrentAI() {
 function renderCurrentAI() {
   if (!aiCurrentReview) return;
   aiCurrentContent.setAttribute("aria-busy", String(Boolean(aiCurrentAction)));
-  const job = aiCurrentState?.jobs?.find((row) => row.itemId === aiCurrentItemId);
+  const job = aiCurrentState?.jobs?.find((row) => row.itemId === aiCurrentItemId && row.intent !== "quick-write");
   aiCurrentReview.hidden = !(aiCurrentState?.enabled && (job || aiCurrentMessage));
   if (aiCurrentReview.hidden) {
     aiCurrentContent.replaceChildren();
@@ -786,6 +838,10 @@ list.addEventListener("click", (event) => {
     if (preview) window.LaterOnTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
   } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
+  else if (event.target.closest(".ai-quick-write")) {
+    const action = event.target.closest("button");
+    void window.LaterOnWritingUI?.runQuickAction(action, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
+  }
   else if (event.target.closest(".open-item")) {
     // 这是一个真实链接：⌘/Ctrl/Shift 点击交还给浏览器，保留标准的新标签页/新窗口行为。
     // 普通左键也不会覆盖当前网页：LaterOn 先复用已打开标签，否则新建前台标签页。
@@ -1142,8 +1198,10 @@ function render() {
     const matchesFilter = filter === "all" || (filter === "done" ? item.status === "done" : item.status !== "done");
     if (!matchesProject || !matchesFilter) return false;
     if (!query) return true;
-    const text = [item.title, item.description, item.source, item.url].join(" ");
+    const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
+    const text = [item.title, item.description, item.source, item.url, originalTitle].join(" ");
     if (text.toLowerCase().includes(query)) return true;
+    if (window.LaterOnWritingUI?.matchesXPost(item, query)) return true;
     return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
   // 全屏那边选了「自定义顺序」并拖过卡片 —— 侧栏用同一份顺序，两边看到的先后一致。
@@ -1471,7 +1529,8 @@ function normalizeItems(list) {
   return (list || []).map((it) => {
     if (!it) return it;
     const status = isTabPack(it) ? "unread" : it.status || (it.read ? "done" : "unread");
-    return { ...it, status, doneAt: status === "done" ? Number(it.doneAt) || null : null };
+    const description = globalThis.LaterOnWriting?.description?.(it);
+    return { ...it, ...(description === undefined ? {} : { description }), status, doneAt: status === "done" ? Number(it.doneAt) || null : null };
   });
 }
 
@@ -1615,7 +1674,8 @@ function updateItemCard(article, item) {
   }
   // 卡片 DOM 是复用的，不同步的话改完标题/摘要会一直显示旧文字。
   setText(article.querySelector("h2"), item.title || (pack ? tr("tabPack") : ""));
-  setText(article.querySelector(".description"), pack ? "" : item.description);
+  setText(article.querySelector(".description"), pack ? "" : window.LaterOnWritingUI?.xPostPreview(item) || item.description);
+  updateQuickWritingActions(article, item);
   setText(article.querySelector(".source"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
   if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
     favicon.style.visibility = "";
@@ -1648,6 +1708,7 @@ const NO_SUMMARY = "暂无摘要";
 const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
 
 async function editItem(item) {
+  const generation = collectionGeneration;
   try {
     await ensureDialogLoaded();
   } catch {
@@ -1671,21 +1732,23 @@ async function editItem(item) {
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
+    renderExtra: pack ? undefined : (mount, context) =>
+      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting),
     confirmText: tr("save")
   });
   if (!result?.ok) return;
 
   const values = result.values || {};
   const patch = {};
-  const nextTitle = (values.title ?? item.title ?? "").trim();
-  if (nextTitle && nextTitle !== item.title) {
+  const nextTitle = (values.title ?? "").trim();
+  if (nextTitle && nextTitle !== String(fields[0].value ?? "").trim()) {
     patch.title = nextTitle;
     patch.titleEdited = true;
   }
   if (!pack) {
-    const finalDescription = (values.description ?? item.description ?? "").trim() || NO_SUMMARY;
-    if (finalDescription !== item.description) {
-      patch.description = finalDescription;
+    const nextDescription = (values.description ?? fields[1].value ?? "").trim();
+    if (nextDescription !== String(fields[1].value ?? "").trim()) {
+      patch.description = nextDescription || NO_SUMMARY;
       patch.descriptionEdited = true;
     }
   }

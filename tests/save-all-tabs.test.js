@@ -194,6 +194,7 @@ vm.createContext(sandbox);
 
 const start = Date.now();
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "collection-storage.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "ai-save.js"), "utf8"), sandbox);
 vm.runInContext(src, sandbox, { filename: "background.js" });
 
 let failures = 0;

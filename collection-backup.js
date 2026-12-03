@@ -56,7 +56,7 @@
   function validBackup(value) {
     return isRecord(value) && Array.isArray(value.items) &&
       (value.type === undefined || value.type === "lateron-backup") &&
-      (value.version === undefined || [1, 2, 3, 4].includes(value.version)) &&
+      (value.version === undefined || [1, 2, 3, 4, 5].includes(value.version)) &&
       (value.projects === undefined || Array.isArray(value.projects)) &&
       ["covers", "order", "positions"].every((key) => value[key] === undefined || isRecord(value[key]));
   }
@@ -95,14 +95,22 @@
       covers[id] = uploaded;
       image = `local://${id}`;
     }
+    // A restored bookmark can reuse an ID, but pending writes must recognize it as a new item.
+    const aiWriting = tabs ? undefined : {
+      ...globalThis.LaterOnWriting?.portable(source), identityRevision: crypto.randomUUID()
+    };
+    const xPost = !tabs && isRecord(source.xPost)
+      ? globalThis.LaterOnX?.normalize({ ...source.xPost, source: "local" }, source.url) : null;
     return {
       id,
+      ...(aiWriting ? { aiWriting } : {}),
+      ...(xPost ? { xPost } : {}),
       ...(source.aiExcluded === true ? { aiExcluded: true } : {}),
       ...(tabs ? { kind: "tabs", tabs } : {}),
       ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),
       url: tabs ? "" : source.url,
       title: stringValue(source.title) || (tabs ? tabs[0].title : source.url),
-      description: stringValue(source.description),
+      description: globalThis.LaterOnWriting?.description?.(source) ?? stringValue(source.description ?? source.summary),
       source: stringValue(source.source),
       favicon: safeImage(source.favicon),
       image,

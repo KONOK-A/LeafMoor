@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LaterOn · AI 分类</title>
+    <title>LaterOn · AI 助手</title>
     <link rel="icon" href="icon128.png" type="image/png" />
     <link rel="stylesheet" href="theme-vars.css" />
     <link rel="stylesheet" href="dialog.css" />
@@ -24,7 +24,7 @@
 
     <main class="settings-shell" id="aiSettings">
       <div class="settings-title ai-title">
-        <h1 data-ai-copy="title">AI 分类</h1>
+        <h1 data-ai-copy="title">AI 助手</h1>
         <p data-ai-copy="intro"></p>
       </div>
 
@@ -35,6 +35,75 @@
       </div>
 
       <div id="aiControls" hidden>
+        <section class="settings-group ai-group" aria-labelledby="aiProfilesHeading">
+          <header class="ai-section-header">
+            <h2 id="aiProfilesHeading" data-ai-copy="profilesHeading"></h2>
+            <button type="button" id="aiAddProfile" class="setting-action" aria-controls="aiProfileForm" aria-expanded="false" data-ai-copy="addProfile"></button>
+          </header>
+          <p class="ai-note" id="aiProfilesHint" data-ai-copy="profilesHint"></p>
+          <ul class="ai-profiles" id="aiProfiles" aria-describedby="aiProfilesHint"></ul>
+          <form class="ai-form" id="aiProfileForm" hidden>
+            <h3 id="aiEditHeading"></h3>
+            <div class="ai-fields">
+              <div class="ai-field ai-field-wide" id="aiProviderRow">
+                <label class="ai-label" for="aiProviderTemplate" data-ai-copy="providerTemplate">服务商模板</label>
+                <select id="aiProviderTemplate" aria-describedby="aiProviderHint"></select>
+                <p id="aiProviderHint" class="ai-note"></p>
+                <a id="aiProviderDocs" target="_blank" rel="noopener noreferrer" class="ai-note" data-ai-copy="providerDocs" hidden>官方配置文档</a>
+              </div>
+              <div class="ai-field ai-field-wide">
+                <label class="ai-label" for="aiProfileKey" data-ai-copy="profileKey"></label>
+                <input id="aiProfileKey" type="password" dir="ltr" maxlength="4096" autocomplete="new-password" aria-describedby="aiProfileKeyHint aiKeyStorage" />
+                <p class="ai-note" id="aiProfileKeyHint"></p>
+                <p class="ai-note" id="aiKeyStorage" data-ai-copy="keyStorage"></p>
+                <label class="ai-check" id="aiClearKeyRow" hidden>
+                  <input id="aiClearKey" type="checkbox" />
+                  <span data-ai-copy="clearKey"></span>
+                </label>
+              </div>
+              <details class="ai-details ai-field-wide" id="aiProfileDetails">
+                <summary data-ai-copy="profileDetails"></summary>
+                <div class="ai-fields">
+                  <div class="ai-field">
+                    <label class="ai-label" for="aiProfileName" data-ai-copy="profileName"></label>
+                    <input id="aiProfileName" type="text" required maxlength="100" autocomplete="off" />
+                  </div>
+                  <div class="ai-field">
+                    <label class="ai-label" for="aiProfileModel" data-ai-copy="profileModel"></label>
+                    <input id="aiProfileModel" type="text" required dir="ltr" maxlength="200" autocomplete="off" spellcheck="false" />
+                  </div>
+                  <div class="ai-field ai-field-wide">
+                    <label class="ai-label" for="aiProfileEndpoint" data-ai-copy="profileEndpoint"></label>
+                    <input id="aiProfileEndpoint" type="url" required dir="ltr" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="aiEndpointHint" />
+                    <p class="ai-note" id="aiEndpointHint" data-ai-copy="endpointHint"></p>
+                  </div>
+                  <div class="ai-field ai-field-wide" id="aiThinkingRow" hidden>
+                    <label class="ai-label" for="aiThinkingMode" data-ai-copy="thinkingMode">DeepSeek 思考模式</label>
+                    <select id="aiThinkingMode" aria-describedby="aiThinkingHint">
+                      <option value="default" data-ai-copy="thinkingDefault">跟随服务商默认</option>
+                      <option value="enabled" data-ai-copy="thinkingOn">开启思考</option>
+                      <option value="disabled" data-ai-copy="thinkingOff">关闭思考</option>
+                    </select>
+                    <p class="ai-note" id="aiThinkingHint" data-ai-copy="thinkingHint"></p>
+                  </div>
+                </div>
+              </details>
+              <div class="ai-field ai-field-wide" id="aiConnectAutoRow" hidden>
+                <label class="ai-check">
+                  <input id="aiConnectAuto" type="checkbox" aria-describedby="aiConnectAutoHint" />
+                  <span data-ai-copy="connectAuto"></span>
+                </label>
+                <p class="ai-note" id="aiConnectAutoHint" data-ai-copy="connectAutoHint"></p>
+              </div>
+            </div>
+            <div class="ai-actions">
+              <button type="submit" class="setting-action ai-primary" data-ai-copy="connectProfile"></button>
+              <button type="button" class="setting-action" id="aiCancelEdit" data-ai-copy="cancel"></button>
+            </div>
+          </form>
+          <p class="ai-notice" id="aiProfileNotice" role="status"></p>
+        </section>
+
         <section class="settings-group ai-group" aria-labelledby="aiModeHeading">
           <header class="ai-section-header">
             <h2 id="aiModeHeading" data-ai-copy="modeHeading"></h2>
@@ -49,59 +118,39 @@
           </div>
           <div class="ai-row">
             <div>
+              <label class="ai-label" for="aiAutoOnSave" data-ai-copy="autoOnSaveLabel"></label>
+              <p class="ai-note" id="aiAutoOnSaveHint" data-ai-copy="autoOnSaveHint"></p>
+            </div>
+            <label class="switch"><input id="aiAutoOnSave" type="checkbox" role="switch" aria-describedby="aiAutoOnSaveHint" /><span class="slider"></span></label>
+          </div>
+          <div class="ai-row">
+            <div>
               <label class="ai-label" for="aiAutoApply" data-ai-copy="autoApplyLabel"></label>
               <p class="ai-note" id="aiAutoApplyHint" data-ai-copy="autoApplyHint"></p>
             </div>
             <label class="switch"><input id="aiAutoApply" type="checkbox" role="switch" aria-describedby="aiAutoApplyHint" /><span class="slider"></span></label>
           </div>
+          <div class="ai-row">
+            <div>
+              <label class="ai-label" for="aiAutoWrite" data-ai-copy="autoWriteLabel"></label>
+              <p class="ai-note" id="aiAutoWriteHint" data-ai-copy="autoWriteHint"></p>
+            </div>
+            <label class="switch"><input id="aiAutoWrite" type="checkbox" role="switch" aria-describedby="aiAutoWriteHint" /><span class="slider"></span></label>
+          </div>
+          <div class="ai-row ai-language-row">
+            <label class="ai-label" for="aiWritingLanguage" data-ai-copy="writingLanguageLabel"></label>
+            <select id="aiWritingLanguage">
+              <option value="zh-CN" data-ai-copy="writingChinese">简体中文</option>
+              <option value="source" data-ai-copy="writingSource">原文语言</option>
+              <option value="en" data-ai-copy="writingEnglish">英语</option>
+            </select>
+          </div>
           <div class="ai-destination">
             <p class="ai-note" id="aiDestination"></p>
             <p class="ai-note" data-ai-copy="sentFields"></p>
+            <p class="ai-note" data-ai-copy="writingDisclosure"></p>
           </div>
           <p class="ai-notice" id="aiModeNotice" role="status"></p>
-        </section>
-
-        <section class="settings-group ai-group" aria-labelledby="aiProfilesHeading">
-          <header class="ai-section-header">
-            <h2 id="aiProfilesHeading" data-ai-copy="profilesHeading"></h2>
-            <button type="button" id="aiAddProfile" class="setting-action" aria-controls="aiProfileForm" aria-expanded="false" data-ai-copy="addProfile"></button>
-          </header>
-          <p class="ai-note" id="aiProfilesHint" data-ai-copy="profilesHint"></p>
-          <ul class="ai-profiles" id="aiProfiles" aria-describedby="aiProfilesHint"></ul>
-          <p class="ai-note ai-empty" id="aiEmptyProfiles" data-ai-copy="emptyProfiles"></p>
-          <form class="ai-form" id="aiProfileForm" hidden>
-            <h3 id="aiEditHeading"></h3>
-            <div class="ai-fields">
-              <div class="ai-field">
-                <label class="ai-label" for="aiProfileName" data-ai-copy="profileName"></label>
-                <input id="aiProfileName" type="text" required maxlength="100" autocomplete="off" />
-              </div>
-              <div class="ai-field">
-                <label class="ai-label" for="aiProfileModel" data-ai-copy="profileModel"></label>
-                <input id="aiProfileModel" type="text" required dir="ltr" maxlength="200" autocomplete="off" spellcheck="false" />
-              </div>
-              <div class="ai-field ai-field-wide">
-                <label class="ai-label" for="aiProfileEndpoint" data-ai-copy="profileEndpoint"></label>
-                <input id="aiProfileEndpoint" type="url" required dir="ltr" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="aiEndpointHint" />
-                <p class="ai-note" id="aiEndpointHint" data-ai-copy="endpointHint"></p>
-              </div>
-              <div class="ai-field ai-field-wide">
-                <label class="ai-label" for="aiProfileKey" data-ai-copy="profileKey"></label>
-                <input id="aiProfileKey" type="password" dir="ltr" maxlength="4096" autocomplete="new-password" aria-describedby="aiProfileKeyHint aiKeyStorage" />
-                <p class="ai-note" id="aiProfileKeyHint"></p>
-                <p class="ai-note" id="aiKeyStorage" data-ai-copy="keyStorage"></p>
-                <label class="ai-check" id="aiClearKeyRow" hidden>
-                  <input id="aiClearKey" type="checkbox" />
-                  <span data-ai-copy="clearKey"></span>
-                </label>
-              </div>
-            </div>
-            <div class="ai-actions">
-              <button type="submit" class="setting-action ai-primary" data-ai-copy="saveProfile"></button>
-              <button type="button" class="setting-action" id="aiCancelEdit" data-ai-copy="cancel"></button>
-            </div>
-          </form>
-          <p class="ai-notice" id="aiProfileNotice" role="status"></p>
         </section>
 
         <section class="settings-group ai-group" aria-labelledby="aiPrivacyHeading">
@@ -110,18 +159,23 @@
           </header>
           <form id="aiSitesForm">
             <div class="ai-fields">
-              <div class="ai-field">
+              <div class="ai-field ai-field-wide">
                 <label class="ai-label" for="aiExcludedDomains" data-ai-copy="excludedDomains"></label>
                 <p class="ai-note" id="aiExcludedDomainsHint" data-ai-copy="excludedHint"></p>
+                <p class="ai-note" id="aiDomainsFormat" data-ai-copy="domainsFormat"></p>
                 <textarea id="aiExcludedDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com" aria-describedby="aiExcludedDomainsHint aiDomainsFormat"></textarea>
               </div>
-              <div class="ai-field">
+              <label class="ai-check ai-field-wide">
+                <input id="aiLimitBodySites" type="checkbox" aria-controls="aiBodySites" />
+                <span data-ai-copy="limitBodySites"></span>
+              </label>
+              <div class="ai-field ai-field-wide" id="aiBodySites" hidden>
                 <label class="ai-label" for="aiBodyDomains" data-ai-copy="bodyDomains"></label>
                 <p class="ai-note" id="aiBodyDomainsHint" data-ai-copy="bodyHint"></p>
                 <textarea id="aiBodyDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.org" aria-describedby="aiBodyDomainsHint aiDomainsFormat"></textarea>
               </div>
             </div>
-            <p class="ai-note ai-sites-format" id="aiDomainsFormat" data-ai-copy="domainsFormat"></p>
+
             <div class="ai-actions">
               <button type="submit" class="setting-action" data-ai-copy="saveSites"></button>
             </div>

@@ -106,6 +106,9 @@
     <script src="tab-navigation.js" defer></script>
     <script src="tab-pack-preview.js" defer></script>
     <script src="ai-review-ui.js" defer></script>
+    <script src="ai-writing.js" defer></script>
+    <script src="x-post.js" defer></script>
+    <script src="ai-writing-ui.js" defer></script>
     <script src="sidepanel.js" defer></script>
   </head>
   <body class="booting">
@@ -224,6 +227,12 @@
         <div id="aiCurrentReviewContent"></div>
         <p id="aiCurrentReviewStatus" class="ai-review-status" role="status" tabindex="-1"></p>
       </section>
+      <section id="aiWritingActivity" class="ai-writing-activity" aria-label="AI 拟标题和摘要" data-i18n-aria-label="aiQuickWrite" hidden>
+        <div class="ai-writing-notices">
+          <p id="aiWritingProgress" role="status"></p>
+          <p id="aiWritingMessage" role="status"></p>
+        </div>
+      </section>
 
       <label class="search">
         <svg viewBox="0 0 24 24"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
@@ -236,7 +245,10 @@
           <button class="filter" data-filter="done" data-i18n="read">已读</button>
           <button class="filter" data-filter="all" data-i18n="all">全部</button>
         </div>
-        <span id="itemCount"></span>
+        <div class="filter-info">
+          <a id="openAIWriting" class="ai-history-link" href="library.html?aiWriting=1" target="_blank" rel="noopener" data-i18n="aiQuickHistory" hidden>拟写记录</a>
+          <span id="itemCount"></span>
+        </div>
       </div>
       <div id="projectFilters" class="project-filters" data-i18n-aria-label="projectCategories" aria-label="项目分类"></div>
 
@@ -262,6 +274,7 @@
             <p class="description"></p>
           </div>
         </a>
+        <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 13.9 8l5.6 2-5.6 1.9L12 17.5l-2-5.6L4.5 10 10 8zM18 14.5l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg></button>
         <div class="tab-pack-actions" hidden>
           <button class="restore-tab-pack" type="button"></button>
           <button class="view-tab-pack" type="button" aria-haspopup="dialog"></button>

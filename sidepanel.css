@@ -34,7 +34,9 @@ main { padding:14px 13px 30px; }
 .filters { display:flex; gap:3px; }
 .filter { border:0; border-radius:99px; padding:5px 9px; background:transparent; color:var(--chip-text); font-size:10px; }
 .filter.active { background:var(--btn-soft); color:var(--ink); font-weight:700; }
-#itemCount { color:var(--subtle); font-size:10px; }
+.filter-info { display:flex; align-items:center; gap:6px; }
+.filter-info .ai-history-link { font-size:10px; }
+#itemCount { color:var(--subtle); font-size:10px; white-space:nowrap; }
 .project-filters { display:flex; gap:5px; overflow-x:auto; margin:0 -13px 10px; padding:0 13px 3px; scrollbar-width:none; user-select:none; }
 .project-filters::-webkit-scrollbar { display:none; }
 .project-filters.is-dragging, .project-filters.is-dragging .project-filter { cursor:grabbing; }
@@ -84,6 +86,7 @@ main { padding:14px 13px 30px; }
 .item.is-tab-pack .thumb { position:absolute; inset:0 auto 0 0; width:var(--tab-pack-thumb-width); }
 .item.is-tab-pack .meta { grid-template-columns:minmax(0,1fr) auto auto; }
 .tab-pack-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; padding:0 10px 9px calc(var(--tab-pack-thumb-width) + 11px); }
+.ai-writing-activity { margin:5px 0 10px; }
 .restore-tab-pack, .view-tab-pack, .tab-pack-project { min-width:0; max-width:100%; border:0; border-radius:99px; padding:5px 8px; font-size:10px; }
 .restore-tab-pack { background:var(--accent-soft); color:var(--ink); font-weight:700; }
 .restore-tab-pack:hover, .restore-tab-pack:focus-visible { box-shadow:inset 0 0 0 1px var(--accent); }
@@ -104,6 +107,14 @@ main { padding:14px 13px 30px; }
    所以卡片一悬停就把日期连同中间那个「·」淡出——用 opacity 而不是 display，
    位置还占着，标题和来源不会因为少了一个词而左右跳动。 */
 .edit { right:35px; }
+.item .ai-quick-write:not([hidden]) { top:7px; right:64px; width:25px; height:25px; }
+.item .ai-quick-write svg { width:14px; }
+.item:has(.ai-quick-write:focus, .ai-quick-write[aria-busy="true"]) .meta :is(time, .dot) { opacity:0; }
+/* Touch screens keep the shortcut beside the text and clear of the date. */
+@media (hover: none), (pointer: coarse) {
+  .item .ai-quick-write:not([hidden]) { top:auto; bottom:6px; right:6px; }
+  .item:has(.ai-quick-write:not([hidden])) .copy { padding-right:34px; }
+}
 .delete { right:6px; }
 .item:hover .edit, .item:hover .delete { opacity:1; }
 .edit:hover { background:var(--btn-soft); color:var(--ink); }
@@ -270,6 +281,7 @@ body.booting #appBody { display:none; }
   .edit, .delete { top:auto; bottom:9px; opacity:1; }
   /* 网格模式的按钮在右下角，离日期很远，所以那里不用让位。 */
   .edit { right:38px; left:auto; }
+  .item .ai-quick-write:not([hidden]) { top:auto; bottom:9px; right:67px; }
   .item:hover .meta time, .item:hover .meta .dot { opacity:1; }
   .delete { right:9px; }
 }

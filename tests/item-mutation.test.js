@@ -33,6 +33,7 @@ const chrome = {
 const ctx = vm.createContext({ chrome, console, URL, crypto: webcrypto, setTimeout, clearTimeout, setInterval, clearInterval, importScripts() {} });
 vm.runInContext(fs.readFileSync(path.join(root, 'url-utils.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(root, 'collection-storage.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(root, 'ai-save.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
 ctx.showActionFeedback = async () => {};
 ctx.notifyTab = async () => {};

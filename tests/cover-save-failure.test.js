@@ -33,7 +33,7 @@ function readFunction(source, name) {
           Object.assign(store, structuredClone(patch));
         }
       } }, runtime: {} },
-      collectionRevision: 0, items: structuredClone(store.laterOnItems), covers: { ...store.laterOnCovers },
+      collectionRevision: 0, collectionGeneration: 0, items: structuredClone(store.laterOnItems), covers: { ...store.laterOnCovers },
       status: {}, tr: key => key, IS_EMPTY_SUMMARY: /^$/,
       showToast(text) { notice = text; }, renderProjects() {}, renderProjectFilters() {},
       render() { visible = structuredClone({ item: context.items[0], cover: context.covers.a }); },
@@ -56,6 +56,7 @@ function readFunction(source, name) {
     assert.equal(store.laterOnCovers.a, newCover, file);
     assert.equal(visible.cover, newCover);
     assert.equal(visible.item.title, "Revised", "updates the card even before a storage notification");
+    assert.equal(visible.item.description, "Summary", "a title-only edit leaves the summary intact");
 
     const removing = new Promise(resolve => { dialogReady = resolve; });
     const secondEdit = context.editItem(context.items[0]);

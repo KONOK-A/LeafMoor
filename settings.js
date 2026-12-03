@@ -146,13 +146,15 @@ async function init() {
         "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
       ]);
       const items = (data.laterOnItems || []).map((item) => {
-        if (item?.aiRevision === undefined) return item;
-        const { aiRevision, ...exported } = item;
+        if (!item || (item.aiRevision === undefined && !item.aiWriting)) return item;
+        const { aiRevision, aiWriting, ...exported } = item;
+        const provenance = globalThis.LaterOnWriting?.portable(item);
+        if (provenance) exported.aiWriting = provenance;
         return exported;
       });
       const payload = {
         type: "lateron-backup",
-        version: items.some((item) => item?.kind === "tabs") ? 4 : 3,
+        version: items.some(item => item?.aiWriting) ? 5 : items.some(item => item?.kind === "tabs") ? 4 : 3,
         exportedAt: Date.now(),
         items,
         projects: data.laterOnProjects || [],

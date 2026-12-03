@@ -17,6 +17,7 @@ const store = {
   laterOnItems: [
     { id: "n1", title: "Neuroimaging basics", description: "Brain scanning guide", source: "science.test", projectId: "study", url: "https://science.test/neuro", savedAt: 30 },
     { id: "d1", title: "Design systems", description: "Components and tokens", source: "design.test", projectId: null, url: "https://design.test/system", savedAt: 20 },
+    { id: "a1", title: "A concise reading title", aiWriting: { title: { original: "Discovered monograph" } }, url: "https://books.test/reading", savedAt: 15 },
     { id: "n2", title: "Older neuroscience note", description: "Neuro note", source: "notes.test", projectId: null, url: "https://notes.test/neuro", savedAt: 10 }
   ],
   laterOnProjects: [{ id: "study", name: "学习" }],
@@ -95,6 +96,8 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(ROOT, "collection-storage.js"), "utf8"), sandbox, { filename: "collection-storage.js" });
+vm.runInContext(fs.readFileSync(path.join(ROOT, "ai-writing.js"), "utf8"), sandbox, { filename: "ai-writing.js" });
+vm.runInContext(fs.readFileSync(path.join(ROOT, "ai-save.js"), "utf8"), sandbox, { filename: "ai-save.js" });
 vm.runInContext(code, sandbox, { filename: "background.js" });
 
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,6 +122,12 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   await tick();
   check("选择建议直接打开对应文章", updated.at(-1)?.url === "https://science.test/neuro", updated.at(-1)?.url);
   check("同时把它记作当前正在读", store.laterOnCurrentItem === "n1", store.laterOnCurrentItem);
+
+  omniboxListeners.changed("discovered monograph", (items) => { suggestions = items; });
+  await tick();
+  check("地址栏能按原始标题检索，建议使用当前标题",
+    suggestions.length === 1 && suggestions[0]?.content === "https://books.test/reading" &&
+      /A concise reading title/.test(suggestions[0]?.description) && !/Discovered monograph/.test(suggestions[0]?.description));
 
   omniboxListeners.entered("design system", "newForegroundTab");
   await tick();

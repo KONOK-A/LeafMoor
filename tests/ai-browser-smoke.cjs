@@ -10,6 +10,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 
 const host = "reading.example.com";
 const token = "lateron-smoke-fake-key";
+const rejectedToken = "lateron-smoke-rejected-key";
 const projects = { engineering: "Engineering", birds: "野鸟观察" };
 const fixtures = {
   historic: { title: "野鸟观察：候鸟迁徙", project: "birds", excerpt: "平原上的候鸟在秋天沿着河谷迁徙。研究人员记录了候鸟过境时间、群体大小和风速。" },
@@ -44,6 +45,7 @@ async function startModel() {
     try {
       assert.equal(request.method, "POST");
       assert.equal(request.url, "/v1/chat/completions");
+      if (request.headers.authorization === `Bearer ${rejectedToken}`) return response.writeHead(401).end();
       assert.equal(request.headers.authorization, `Bearer ${token}`);
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -83,15 +85,15 @@ async function startModel() {
   };
 }
 
-async function launchBrowser(extension, profile, browser) {
+async function launchBrowser(extension, profile, browser, args = []) {
   const { chromium } = require(process.env.LATERON_PLAYWRIGHT || "playwright");
   const chromeChannel = browser === "chrome";
   const browserOption = browser === "msedge" || chromeChannel ? { channel: browser } : { executablePath: path.resolve(browser) };
   const context = await chromium.launchPersistentContext(profile, {
     ...browserOption, headless: true,
     ignoreDefaultArgs: ["--disable-extensions"],
-    args: chromeChannel ? ["--enable-unsafe-extension-debugging"]
-      : [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+    args: [...(chromeChannel ? ["--enable-unsafe-extension-debugging"]
+      : [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]), ...args]
   });
   try {
     let id;
@@ -287,32 +289,39 @@ async function smoke({ context, worker, id }, model) {
   assert.equal(model.requests.length, 0);
   console.log("PASS default off, ordinary save and trusted settings sender");
 
-  await ai.locator("#aiAddProfile").click();
+  await ai.locator("#aiProfileForm").waitFor();
+  await ai.locator("#aiProviderTemplate").selectOption("");
   await ai.locator("#aiProfileName").fill("Smoke profile");
   await ai.locator("#aiProfileModel").fill("lateron-fake-model");
   await ai.locator("#aiProfileEndpoint").fill(model.endpoint);
   await ai.locator("#aiProfileKey").fill(token);
+  await ai.locator("#aiConnectAuto").check();
   await ai.locator("#aiProfileForm button[type=submit]").click();
-  const activate = ai.locator("[data-action=activate]");
-  await activate.waitFor();
-  assert.equal(await activate.isDisabled(), true);
-  await ai.locator("[data-action=test]").click();
-  await eventually("successful profile test", async () => await activate.isEnabled());
+  await eventually("one action tested, selected and enabled the profile", async () => (await review()).ready);
   assert.equal(model.requests.length, 1);
   assert.equal(model.requests[0].page.title, "Banana bread recipe");
   assert.equal(Object.hasOwn(model.requests[0].page, "body"), false);
   const tested = await send(ai, "AI_CONFIG_GET");
   assert.equal(tested.config.profiles[0].tested, true);
   assert.equal(tested.config.profiles[0].hasKey, true);
+  assert.equal(tested.config.activeId, tested.config.profiles[0].id);
+  assert.equal(tested.config.enabled, true);
+  assert.equal(tested.config.autoOnSave, true);
+  assert.equal(tested.config.autoApply, true);
+  assert.equal(tested.config.autoWrite, true);
+  assert.equal(tested.config.bodyMode, "all");
+  assert.deepEqual(tested.config.bodyDomains, []);
   assert.doesNotMatch(JSON.stringify(tested), new RegExp(token));
-  await activate.click();
-  await eventually("enabled switch available", () => ai.locator("#aiEnabled").isEnabled());
-  await ai.locator("#aiEnabled").locator("..").click();
-  await eventually("AI enabled with review", async () => (await review()).ready);
-  await ai.locator("#aiBodyDomains").fill(host);
-  await ai.locator("#aiSitesForm button[type=submit]").click();
-  await eventually("domain consent saved", async () => (await send(ai, "AI_CONFIG_GET")).config?.bodyDomains.includes(host));
-  console.log("PASS synthetic provider test, profile activation and explicit opt-in");
+  await ai.locator("[data-action=edit]").click();
+  await ai.locator("#aiProfileKey").fill(rejectedToken);
+  await ai.locator("#aiProfileForm button[type=submit]").click();
+  await eventually("failed connection leaves the working profile active", async () =>
+    /rejected authorization|拒绝授权/i.test(await ai.locator("#aiProfileNotice").innerText()));
+  assert.deepEqual((await send(ai, "AI_CONFIG_GET")).config, tested.config);
+  await ai.locator("#aiCancelEdit").click();
+  // Exercise the existing classification-only preference on a connected profile.
+  assert.equal((await send(ai, "AI_CONFIG_UPDATE", { config: { autoOnSave: true, autoApply: false, autoWrite: false } })).ok, true);
+  console.log("PASS one-step connection, new-save opt-in, and preservation of a working profile after a failed edit");
 
   const singlePage = await openFixture("single");
   await saveFromPanel(singlePage);
@@ -338,7 +347,7 @@ async function smoke({ context, worker, id }, model) {
   assert.equal(model.forFixture("manual").length, 0);
   await manualPage.close();
   assert.equal((await configure({ askFolderOnSingle: false })).ok, true);
-  console.log("PASS saved before review, local body consent and manual destination priority");
+  console.log("PASS saved before review, open-page text without site setup, and manual destination priority");
 
   const batchPage = await openFixture("batch");
   const duplicate = await openFixture("batch", "?utm_source=smoke");
@@ -452,7 +461,11 @@ async function run() {
   }
 }
 
-run().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+module.exports = { eventually, launchBrowser, send, stopWorker };
+
+if (require.main === module) {
+  run().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

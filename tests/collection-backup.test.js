@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { webcrypto } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -33,7 +34,8 @@ const payload = {
   items: [
     page("repeat-youtube", "https://youtu.be/ss-ufzKALnI?t=15", { title: "Old video title", image: "local://repeat-youtube" }),
     page("old-id", "https://a.test/#/article/local", { title: "Old edit", image: "local://old-id", projectId: "local", savedAt: 5 }),
-    page("same-id", restoredUrl, { image: "local://same-id", projectId: "added-project", aiExcluded: true, aiRevision: 900 }),
+    page("same-id", restoredUrl, { image: "local://same-id", projectId: "added-project", aiExcluded: true, aiRevision: 900,
+      aiWriting: { identityRevision: "previous-device-stamp" } }),
     page("ambiguous", "https://b.test/one"),
     page("ambiguous", "https://b.test/two"),
     page("unfiled", "https://b.test/three", { projectId: "ghost" }),
@@ -51,14 +53,14 @@ let nextId = 0;
 let receive;
 const event = { addListener() {} };
 const context = vm.createContext({
-  URL,
+  AbortController, TextEncoder, URL,
   importScripts: (...files) => files.forEach(load),
   fetch: async (request) => {
     assert.equal(request, file);
     fetches += 1;
     return { ok: true, json: async () => structuredClone(availableFile) };
   },
-  crypto: { randomUUID: () => `new-id-${++nextId}` },
+  crypto: { randomUUID: () => `new-id-${++nextId}`, subtle: webcrypto.subtle },
   chrome: {
     runtime: {
       id: "lateron", getURL: (path) => extension + path, onInstalled: event, onStartup: event,
@@ -87,18 +89,72 @@ function load(filename) {
   vm.runInContext(fs.readFileSync(path.join(root, filename), "utf8"), context, { filename });
 }
 const plain = (value) => JSON.parse(JSON.stringify(value));
+const send = (message, from) => new Promise((resolve) => {
+  assert.equal(receive(message, from, resolve), true);
+});
+const importFile = (commit = false) => send({ type: "IMPORT_COLLECTION_BACKUP", file, commit }, sender);
+
+async function verifyDelayedQuickWrite() {
+  const id = "handwritten";
+  const original = page(id, "https://writing.test/article", {
+    title: "Handwritten title", description: "Saved article summary", source: "writing.test", savedAt: 100, titleEdited: true
+  });
+  store.laterOnItems.push(original);
+  availableFile = { type: "lateron-backup", version: 3, items: [original] };
+  let captures = 0;
+  let requests = 0;
+  const generatedTitle = "New title from model";
+  context.LaterOnAIBody = { async forWriting() { captures++; } };
+  context.LaterOnAIModel = {
+    async getConfig() { return { enabled: true, revision: 1, activeId: "fixture", profiles: [{ id: "fixture", tested: true }] }; },
+    blocked: () => false,
+    projectDefinition: () => null,
+    hasWritingEvidence: () => true,
+    async classify() { requests++; return { writing: { title: generatedTitle } }; }
+  };
+  const panel = { id: "lateron", url: `${extension}sidepanel.html`, origin: extension.slice(0, -1) };
+  const contexts = [{ documentUrl: panel.url, documentOrigin: panel.origin }];
+  let authorize;
+  context.chrome.runtime.getContexts = () => new Promise((resolve) => { authorize = resolve; });
+  const quickWrite = (item) => send({ type: "AI_QUICK_WRITE", itemId: item.id, overwriteHandwritten: true, expected: {
+    url: item.url, savedAt: item.savedAt, source: item.source, kind: item.kind, generation: 0,
+    ...context.LaterOnWriting.snapshot(item)
+  } }, panel);
+
+  // Native side panels can await getContexts before the original request enters the writer queue.
+  const delayed = quickWrite(original);
+  assert.equal(typeof authorize, "function");
+  assert.equal((await send({ type: "MUTATE_ITEMS", operation: "delete", ids: [id] },
+    { id: "lateron", url: `${extension}library.html`, frameId: 0 })).affected, 1);
+  assert.deepEqual(plain((await importFile(true)).summary), { added: 1, projects: 0, duplicates: 0, skipped: 0, remapped: 0 });
+  const readRestored = () => store.laterOnItems.find((item) => item.id === id);
+  authorize(contexts);
+  assert.deepEqual(plain(await delayed), { success: false, code: "STALE" });
+  await context.LaterOnAIJobs.wake();
+  assert.equal(captures, 0);
+  assert.equal(requests, 0);
+  assert.equal(readRestored().title, original.title);
+
+  context.chrome.runtime.getContexts = async () => contexts;
+  assert.equal((await quickWrite(readRestored())).queued, 1);
+  const deadline = Date.now() + 2000;
+  while (readRestored().title !== generatedTitle && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(readRestored().title, generatedTitle);
+  assert.equal(captures, 1);
+  assert.equal(requests, 1);
+}
+
 async function run() {
   load("background.js");
-  const importFile = (commit = false) => new Promise((resolve) => {
-    assert.equal(receive({ type: "IMPORT_COLLECTION_BACKUP", file, commit }, sender, resolve), true);
-  });
 
   const before = structuredClone(store);
+  const originalIdCount = nextId;
   const preview = await importFile();
   assert.equal(preview.ok, true);
   assert.deepEqual(plain(preview.summary), { added: 2, projects: 1, duplicates: 2, skipped: 3, remapped: 1 });
   assert.deepEqual(store, before);
   assert.equal(writes, 0);
+  assert.equal(nextId, originalIdCount, "preview does not allocate local identities");
   const priorFetches = fetches;
   assert.equal((await context.LaterOnCollectionBackup.importFile({ file }, { ...sender, url: "https://host.test/" })).ok, false);
   assert.equal((await context.LaterOnCollectionBackup.importFile({ file: "https://host.test/file" }, sender)).ok, false);
@@ -117,6 +173,7 @@ async function run() {
   assert.notEqual(restored.id, "same-id");
   assert.equal(restored.aiExcluded, true, "a private save remains excluded after restoring");
   assert.equal(restored.aiRevision, undefined, "a previous device's operation versions never restore");
+  assert.match(restored.aiWriting.identityRevision, /^new-id-\d+$/);
   assert.equal(restored.image, `local://${restored.id}`);
   assert.equal(store.laterOnItems.find((item) => item.id === "same-id").title, "Local edit");
   assert.equal(store.laterOnItems.find((item) => item.id === "unfiled").projectId, null);
@@ -130,10 +187,12 @@ async function run() {
   assert.deepEqual(store.laterOnOrder, { all: ["recent", "same-id", "youtube", restored.id], local: ["same-id"], "added-project": [restored.id] });
 
   const imported = structuredClone(store);
+  const importedIdCount = nextId;
   const retry = await importFile(true);
   assert.equal(retry.summary.added, 0);
   assert.deepEqual(store, imported);
   assert.equal(writes, 1);
+  assert.equal(nextId, importedIdCount, "duplicates do not allocate new local identities");
 
   availableFile = { items: [page("legacy", "https://legacy.test/", { read: true, image: cover })] };
   rejectNextWrite = true;
@@ -154,6 +213,18 @@ async function run() {
   assert.equal(store.laterOnReadingPositions[store.laterOnItems.at(-1).id], undefined);
   availableFile = { type: "lateron-backup", version: 1, items: [page("v1", "https://legacy.test/first")] };
   assert.equal((await importFile(true)).summary.added, 1);
+
+  const summary = "The original article summary from an older version.";
+  for (const version of [1, 2, 3, 4]) {
+    const id = `summary-v${version}`;
+    availableFile = { type: "lateron-backup", version, items: [
+      page(id, `https://legacy.test/${id}`, { description: version % 2 ? "暂无摘要" : "", summary }),
+      page(`${id}-clear`, `https://legacy.test/${id}/clear`, { description: "", descriptionEdited: true, summary }),
+      page(`${id}-new`, `https://legacy.test/${id}/new`, { description: "Current article summary", summary })
+    ] };
+    assert.equal((await importFile(true)).summary.added, 3);
+    assert.deepEqual(store.laterOnItems.slice(-3).map(item => item.description), [summary, "", "Current article summary"]);
+  }
 
   availableFile = { ...payload, version: 99 };
   assert.equal((await importFile()).ok, false);
@@ -187,7 +258,8 @@ async function run() {
   assert.equal(store.laterOnProjects[2].name, "First");
   await context.toggleProjectPin("restored-pin");
   assert.deepEqual(store.laterOnProjects.map((project) => project.id), ["invalid-rank", "restored-pin", "first", "middle", "last"]);
-  console.log("PASS backup validation, isolated preview, serialized merge, and idempotent restore");
+  await verifyDelayedQuickWrite();
+  console.log("PASS backup validation, isolated preview, serialized merge, idempotent restore, and delayed quick writing");
 }
 
 run().catch((error) => {

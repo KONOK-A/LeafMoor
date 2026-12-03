@@ -83,7 +83,9 @@
   let titleEl = null;
   let messageEl = null;
   let fieldsEl = null;
+  let extraEl = null;
   let coverEl = null;
+  let coverUploading = false;
   let coverValue = "";       // 封面区当前的值：data URL（上传了）或 ""（没封面/已移除）
   let picksEl = null;        // 封面组合区（只有调用方给了备选封面才显示）
   let pickStrip = null;
@@ -121,10 +123,11 @@
       '    <span class="lod-icon" aria-hidden="true"></span>',
       '    <div class="lod-copy">',
       '      <h2 class="lod-title"></h2>',
-      '      <p class="lod-message"></p>',
+      '      <p class="lod-message" aria-live="polite"></p>',
       '    </div>',
       '  </div>',
       '  <div class="lod-fields" hidden></div>',
+      '  <div class="lod-extra" hidden></div>',
       '  <div class="lod-cover" hidden></div>',
       '  <div class="lod-picks" hidden></div>',
       '  <p class="lod-hint"></p>',
@@ -141,6 +144,7 @@
     titleEl = host.querySelector(".lod-title");
     messageEl = host.querySelector(".lod-message");
     fieldsEl = host.querySelector(".lod-fields");
+    extraEl = host.querySelector(".lod-extra");
     coverEl = host.querySelector(".lod-cover");
     picksEl = host.querySelector(".lod-picks");
     hintEl = host.querySelector(".lod-hint");
@@ -164,9 +168,12 @@
       settleWith(false);
       return;
     }
-    const focusables = [...fieldInputs.map((entry) => entry.el), ...pickButtons(), cancelBtn, okBtn]
-      .filter((element) => element && !element.hidden);
     if (event.key === "Tab") {
+      const focusables = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary")]
+        .filter((element) => {
+          const closedDetails = element.closest("details:not([open])");
+          return !element.closest("[hidden]") && (!closedDetails || closedDetails.firstElementChild === element);
+        });
       if (!focusables.length) return;
       const index = focusables.indexOf(document.activeElement);
       const next = event.shiftKey
@@ -177,10 +184,9 @@
       return;
     }
     if (event.key === "Enter") {
-      // 焦点已经在按钮上时交给按钮自己处理，避免触发两次
-      // （封面区的「上传图片 / 移除封面」、封面组合里的每张缩略图都是按钮）。
+      // 按钮、链接和折叠区标题按回车时由浏览器处理。
       const active = document.activeElement;
-      if (active?.tagName === "BUTTON") return;
+      if (active?.matches("button, a[href], summary")) return;
       // 多行输入框里回车 = 换行（写摘要时要分段）；想直接保存按 ⌘/Ctrl + 回车。
       if (active?.tagName === "TEXTAREA" && !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
@@ -231,6 +237,7 @@
     coverEl.replaceChildren();
     resetPicks();
     coverValue = config?.value || "";
+    coverUploading = false;
     if (!config) { coverEl.hidden = true; return; }
     coverEl.hidden = false;
     let custom = !config.derived;   // 预览里的这张图，是不是用户自己定的封面
@@ -294,6 +301,7 @@
       fileInput.value = "";
       if (!file) return;
       if (file.size > COVER_MAX_BYTES) { note.textContent = t("imageTooLarge"); return; }
+      coverUploading = true;
       pickBtn.disabled = true;
       pickBtn.textContent = t("processing");
       note.textContent = t("compressing");
@@ -305,6 +313,7 @@
       } catch (error) {
         note.textContent = error?.message || t("imageProcessFailed");
       } finally {
+        coverUploading = false;
         pickBtn.disabled = false;
         pickBtn.textContent = t("uploadImage");
       }
@@ -537,11 +546,25 @@
 
     host.dataset.tone = config.tone === "danger" ? "danger" : "default";
     renderFields(config.fields);
+    extraEl.replaceChildren();
+    okBtn.disabled = false;
+    const setCopy = ({ title, message }) => {
+      if (current !== config) return;
+      titleEl.textContent = title;
+      messageEl.textContent = message;
+      messageEl.hidden = !message;
+    };
+    setCopy(config);
+    config.renderExtra?.(extraEl, {
+      inputs: Object.fromEntries(fieldInputs.map(({ name, el }) => [name, el])),
+      isOpen: () => current === config,
+      setSaving: (saving) => { if (current === config) okBtn.disabled = saving; },
+      coverChanged: () => Boolean(config.cover && (coverUploading || coverValue !== (config.cover.value || ""))),
+      setCopy
+    });
+    extraEl.hidden = !extraEl.childElementCount;
     renderCover(config.cover);
     iconEl.innerHTML = ICONS[config.tone] || ICONS.question;
-    titleEl.textContent = config.title;
-    messageEl.textContent = config.message;
-    messageEl.hidden = !config.message;
     okBtn.textContent = config.confirmText;
     cancelBtn.textContent = config.cancelText;
     cancelBtn.hidden = !config.cancelable;
@@ -568,7 +591,7 @@
   }
 
   function settleWith(result) {
-    if (!settle) return;
+    if (!settle || (result && okBtn.disabled)) return;
     const done = settle;
     const resolved = current;
     // 表单模式不返回布尔值，而是 { ok, values } —— 调用方要拿到用户填的内容。

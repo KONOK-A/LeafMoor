@@ -35,21 +35,25 @@
       projects: "Choose a project", newProject: "New project name", cancel: "Cancel", moveTitle: "Move this save to which project?",
       saveTitle: "Add to which project?", saveSingleTitle: "Add this page to which project?",
       singleSaved: "This page is already added — confirming will move it to the selected project", singleNew: "Choose a project to add this page",
+      singleWriting: "Choose a project. AI will draft a title and summary.",
       batchSaved: (total, saved) => `${total} tabs, including ${saved} already added — confirming will move them to the selected project`,
       batchNew: (total) => `${total} tabs — choose a project to start adding them`, pages: (n) => `View the ${n} pages to be added`,
       newMove: "Type a new project name and press Enter to move", newSave: "Type a new project name and press Enter to add", inbox: "Inbox",
       processing: "Working…", createMove: (name) => `Create “${name}” and move`, createSave: (name) => `Create “${name}” and add`,
       moveTo: (name) => `Move to “${name}”`, saveTo: (name) => `Add to “${name}”`, createFailed: "Couldn’t create the project. Try again.",
+      justSaveTo: (name) => `Just add to “${name}”`, justCreateSave: (name) => `Create “${name}” and just add`,
       failed: "Something went wrong. Try again."
     } : {
       projects: "选择项目", newProject: "新建项目名称", cancel: "取消", moveTitle: "把这篇放到哪个项目？",
       saveTitle: "添加到哪个项目？", saveSingleTitle: "把这个网页添加到哪个项目？",
       singleSaved: "这个网页已经添加过——确认后会一并移进你选的项目", singleNew: "选好项目后就会添加这个网页",
+      singleWriting: "选好项目后，AI 会为网页撰写标题和摘要。",
       batchSaved: (total, saved) => `共 ${total} 个标签页，其中 ${saved} 个已经添加过——确认后会一并移进你选的项目`,
       batchNew: (total) => `共 ${total} 个标签页，选好项目后就会开始添加`, pages: (n) => `查看将要添加的 ${n} 个网页`,
       newMove: "输入新项目名，回车直接移入", newSave: "输入新项目名，回车直接添加进去", inbox: "等待整理",
       processing: "正在处理…", createMove: (name) => `新建「${name}」并移入`, createSave: (name) => `新建「${name}」并添加`,
       moveTo: (name) => `移动到「${name}」`, saveTo: (name) => `添加到「${name}」`, createFailed: "新建项目失败，请重试。",
+      justSaveTo: (name) => `仅添加到「${name}」`, justCreateSave: (name) => `新建「${name}」并仅添加`,
       failed: "操作失败，请重试。"
     };
 
@@ -109,6 +113,9 @@
             <input class="lon-new-input" maxlength="28" placeholder="" aria-label="${copy.newProject}" />
           </div>
         </div>
+        <div class="lon-ai-options" hidden>
+          <button type="button" class="lon-writing"></button>
+        </div>
         <footer class="lon-foot">
           <button type="button" class="lon-ghost">${copy.cancel}</button>
           <button type="button" class="lon-ghost lon-alternative" hidden></button>
@@ -129,11 +136,18 @@
     const newForm = $(".lon-new");
     const newInput = $(".lon-new-input");
     const confirmBtn = $(".lon-primary");
-    const cancelBtn = $(".lon-ghost");
+    const cancelBtn = $(".lon-foot .lon-ghost");
     const alternative = $(".lon-alternative");
+    const writing = $(".lon-writing");
     if (data.alternative) {
       alternative.hidden = false;
       alternative.textContent = data.alternative.label;
+    }
+    if (data.writing) {
+      const options = $(".lon-ai-options");
+      if (data.alternative) options.append(alternative);
+      options.hidden = false;
+      writing.textContent = data.writing.label;
     }
 
     // 标题 / 摘要 / 页面清单：浮层（改卡片项目）和整屏弹窗（收藏网页）文案不同。
@@ -147,7 +161,7 @@
       $(".lon-title").textContent = copy.saveTitle;
       if (single) {
         $(".lon-title").textContent = copy.saveSingleTitle;
-        summaryEl.textContent = savedCount > 0 ? copy.singleSaved : copy.singleNew;
+        summaryEl.textContent = savedCount > 0 ? copy.singleSaved : data.writeSingle ? copy.singleWriting : copy.singleNew;
         pageDetails.hidden = pages.length === 0;
         pageDetails.open = pages.length === 1;
       } else {
@@ -180,15 +194,11 @@
     };
     const applyLabel = () => {
       const name = pendingNewName();
-      if (name) {
-        confirmBtn.textContent = busy
-          ? copy.processing
-          : (isPopover ? copy.createMove(name) : copy.createSave(name));
-      } else {
-        confirmBtn.textContent = busy
-          ? copy.processing
-          : (isPopover ? copy.moveTo(selectedName()) : copy.saveTo(selectedName()));
-      }
+      const add = data.writing ? copy.justSaveTo : copy.saveTo;
+      const create = data.writing ? copy.justCreateSave : copy.createSave;
+      if (busy) confirmBtn.textContent = copy.processing;
+      else if (name) confirmBtn.textContent = isPopover ? copy.createMove(name) : create(name);
+      else confirmBtn.textContent = isPopover ? copy.moveTo(selectedName()) : add(selectedName());
     };
 
     // 没有封面时的占位缩略图：用项目名首字做一个色块，视觉上仍是「图板缩略图」而不是文件夹。
@@ -316,6 +326,7 @@
       if (!folders.some((folder) => folder.id === project.id)) {
         folders = [...folders, { id: project.id, name: project.name, count: 0 }];
       }
+      newInput.value = "";
       selected = project.id;
       renderFolders();
       return { ok: true, projectId: project.id };
@@ -362,9 +373,10 @@
     // 键盘事件统一在捕获阶段处理：比页面自己的快捷键听得早，抢得到；
     // 用 composedPath 判断焦点是否在浮层的输入框里（Shadow DOM 里的 target 会被重定向）。
     const typingInInput = (event) => event.composedPath().includes(newInput);
+    const confirmationOpen = () => data.alternative?.isOpen?.() || data.writing?.isOpen?.();
 
     function onKeydown(event) {
-      if (closed || data.alternative?.isOpen?.()) return;
+      if (closed || confirmationOpen()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -373,7 +385,8 @@
       }
       if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
       if (typingInInput(event)) return;
-      if (event.composedPath().includes(alternative) && (event.key === "Enter" || event.key === " ")) return;
+      if ((event.key === "Enter" || event.key === " ") &&
+          event.composedPath().some((element) => element === alternative || element === writing)) return;
       if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
@@ -385,7 +398,7 @@
     }
 
     function onKeyup(event) {
-      if (closed || data.alternative?.isOpen?.() || typingInInput(event)) return;
+      if (closed || confirmationOpen() || typingInInput(event)) return;
       event.stopPropagation();
     }
 
@@ -420,6 +433,13 @@
     cancelBtn.addEventListener("click", cancel);
     alternative.addEventListener("click", () => {
       if (!busy && !closed) data.alternative?.open();
+    });
+    writing.addEventListener("click", () => {
+      if (busy || closed || !data.writing) return;
+      data.writing.open(pendingNewName() || selectedName(), async () => {
+        const target = await resolveProjectId();
+        return target.ok ? data.writing.confirm(target.projectId) : target;
+      });
     });
     $(".lon-backdrop").addEventListener("click", cancel);
 
@@ -554,13 +574,14 @@
       .lon-new-input:focus { border-color: var(--lon-accent); box-shadow: 0 0 0 3px rgba(255,92,53,.14); }
 
       .lon-hint { margin: 0; color: var(--lon-subtle); font-size: 11.5px; text-align: center; }
-      .lon-foot { display: flex; gap: 10px; }
-      .lon-foot button {
+      .lon-foot, .lon-ai-options { display: flex; gap: 10px; }
+      .lon-ai-options[hidden] { display: none; }
+      .lon-foot button, .lon-ai-options button {
         border-radius: 14px; padding: 12px; font-family: inherit; font-size: 13.5px; cursor: pointer;
         transition: filter .15s, background .15s, transform .12s;
       }
-      .lon-ghost { flex: 1; border: 1px solid var(--lon-line); background: transparent; color: var(--lon-ink); font-weight: 650; }
-      .lon-ghost:hover { background: var(--lon-soft); }
+      .lon-ghost, .lon-writing { flex: 1; border: 1px solid var(--lon-line); background: transparent; color: var(--lon-ink); font-weight: 650; }
+      .lon-ghost:hover, .lon-writing:hover { background: var(--lon-soft); }
       .lon-primary {
         flex: 1.7; border: 0; background: linear-gradient(140deg, #ff7a52, #ff4f2e);
         color: #fff; font-weight: 750; box-shadow: var(--lon-btn-shadow);

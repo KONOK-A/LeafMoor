@@ -104,6 +104,7 @@ async function exportFile() {
     window.URL.createObjectURL = (value) => { blob = value; return file; };
     window.URL.revokeObjectURL = () => {};
     window.HTMLAnchorElement.prototype.click = () => {};
+    window.eval(source("ai-writing.js"));
     window.eval(source("settings.js"));
     await tick();
     window.document.querySelector("#exportBtn").click();
@@ -178,7 +179,40 @@ async function run() {
   assert(!store.laterOnOrder.all.includes(restored.id) && !store.laterOnOrder.all.includes("other"));
   assert.deepEqual(store.laterOnReadingPositions, { shared: 230 });
 
-  console.log("PASS tab pack backup, reimport, project mutations and reading-position exclusion");
+  const writer = context.LaterOnWriting;
+  const sourcePage = { id: "drafted", url: "https://writing.example.com/guide",
+    title: "Source title", description: "Source summary", projectId: null, savedAt: 100 };
+  const drafted = writer.apply(sourcePage, { title: "AI 标题", description: "AI 摘要" }, writer.snapshot(sourcePage));
+  store.laterOnItems = [drafted, pack("pack-to-keep", tabs)];
+  await library({ type: "MUTATE_ITEMS", operation: "update", ids: ["drafted"], patch: { description: "My note", descriptionEdited: true } });
+  store.laterOnAIJobs = [{ body: "private-test-sentinel" }];
+  backup = await exportFile();
+  assert.equal(backup.version, 5);
+  assert.deepEqual(backup.items[0].aiWriting, {
+    title: { original: "Source title", origin: "page", source: "ai" },
+    description: { original: "Source summary", origin: "page", source: "manual" }
+  });
+  assert.ok(!JSON.stringify(backup).includes("private-test-sentinel"));
+  assert.ok(!Object.hasOwn(backup.items[0], "aiRevision"));
+  store.laterOnItems = [];
+  assert.equal((await importFile(true)).summary.added, 2);
+  const importedPage = store.laterOnItems.find(item => item.id === "drafted");
+  assert.equal(importedPage.title, "AI 标题");
+  assert.equal(importedPage.description, "My note");
+  assert.equal(importedPage.descriptionEdited, true);
+  const { identityRevision, ...provenance } = importedPage.aiWriting;
+  assert.equal(typeof identityRevision, "string");
+  assert.deepEqual(provenance, backup.items[0].aiWriting);
+  const importedPack = store.laterOnItems.find(item => item.id === "pack-to-keep");
+  assert.deepEqual(importedPack.tabs, tabs);
+  assert.equal(importedPack.aiWriting, undefined);
+  const reexported = await exportFile();
+  assert.deepEqual(reexported.items.find(item => item.id === "drafted").aiWriting, provenance);
+  const restoredTitle = writer.restore(importedPage, ["title"]);
+  assert.equal(restoredTitle.title, "Source title");
+  assert.equal(restoredTitle.description, "My note");
+  assert.equal((await importFile(true)).summary.duplicates, 2);
+  console.log("PASS tab pack and writing-provenance backups, reimport, project mutations and reading-position exclusion");
 }
 
 run().catch((error) => { console.error(error); process.exitCode = 1; });

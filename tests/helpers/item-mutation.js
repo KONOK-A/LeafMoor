@@ -4,6 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const { webcrypto } = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname, '../../collection-storage.js'), 'utf8');
+const writing = fs.readFileSync(path.join(__dirname, '../../ai-writing.js'), 'utf8');
 
 module.exports = function install(window) {
   if (!window.chrome?.runtime || window.__itemMutationMock) return;
@@ -15,6 +16,7 @@ module.exports = function install(window) {
     COLLECTION_GENERATION_KEY: 'laterOnCollectionGeneration', DIAG_KEY: 'laterOnDiag',
     invalidatePendingSaves: async () => {}
   });
+  vm.runInContext(writing, context);
   vm.runInContext(source, context);
   const handlers = {
     MUTATE_ITEMS: message => context.mutateItems(message),

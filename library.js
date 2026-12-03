@@ -1,4 +1,5 @@
 const STORAGE_KEY = "laterOnItems";
+const COLLECTION_GENERATION_KEY = "laterOnCollectionGeneration";
 const PROJECTS_KEY = "laterOnProjects";
 const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
 const SETTINGS_KEY = "laterOnSettings";
@@ -26,6 +27,7 @@ const COVERS_KEY = "laterOnCovers";
 const PIN_FILL_PATH = "M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z";
 let items = [];
 let collectionRevision = 0;
+let collectionGeneration = 0;
 let projects = [];
 let indexedProjects = null;
 let projectsById = new Map();
@@ -59,7 +61,9 @@ let dragPreview = null;
 let drag = null;
 let dragHomeFrame = null;   // 原位置留下的那个空虚线框（绝对定位浮层，不占格子）
 let selectMode = false;
+let selectionContextRevision = 0;
 let restoringTabPacks = false;
+let fillingXPosts = false;
 const selectedIds = new Set();
 let visibleItems = [];
 let visibleItemIds = new Set();
@@ -98,6 +102,13 @@ const aiReviewHistory = document.querySelector("#aiReviewHistory");
 const aiReviewPreviewButton = document.querySelector("#aiPreviewMoves");
 const aiReviewSelectButton = document.querySelector("#aiSelectPages");
 const aiReviewEnqueueButton = document.querySelector("#bulkAIReview");
+const aiWritingEntry = document.querySelector("#openAIWriting");
+const aiWritingActivity = document.querySelector("#aiWritingActivity");
+const aiWritingProgress = document.querySelector("#aiWritingProgress");
+const aiWritingMessage = document.querySelector("#aiWritingMessage");
+const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry);
+const aiWritingEnqueue = document.querySelector("#bulkAIWrite");
+const fillXPostsButton = document.querySelector("#bulkFillXPost");
 let aiState = null;
 let aiReviewSession = null;
 let aiRefreshInFlight = false;
@@ -107,6 +118,9 @@ let aiMovePreview = [];
 const aiProjectChoices = new Map();
 let aiLatestBatchId = null;
 let aiBusy = false;
+let aiWritingBusy = false;
+let latestWritingBatch = null;
+let cancelWritingConfirmation = null;
 const tr = (key, vars) => {
   if (window.LaterOnI18n?.t) return window.LaterOnI18n.t(key, vars);
   const fallback = {
@@ -203,7 +217,8 @@ function normalizeItems(list) {
     if (!it) return it;
     const status = isTabPack(it) ? "unread" : it.status || (it.read ? "done" : "unread");
     const doneAt = status === "done" ? (Number(it.doneAt) || Date.now()) : null;
-    return { ...it, status, doneAt };
+    const description = globalThis.LaterOnWriting?.description?.(it);
+    return { ...it, ...(description === undefined ? {} : { description }), status, doneAt };
   });
 }
 
@@ -252,6 +267,7 @@ function normalizeFilter(value) {
 // 搜索是临时查看状态；切换项目或移动收藏后离开搜索结果，避免旧关键词继续过滤新页面。
 function clearSearch() {
   clearTimeout(searchTimer);
+  if (query || searchInput?.value) changeSelectionContext();
   if (searchInput?.value) searchInput.value = "";
   query = "";
 }
@@ -266,6 +282,7 @@ function syncFilterButtons() {
 async function setFilter(value) {
   const next = normalizeFilter(value);
   if (next === filter) { syncFilterButtons(); return; }
+  changeSelectionContext();
   filter = next;
   syncFilterButtons();
   render();
@@ -285,11 +302,12 @@ async function init() {
   await window.LaterOnI18n?.getLanguage();
   window.LaterOnI18n?.applyStatic();
   const [result, activeTabs] = await Promise.all([
-    chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY, ...(aiReview?.updateKeys || [])]),
+    chrome.storage.local.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY, ...(aiReview?.updateKeys || [])]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
   const migrated = await migrateLegacyItems(result[STORAGE_KEY]);
+  collectionGeneration = result[COLLECTION_GENERATION_KEY] ?? 0;
   items = normalizeItems(migrated || result[STORAGE_KEY]);
   projects = sortPinnedFirst(result[PROJECTS_KEY] || []);
   orders = result[ORDER_KEY] || {};
@@ -340,11 +358,15 @@ async function init() {
   libraryWindowId = activeTabs[0]?.windowId || null;
   render();
   renderProjects();
-  if (aiReview?.updateKeys.some((key) => result[key])) void refreshAIReview();
+  if (launchParams.get("aiWriting") === "1" && aiReview) openAIReview("", "writing");
+  else if (aiReview?.updateKeys.some((key) => result[key])) void refreshAIReview();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY])) {
+  if (area === "local" && changes[COLLECTION_GENERATION_KEY]) {
+    collectionGeneration = changes[COLLECTION_GENERATION_KEY].newValue ?? 0;
+  }
+  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY])) {
     collectionRevision++;
     if (changes[STORAGE_KEY]) items = normalizeItems(changes[STORAGE_KEY].newValue || []);
     if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
@@ -357,6 +379,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     // 自己点击导航时本地状态已经先更新；别让随后到达的 storage 回声把首页标题
     // 从 slogan 又改回「全部项目」。只有另一个视图真正切换了范围才接管。
     if (nextProject !== activeProject) {
+      changeSelectionContext();
       activeProject = nextProject;
       pageTitleMode = "section";
       renderProjects();
@@ -380,13 +403,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[FILTER_KEY]) {
     // 侧栏那边切了筛选 → 这边跟着切（反过来同理）。自己写的值不会变，自然被这个判断挡掉。
     const next = normalizeFilter(changes[FILTER_KEY].newValue);
-    if (next !== filter) { filter = next; syncFilterButtons(); render(); }
+    if (next !== filter) {
+      changeSelectionContext();
+      filter = next;
+      syncFilterButtons();
+      render();
+    }
   }
   if (area !== "local" || !aiReview) return;
   const open = aiReviewDialog?.open;
   const reviewChanged = aiReview.updateKeys.some((key) => changes[key]);
-  // 功能已启用且弹窗关闭时，任务进度不会改变入口或批量按钮。
+  // 整理进度只在对话框里展示，拟写进度还出现在收藏库页面上。
   if (changes.laterOnAIRevision || (reviewChanged && (open || !aiState?.enabled || aiRefreshInFlight)) ||
+      aiReview.writingActivityChanged(changes) ||
       (open && (changes[STORAGE_KEY] || changes[PROJECTS_KEY]))) void refreshAIReview();
 });
 
@@ -408,12 +437,21 @@ async function refreshAIReview() {
       }
       if ((summaryOnly && aiReviewDialog?.open) || session !== aiReviewSession) continue;
       if (next?.success) {
+        const readyChanged = aiState?.ready !== next.ready;
         aiState = next;
+        latestWritingBatch = next.latestWritingBatch || next.batches?.find((batch) => batch.kind === "writing") || null;
+        if (readyChanged) {
+          for (const item of visibleItems) {
+            const card = cardMap.get(item.id);
+            if (card) window.LaterOnWritingUI?.updateQuickActions(card, item, next.ready && safeTarget(item.url));
+          }
+        }
         if (!summaryOnly) session.loaded = true;
       } else if (!summaryOnly && !session.loaded) {
         session.error = aiReview.errorMessage(next?.code);
       }
       syncAIReviewControls();
+      aiWritingNotice?.update(latestWritingBatch);
       renderAIReview();
     } while (aiRefreshPending);
   } finally {
@@ -430,12 +468,20 @@ function syncAIReviewControls(selection = selectedIds.size ? selectedItemsInView
   aiReviewEntry.textContent = tr(enabled ? "aiReview" : "aiReviewHistoryOnly");
   aiReviewEnqueueButton.hidden = !inInbox || !enabled || !aiState?.ready || !selection.some((item) => !item.projectId && !isTabPack(item) && safeTarget(item.url));
   aiReviewEnqueueButton.disabled = aiBusy;
-  if (!aiReviewDialog?.open) return;
+  aiWritingEnqueue.hidden = !aiState?.ready;
+  aiWritingEnqueue.disabled = aiWritingBusy || !selection.some((item) =>
+    safeTarget(item.url) && window.LaterOnWritingUI?.canQuickWrite(item, true));
+  if (!aiReviewDialog?.open || aiReviewMode === "writing") return;
   if (aiReviewEntry.hidden) aiReviewDialog.close();
   else if (!enabled && aiReviewMode !== "history") {
     setAIReviewMode("history");
     aiReviewClose.focus({ preventScroll: true });
   }
+}
+
+async function reportQuickWriting(type, result) {
+  aiWritingNotice?.report(type, result);
+  await refreshAIReview();
 }
 
 function aiJobNeedsReview(job) {
@@ -474,15 +520,15 @@ function setAIReviewMode(mode) {
   renderAIReview();
 }
 
-function openAIReview(message = "") {
-  if (!aiReviewEntry || aiReviewEntry.hidden || !aiReviewDialog) return;
+function openAIReview(message = "", mode = aiState?.enabled ? "pending" : "history") {
+  if (!aiReviewDialog || (mode !== "writing" && (!aiReviewEntry || aiReviewEntry.hidden))) return;
   aiReviewStatus.textContent = message;
   if (!aiReviewDialog.open) {
     aiReviewSession = { loaded: false };
     aiProjectChoices.clear();
     aiReviewDialog.showModal();
   }
-  setAIReviewMode(aiState?.enabled ? "pending" : "history");
+  setAIReviewMode(mode);
   void refreshAIReview();
 }
 
@@ -492,17 +538,23 @@ function renderAIReview() {
   const enabled = aiState?.enabled;
   const history = aiReviewMode === "history";
   const preview = aiReviewMode === "preview";
-  aiReviewTitle.textContent = tr(enabled ? "aiReview" : "aiReviewHistoryOnly");
-  aiReviewPending.hidden = !enabled;
-  aiReviewHistory.hidden = !enabled;
-  aiReviewPending.setAttribute("aria-pressed", String(!history && !preview));
+  const writing = aiReviewMode === "writing";
+  aiReviewTitle.textContent = tr(writing ? "aiQuickHistoryTitle" : enabled ? "aiReview" : "aiReviewHistoryOnly");
+  aiReviewPending.hidden = writing || !enabled;
+  aiReviewHistory.hidden = writing || !enabled;
+  aiReviewPending.setAttribute("aria-pressed", String(aiReviewMode === "pending"));
   aiReviewHistory.setAttribute("aria-pressed", String(history));
   syncAIMovePreviewButton();
-  aiReviewSelectButton.hidden = history || preview || !enabled || !aiState?.ready;
+  aiReviewSelectButton.hidden = aiReviewMode !== "pending" || !enabled || !aiState?.ready;
   const loading = !aiReviewSession.loaded && !aiReviewSession.error;
   aiReviewContent.setAttribute("aria-busy", String(aiBusy || loading));
   if (!aiReviewSession.loaded) {
     replaceContent(aiReviewContent, [element("p", "ai-review-intro", aiReviewSession.error || tr("loading"))], aiReviewClose);
+    return;
+  }
+
+  if (writing) {
+    renderAIWritingHistory();
     return;
   }
 
@@ -531,10 +583,11 @@ function renderAIReview() {
   const nodes = [];
   if (history) nodes.push(element("p", "ai-review-intro", tr("aiReviewRetention")));
   else if (!aiState?.ready) nodes.push(element("p", "ai-review-intro", tr("aiReviewNotReady")));
-  const jobs = (aiState?.jobs || []).filter(history ? aiJobShowsHistory : aiJobNeedsReview);
-  const batches = (aiState?.batches || []).filter((batch) => history
+  const jobs = (aiState?.jobs || []).filter((job) => job.intent !== "quick-write" &&
+    (history ? aiJobShowsHistory(job) : aiJobNeedsReview(job)));
+  const batches = (aiState?.batches || []).filter((batch) => batch.kind !== "writing" && (history
     ? aiBatchShowsHistory(batch)
-    : batch.open || batch.queued || batch.running || batch.suggested || batch.id === aiLatestBatchId);
+    : batch.open || batch.queued || batch.running || batch.suggested || batch.id === aiLatestBatchId));
   for (const batch of batches) {
     const row = element("section", "ai-batch");
     const status = batch.open && batch.planned && !batch.cancelRequested ? "aiBatchPreparing" : "aiBatchProgress";
@@ -556,15 +609,50 @@ function renderAIReview() {
   replaceContent(aiReviewContent, nodes, !enabled ? aiReviewClose : history ? aiReviewHistory : aiReviewPending);
 }
 
+function renderAIWritingHistory() {
+  const { element, button, renderJob, replaceContent } = aiReview;
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const groups = new Map();
+  const nodes = [];
+  for (const batch of aiState?.batches || []) {
+    if (batch.kind !== "writing") continue;
+    const section = element("section", "ai-writing-batch");
+    const head = element("div", "ai-batch");
+    head.append(element("h3", "ai-job-status", aiReview.writingProgress(batch)));
+    if (batch.canUndoWriting) head.append(button(batch.total === 1 ? "aiQuickUndo" : "aiQuickUndoBatch", () => runAIReviewAction("AI_UNDO_QUICK_WRITE", {
+      batchId: batch.id
+    }), { disabled: aiBusy, focusKey: `${batch.id}-undo-writing` }));
+    section.append(head);
+    groups.set(batch.id, section);
+    nodes.push(section);
+  }
+  for (const job of aiState?.jobs || []) {
+    if (job.intent !== "quick-write") continue;
+    const row = renderJob({ ...job, canCancel: aiState.enabled && job.canCancel, canRetry: aiState.ready && job.canRetry }, {
+      item: byId.get(job.itemId), projectFor, onAction: runAIReviewAction, disabled: aiBusy, writingReady: aiState.ready,
+      onEdit(item, needsText) {
+        aiReviewDialog.close();
+        void editItem(item, { openWriting: needsText && aiState.ready });
+      }
+    });
+    const group = groups.get(job.batchId);
+    if (group) group.append(row);
+    else nodes.push(row);
+  }
+  if (!nodes.length) nodes.push(element("p", "ai-review-intro", tr("aiQuickNoHistory")));
+  replaceContent(aiReviewContent, nodes, aiReviewClose);
+}
+
 async function runAIReviewAction(type, payload) {
-  if (!aiReviewDialog.open || !aiReviewSession?.loaded || aiBusy || (!aiState?.enabled && type !== "AI_UNDO")) return;
+  const writingUndo = type === "AI_UNDO_QUICK_WRITE";
+  if (!aiReviewDialog.open || !aiReviewSession?.loaded || aiBusy || (!aiState?.enabled && type !== "AI_UNDO" && !writingUndo)) return;
   aiBusy = true;
   aiReviewStatus.textContent = "";
   aiReviewContent.setAttribute("aria-busy", "true");
   const result = await aiReview.send(type, payload);
   aiBusy = false;
   if (result?.success && type === "AI_APPLY_BULK") setAIReviewMode("pending");
-  aiReviewStatus.textContent = aiReview.actionMessage(type, result);
+  aiReviewStatus.textContent = writingUndo ? aiReview.writingMessage(type, result) : aiReview.actionMessage(type, result);
   await refreshAIReview();
 }
 
@@ -599,7 +687,80 @@ async function enqueueAISelection() {
   }
 }
 
+async function enqueueQuickWriting() {
+  if (aiWritingEnqueue.disabled || aiWritingEnqueue.hidden || !selectMode) return;
+  const revision = selectionContextRevision;
+  const stillSelected = () => selectionContextRevision === revision && searchInput.value.trim().toLowerCase() === query;
+  const selectionChanged = () => {
+    if (stillSelected()) return false;
+    showToast(tr("aiQuickSelectionChanged"), 3200);
+    return true;
+  };
+  if (selectionChanged()) return;
+  const selection = selectedItemsInViewOrder();
+  const itemIds = selection.map((item) => item.id);
+  aiWritingBusy = true;
+  syncAIReviewControls(selection);
+  try {
+    const preview = await aiReview.send("AI_PREVIEW_QUICK_WRITE", { itemIds });
+    if (selectionChanged()) return;
+    if (!preview?.success) {
+      await reportQuickWriting("AI_ENQUEUE_QUICK_WRITE", preview);
+      return;
+    }
+    const withHandwritten = preview.withHandwritten;
+    if (!preview.eligible && !withHandwritten?.eligible) {
+      aiWritingNotice?.show(tr("aiBulkWriteEmpty"));
+      return;
+    }
+    const confirmed = await window.LaterOnDialog.confirm({
+      confirmText: tr("aiBulkWriteConfirm"),
+      fields: withHandwritten ? [{ name: "overwriteHandwritten", type: "checkbox", label: tr("aiOverwriteHandwritten") }] : null,
+      renderExtra(_, { inputs, isOpen, setSaving, setCopy }) {
+        const overwrite = inputs.overwriteHandwritten;
+        const updatePreview = () => {
+          if (!stillSelected()) return;
+          const mode = overwrite?.checked ? withHandwritten : preview;
+          const counts = { total: preview.total, n: mode.eligible };
+          setCopy({ title: tr("aiQuickWrite"), message: tr("aiBulkWriteMessage", counts) });
+          setSaving(!mode.eligible || !mode.approval);
+        };
+        cancelWritingConfirmation = () => {
+          if (!isOpen()) return;
+          setSaving(true);
+          queueMicrotask(() => { if (isOpen()) window.LaterOnDialog.close(); });
+        };
+        if (!stillSelected()) cancelWritingConfirmation();
+        else updatePreview();
+        if (overwrite) {
+          overwrite.classList.add("ai-overwrite-handwritten");
+          overwrite.addEventListener("change", updatePreview);
+        }
+      }
+    });
+    cancelWritingConfirmation = null;
+    if (selectionChanged() || !(confirmed === true || confirmed?.ok)) return;
+    const overwrite = confirmed?.values?.overwriteHandwritten === true;
+    const mode = overwrite ? withHandwritten : preview;
+    if (!mode?.eligible || !mode.approval) return;
+    const result = await aiReview.send("AI_ENQUEUE_QUICK_WRITE", {
+      itemIds, approval: mode.approval, ...(overwrite && { overwriteHandwritten: true })
+    });
+    if (result?.queued && stillSelected()) {
+      finishBulkItems(selection);
+      if (!selectMode && document.activeElement === document.body) document.querySelector("#selectMode")?.focus();
+    }
+    await reportQuickWriting("AI_ENQUEUE_QUICK_WRITE", result);
+  } finally {
+    cancelWritingConfirmation = null;
+    aiWritingBusy = false;
+    syncAIReviewControls();
+  }
+}
+
 aiReviewEntry?.addEventListener("click", () => openAIReview());
+aiWritingEntry?.addEventListener("click", () => openAIReview("", "writing"));
+aiWritingEnqueue?.addEventListener("click", enqueueQuickWriting);
 aiReviewClose?.addEventListener("click", () => aiReviewDialog.close());
 aiReviewPending?.addEventListener("click", () => setAIReviewMode("pending"));
 aiReviewHistory?.addEventListener("click", () => setAIReviewMode("history"));
@@ -690,12 +851,12 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 
 let searchTimer = null;
 searchInput.addEventListener("input", () => {
-  if (selectMode && selectedIds.size && searchInput.value.trim().toLowerCase() !== query) {
-    clearSelection();
-    updateSelectionUI();
-  }
+  changeSelectionContext();
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { query = searchInput.value.trim().toLowerCase(); render(); }, 120);
+  searchTimer = setTimeout(() => {
+    query = searchInput.value.trim().toLowerCase();
+    render();
+  }, 120);
 });
 
 // 点左上角的 LaterOn 标识 = 回「全屏首页」。
@@ -735,6 +896,10 @@ grid.addEventListener("click", (event) => {
     if (preview) window.LaterOnTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPacks([item]);
   } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
+  else if (event.target.closest(".ai-quick-write")) {
+    const action = event.target.closest("button");
+    void window.LaterOnWritingUI?.runQuickAction(action, item, collectionGeneration, reportQuickWriting);
+  }
   else if (event.target.closest(".title-link, .cover-link")) openItem(event, item);
   // 来源、摘要和卡片留白也是用户自然会点的区域。卡片本身又能拖拽，
   // 如果这些位置只显示操作光标却没有反应，就会形成误导性死区。
@@ -1221,8 +1386,10 @@ function renderCardsView() {
     // 这样点开文章（自动进「在读」）不会让它从「未读」里消失——没读完就还算没读。
     if (!matchesReadFilter(item)) return false;
     if (!query) return true;
-    const text = [item.title, item.description, item.source, item.url].join(" ");
+    const originalTitle = isTabPack(item) ? "" : item.aiWriting?.title?.original;
+    const text = [item.title, item.description, item.source, item.url, originalTitle].join(" ");
     if (text.toLowerCase().includes(query)) return true;
+    if (window.LaterOnWritingUI?.matchesXPost(item, query)) return true;
     return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
   visible.sort(customOrderComparator(scopedItems));
@@ -1236,7 +1403,14 @@ function renderCardsView() {
   // 增量更新：只增删/重排发生变化的卡片，保留已有 DOM（不丢滚动、不重建监听）。
   visibleItems = visible;
   visibleItemIds = new Set(visible.map((item) => item.id));
-  for (const id of selectedIds) if (!visibleItemIds.has(id)) selectedIds.delete(id);
+  const pruned = new Set();
+  for (const id of selectedIds) {
+    if (visibleItemIds.has(id)) continue;
+    selectedIds.delete(id);
+    pruned.add(id);
+  }
+  // 已删除的条目可由后台跳过，仍存在但已离开当前视图的条目需要重新确认。
+  if (pruned.size && items.some((item) => pruned.has(item.id))) changeSelectionContext();
   updateSelectionUI();
   for (const [id, card] of cardMap) {
     if (!visibleItemIds.has(id)) { card.remove(); cardMap.delete(id); }
@@ -1831,7 +2005,10 @@ function updateCard(card, item) {
   // 标题和摘要也能同步跟上：卡片是复用的 DOM（只在第一次出现时新建），
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
   setText(card.querySelector(".title-link h2"), item.title || (pack ? tr("tabPack") : ""));
-  setText(card.querySelector(".description"), pack ? "" : IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
+  const description = pack ? "" : window.LaterOnWritingUI?.xPostPreview(item) ||
+    (IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
+  setText(card.querySelector(".description"), description);
+  window.LaterOnWritingUI?.updateQuickActions(card, item, aiState?.ready && safeTarget(item.url));
   setText(card.querySelector(".source-name"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
   if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
     favicon.style.visibility = "";
@@ -1865,7 +2042,8 @@ const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
 // 自动抓取难免有偏差（标题带站名、摘要抓成导航文字），所以允许用户自己改。
 // 改过的会被标记为 titleEdited / descriptionEdited，
 // 之后再次收藏同一网址时，后台不会再拿自动抓取的结果覆盖掉用户手写的版本。
-async function editItem(item) {
+async function editItem(item, { openWriting = false } = {}) {
+  const generation = collectionGeneration;
   const pack = isTabPack(item);
   const originalCover = pack ? "" : resolveImage(item);
   const fields = [{ name: "title", label: tr("title"), value: item.title, maxLength: 200 }];
@@ -1883,21 +2061,23 @@ async function editItem(item) {
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除，显示回 Logo 占位。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
+    renderExtra: pack ? undefined : (mount, context) =>
+      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, openWriting, reportQuickWriting),
     confirmText: tr("save")
   });
   if (!result?.ok) return;
 
   const values = result.values || {};
   const patch = {};
-  const nextTitle = (values.title ?? item.title ?? "").trim();
-  if (nextTitle && nextTitle !== item.title) {
+  const nextTitle = (values.title ?? "").trim();
+  if (nextTitle && nextTitle !== String(fields[0].value ?? "").trim()) {
     patch.title = nextTitle;
     patch.titleEdited = true;
   }
   if (!pack) {
-    const finalDescription = (values.description ?? item.description ?? "").trim() || NO_SUMMARY;
-    if (finalDescription !== item.description) {
-      patch.description = finalDescription;
+    const nextDescription = (values.description ?? fields[1].value ?? "").trim();
+    if (nextDescription !== String(fields[1].value ?? "").trim()) {
+      patch.description = nextDescription || NO_SUMMARY;
       patch.descriptionEdited = true;
     }
   }
@@ -1909,7 +2089,9 @@ async function editItem(item) {
 
 function selectProject(projectId, { asHome = false } = {}) {
   clearSearch();
-  activeProject = normalizeProject(projectId);
+  const next = normalizeProject(projectId);
+  if (next !== activeProject) changeSelectionContext();
+  activeProject = next;
   pageTitleMode = asHome ? "home" : "section";
   renderProjects();
   render();
@@ -2736,6 +2918,11 @@ async function deleteItem(id) {
 }
 
 // ── 批量操作 ─────────────────────────────────────────────
+function changeSelectionContext() {
+  selectionContextRevision++;
+  cancelWritingConfirmation?.();
+}
+
 function clearSelection() {
   selectedIds.clear();
   grid.querySelectorAll(".card.selected").forEach(syncCardSelection);
@@ -2743,6 +2930,7 @@ function clearSelection() {
 
 function setSelectMode(on) {
   const next = Boolean(on);
+  if (next !== selectMode) changeSelectionContext();
   // 每次新进入多选都从空状态开始；任何退出路径都同时清理
   // 内部数据和可视状态，包括“完成”、点页面空白处和批量操作完成。
   if (!next || !selectMode) clearSelection();
@@ -2768,7 +2956,9 @@ document.addEventListener("pointerdown", (event) => {
 
 function toggleSelect(id, card, force) {
   if (!visibleItemIds.has(id)) return;
-  const willSelect = force !== undefined ? force : !selectedIds.has(id);
+  const wasSelected = selectedIds.has(id);
+  const willSelect = force !== undefined ? force : !wasSelected;
+  if (wasSelected !== willSelect) changeSelectionContext();
   if (willSelect) selectedIds.add(id); else selectedIds.delete(id);
   syncCardSelection(card);
   updateSelectionUI();
@@ -2799,7 +2989,44 @@ function updateSelectionUI() {
   document.querySelector("#bulkRestorePacks").hidden = !hasPacks;
   document.querySelector("#bulkRead").hidden = hasPacks && !hasPages;
   document.querySelector("#bulkUnread").hidden = hasPacks && !hasPages;
+  if (fillXPostsButton) {
+    fillXPostsButton.hidden = !fillingXPosts && !selection.some((item) => window.LaterOnWritingUI?.needsXPost(item));
+    fillXPostsButton.disabled = fillingXPosts;
+    setText(fillXPostsButton, tr(fillingXPosts ? "xPostFilling" : "xPostFill"));
+  }
   syncAIReviewControls(selection);
+}
+
+async function bulkFillXPosts() {
+  if (!selectMode || fillingXPosts) return;
+  const writing = window.LaterOnWritingUI;
+  if (!writing) return;
+  const generation = collectionGeneration;
+  const selection = selectedItemsInViewOrder().filter(writing.needsXPost);
+  if (!selection.length) return;
+  const revision = selectionContextRevision;
+  const hadFocus = document.activeElement === fillXPostsButton;
+  fillingXPosts = true;
+  updateSelectionUI();
+  let next = 0;
+  let filled = 0;
+  async function fillSelected() {
+    while (next < selection.length) {
+      const result = await writing.fillXPost(selection[next++], generation);
+      if (result?.success && result.added) filled++;
+    }
+  }
+  try {
+    await Promise.all([fillSelected(), fillSelected()]);
+    showToast(tr("xPostBulkResult", { filled, skipped: selection.length - filled }), 3200);
+  } finally {
+    fillingXPosts = false;
+    updateSelectionUI();
+    if (hadFocus && revision === selectionContextRevision && fillXPostsButton.hidden &&
+        (document.activeElement === fillXPostsButton || document.activeElement === document.body)) {
+      document.querySelector("#bulkDone")?.focus({ preventScroll: true });
+    }
+  }
 }
 
 async function bulkUpdate(patch) {
@@ -2879,6 +3106,7 @@ async function bulkRestoreTabPacks() {
 }
 
 function finishBulkItems(processed) {
+  if (processed.length) changeSelectionContext();
   for (const item of processed) selectedIds.delete(item.id);
   if (!selectedIds.size) finishBulk();
   else {
@@ -2894,6 +3122,7 @@ function finishBulk() {
 document.querySelector("#selectMode")?.addEventListener("click", () => setSelectMode(!selectMode));
 document.querySelector("#bulkSelectAll")?.addEventListener("click", () => {
   if (!selectMode || !visibleItems.length) return;
+  changeSelectionContext();
   const allSelected = selectedIds.size === visibleItems.length;
   selectedIds.clear();
   if (!allSelected) for (const id of visibleItemIds) selectedIds.add(id);
@@ -2904,6 +3133,7 @@ document.querySelector("#bulkRead")?.addEventListener("click", () => bulkUpdate(
 document.querySelector("#bulkUnread")?.addEventListener("click", () => bulkUpdate({ status: "unread" }));
 document.querySelector("#bulkOpenWindow")?.addEventListener("click", bulkOpenInNewWindow);
 document.querySelector("#bulkRestorePacks")?.addEventListener("click", bulkRestoreTabPacks);
+fillXPostsButton?.addEventListener("click", bulkFillXPosts);
 document.querySelector("#bulkProject")?.addEventListener("click", openBulkProjectPicker);
 document.querySelector("#bulkDelete")?.addEventListener("click", bulkDelete);
 document.querySelector("#bulkDone")?.addEventListener("click", () => setSelectMode(false));

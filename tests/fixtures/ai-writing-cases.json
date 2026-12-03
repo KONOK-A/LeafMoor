@@ -1,0 +1,50 @@
+[
+  {
+    "id": "cn-technical",
+    "title": "技术周记｜UE 5.4 的 Nanite 测试记录",
+    "body": "作者在 UE 5.4 中测试 Nanite。先固定同一关卡的相机位置，然后逐一切换实例的细节设置，记录每次变化后的 GPU 帧时间。文中给出的是可复现的对照方法，没有公布加速幅度，也没有比较不同显卡。",
+    "expectProject": "engine",
+    "check": "保留 UE 5.4、Nanite 和对照方法；不给出文中没有的加速幅度。"
+  },
+  {
+    "id": "english-to-chinese",
+    "title": "Locating a layout regression using git bisect",
+    "body": "The article uses git bisect to narrow down a layout regression. The author marks a known good revision and a known bad revision, then applies the same screenshot comparison at every intermediate checkout. The first bad commit is a starting point for investigation, not proof that a particular line is responsible.",
+    "expectProject": "git",
+    "check": "用中文表达，保留 git bisect，区分定位提交和证明具体代码行是原因。"
+  },
+  {
+    "id": "long-excerpt",
+    "title": "Rendering field notes: checking temporal shadows",
+    "body": "These are excerpts from an engineering notebook, not benchmark results. The team investigated a shadow that flickered as a camera moved past a fence. They recorded a fixed camera path, locked the exposure and reused the same level for every comparison. The first replay disabled temporal filtering; the second replay restored the filter and drew the motion vectors as a diagnostic overlay. Comparing both recordings helped the team separate a moving silhouette from a change in shadow intensity.\nThe notebook describes how to check the reference setup before interpreting the pictures. Start by running the path twice with the same configuration. If the images are not repeatable, stop and check whether the light, the camera timing or an animated object changed between runs. Store the path and the settings alongside the captured images so another engineer can repeat the observation. Avoid comparing the bright portion of one frame with the dark portion of the next frame.\nAnother section describes how the team reviewed the motion vector overlay. They looked at the fence posts and the ground behind them separately and marked the frames where their boundaries no longer lined up. The overlay is a diagnostic aid. A visually striking color is not by itself a measurement of speed or a proof that the shadow code failed. The notebook calls for a second recording before drawing conclusions about the filter.\nFor the comparison, the reviewer placed the recordings side by side, selected matching frames and checked whether the artifact followed the silhouette or the moving shadow. The team kept the raw images and the comparison notes separate. One reviewer recorded the observation; a second reviewer attempted to reproduce the same sequence without using the first reviewer's labels. This process was intended to distinguish what was visible in the images from a proposed explanation.\nThe supplied excerpt ends with open questions about lighting and camera timing. It does not give a final root cause, select a winning rendering method or report any frame-time or performance gain.",
+    "expectProject": "render",
+    "check": "说明固定相机路径、对比滤波与运动矢量，不能把排查过程写成已找到根因或性能提升。"
+  },
+  {
+    "id": "description-only",
+    "title": "工作坊笔记：分支整理",
+    "description": "笔记介绍在个人 Git 分支上先创建备份引用，再用交互式 rebase 整理提交。最后比较整理前后的文件树，确认仅改变了提交历史。",
+    "expectProject": "git",
+    "check": "只依据站点摘要改写，保留备份引用、rebase 和核对文件树。"
+  },
+  {
+    "id": "title-only",
+    "title": "A glossary of Nanite terminology",
+    "expectProject": "engine",
+    "check": "可以翻译标题并推荐项目，摘要必须为空。"
+  },
+  {
+    "id": "manual-project",
+    "title": "Notes from the herb garden",
+    "body": "The gardener marks pots with the date of sowing and keeps a weekly record of leaf color. The notes say to compare pots of the same variety before changing the watering routine; they make no claim about improved yields.",
+    "manual": true,
+    "check": "用中文拟写标题和摘要，手选项目不受影响，不虚构收成改善。"
+  },
+  {
+    "id": "ambiguous",
+    "title": "Unreal Engine and Rendering: a joint debugging diary",
+    "description": "Unreal Engine editor settings and Rendering algorithms are both discussed.",
+    "body": "The authors first document the editor-side switches used to reproduce a lighting artifact in Unreal Engine. They then compare the motion vectors in two rendering passes. Both the editor setup and the Rendering analysis are needed to reproduce the investigation.",
+    "check": "可以给相近项目建议，但存在两个本地匹配，必须保留人工确认。"
+  }
+]

@@ -1,11 +1,14 @@
 (() => {
   const settingsActions = new Set([
-    "AI_CONFIG_GET", "AI_PROFILE_SAVE", "AI_PROFILE_TEST", "AI_PROFILE_DELETE", "AI_CONFIG_UPDATE"
+    "AI_CONFIG_GET", "AI_PROFILE_CONNECT", "AI_PROFILE_SAVE", "AI_PROFILE_TEST", "AI_PROFILE_DELETE", "AI_CONFIG_UPDATE"
   ]);
   const singleReviewActions = new Set([
-    "AI_REVIEW_STATE", "AI_APPLY", "AI_DISMISS", "AI_RETRY", "AI_UNDO", "AI_CANCEL"
+    "AI_REVIEW_STATE", "AI_APPLY", "AI_DISMISS", "AI_RETRY", "AI_UNDO", "AI_CANCEL",
+    "AI_WRITE_PREVIEW", "AI_WRITE_ADOPT", "AI_WRITE_RESTORE", "AI_QUICK_WRITE", "AI_UNDO_QUICK_WRITE", "AI_FILL_X_POST"
   ]);
-  const libraryActions = new Set(["AI_PREVIEW_ENQUEUE", "AI_ENQUEUE_SELECTED", "AI_APPLY_BULK"]);
+  const libraryActions = new Set([
+    "AI_PREVIEW_ENQUEUE", "AI_ENQUEUE_SELECTED", "AI_APPLY_BULK", "AI_PREVIEW_QUICK_WRITE", "AI_ENQUEUE_QUICK_WRITE"
+  ]);
 
   function extensionOrigin() {
     return chrome.runtime.getURL("").replace(/\/$/, "");
@@ -41,7 +44,8 @@
       if (config.unavailable) return { ok: false, error: "STORAGE_UNAVAILABLE" };
       const active = config.profiles.find(({ id, tested }) => id === config.activeId && tested);
       return {
-        ok: true, enabled: config.enabled === true, autoApply: config.autoApply === true,
+        ok: true, enabled: config.enabled === true, autoOnSave: config.autoOnSave !== false,
+        autoWrite: config.autoWrite === true, autoApply: config.autoApply === true,
         ready: !!active, activeName: active?.name || ""
       };
     } catch {
@@ -75,7 +79,10 @@
       if (isTrustedPage(sender, "library.html")) {
         result = globalThis.LaterOnAIJobs.handle(message);
       } else if (singleReviewActions.has(message.type) && matchesPage(sender, "sidepanel.html")) {
-        if (message.type === "AI_REVIEW_STATE" && (typeof message.itemId !== "string" || !message.itemId)) return;
+        const oneItem = typeof message.itemId === "string" && Boolean(message.itemId);
+        const summaryOnly = message.itemId === undefined && message.summaryOnly === true;
+        if (message.type === "AI_REVIEW_STATE" && !oneItem && !summaryOnly) return;
+        if ((message.type === "AI_QUICK_WRITE" || message.type === "AI_UNDO_QUICK_WRITE") && !oneItem) return;
         if (message.type === "AI_CANCEL" && (message.batchId != null || !message.jobId)) return;
         result = isTrustedSidePanel(sender).then((allowed) =>
           allowed ? globalThis.LaterOnAIJobs.handle(message) : { ok: false, error: "FORBIDDEN" });

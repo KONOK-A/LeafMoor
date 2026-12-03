@@ -75,11 +75,19 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     delete next.id;
     delete next.aiRevision;
     delete next.aiExcluded;
+    delete next.aiWriting;
+    delete next.xPost;
     const now = Date.now();
     const write = {
       [STORAGE_KEY]: original.map(item => {
         if (!targets.has(item.id)) return item;
         const updated = { ...item, ...next };
+        if (item.xPost && (updated.kind === "tabs" || updated.url !== item.url)) {
+          const id = globalThis.LaterOnX?.id(item.url);
+          if (updated.kind === "tabs" || !id || id !== globalThis.LaterOnX.id(updated.url)
+            || new URL(item.url).hostname !== new URL(updated.url).hostname) delete updated.xPost;
+        }
+        globalThis.LaterOnWriting?.recordManualEdits(item, updated, next);
         // Explicitly choosing Inbox again is a new decision even when projectId is already null.
         if (item.kind !== "tabs" && (Object.hasOwn(next, "projectId") ||
             ["title", "description", "url", "source"].some(key => Object.hasOwn(next, key) && next[key] !== item[key]))) {

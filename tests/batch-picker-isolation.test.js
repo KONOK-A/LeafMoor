@@ -73,8 +73,10 @@ const chrome = {
 };
 const context = vm.createContext({ chrome, URL, crypto: webcrypto, setTimeout, clearTimeout, console, importScripts() {} });
 vm.runInContext(load("url-utils.js"), context);
+vm.runInContext(load("ai-writing.js"), context);
 if (fs.existsSync(path.join(root, "collection-storage.js"))) vm.runInContext(load("collection-storage.js"), context);
 vm.runInContext(load("ai-router.js"), context);
+vm.runInContext(load("ai-save.js"), context);
 vm.runInContext(load("background.js"), context);
 context.extractTabMetadata = async (tab) => ({
   ...tab, description: "Fixture summary", image: "https://fixture.test/image.png",
@@ -147,9 +149,9 @@ async function awaitRecord(url) {
   context.LaterOnAIJobs = {
     async approvalFor(generation) { return { revision: approvalRevision, profileId: "tested", generation }; },
     async stageNew(write, entries, generation, batch) {
-      for (const { item, tab } of entries) {
+      for (const { item, tab, intent } of entries) {
         assert(write.laterOnItems.some(({ id }) => id === item.id));
-        staged.push({ item, tab, batch, generation });
+        staged.push({ item, tab, intent, batch, generation });
       }
       write.laterOnAIJobs = entries.map(({ item }) => ({ itemId: item.id }));
       return entries.length;
@@ -159,13 +161,16 @@ async function awaitRecord(url) {
   };
 
   const extensionPage = (page) => ({ ...source(first), url: chrome.runtime.getURL(`${page}.html`) });
+  assert.equal(await request("AI_PROFILE_CONNECT", first, {}, extensionPage("library")), undefined);
+  assert.equal(await request("AI_PROFILE_CONNECT", first, {}, { ...extensionPage("ai-settings"), frameId: 1 }), undefined);
+  assert.equal((await request("AI_PROFILE_CONNECT", first, {}, extensionPage("ai-settings")))?.ok, true);
   assert.equal(await request("AI_CONFIG_GET", first, {}, extensionPage("settings")), undefined);
   assert.equal(await request("AI_CONFIG_GET", first, {}, { ...extensionPage("ai-settings"), frameId: 1 }), undefined);
   assert.equal(await request("AI_CONFIG_GET", first, {}, { ...extensionPage("ai-settings"), url: tabs[0].url }), undefined);
   assert.equal((await request("AI_CONFIG_GET", first, {}, extensionPage("ai-settings"))).ok, true);
   const aiStatus = await request("AI_SETTINGS_STATUS", first, {}, extensionPage("settings"));
   assert.deepEqual({ ...aiStatus }, {
-    ok: true, enabled: true, autoApply: false, ready: true, activeName: "Fixture model"
+    ok: true, enabled: true, autoOnSave: true, autoWrite: false, autoApply: false, ready: true, activeName: "Fixture model"
   });
   assert.equal((await request("AI_CONFIG_UPDATE", first, {}, extensionPage("ai-settings"))).ok, true);
   assert.equal(configChanges, 1);
@@ -192,6 +197,19 @@ async function awaitRecord(url) {
   assert.equal((await request("AI_REVIEW_STATE", first, { itemId: "item" }, nativePanel)).ok, false);
   assert.equal((await request("AI_ENQUEUE_SELECTED", first, { itemIds: ["item"] }, extensionPage("library"))).ok, true);
   assert.deepEqual(reviews.map(({ type }) => type), ["AI_REVIEW_STATE", "AI_REVIEW_STATE", "AI_REVIEW_STATE", "AI_ENQUEUE_SELECTED"]);
+
+  assert.equal((await request("AI_REVIEW_STATE", first, { summaryOnly: true }, panel))?.ok, true);
+  assert.equal(await request("AI_REVIEW_STATE", first, { summaryOnly: "true" }, panel), undefined);
+  for (const type of ["AI_PREVIEW_QUICK_WRITE", "AI_ENQUEUE_QUICK_WRITE"]) {
+    assert.equal(await request(type, first, { itemIds: ["item"] }, panel), undefined);
+    assert.equal((await request(type, first, { itemIds: ["item"] }, extensionPage("library")))?.ok, true);
+  }
+  for (const type of ["AI_QUICK_WRITE", "AI_UNDO_QUICK_WRITE"]) {
+    assert.equal(await request(type, first, { batchId: "batch" }, panel), undefined);
+    assert.equal(await request(type, first, { itemId: "item" }, { ...panel, origin: "null" }), undefined);
+    assert.equal((await request(type, first, { itemId: "item", batchId: "batch" }, panel))?.ok, true);
+  }
+  assert.equal((await request("AI_UNDO_QUICK_WRITE", first, { batchId: "batch" }, extensionPage("library")))?.ok, true);
 
   await context.askFolderThenSave({ tabs: [tabs[0], tabs[1], tabs[1], tabs[2]], allowAI: true });
   const aiPicker = opened.at(-1);
@@ -314,5 +332,126 @@ async function awaitRecord(url) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   assert.equal(store.laterOnDiag?.lastAiSkipped, 1, "已保存的普通收藏会报告跳过的 AI 任务");
+
+  let autoWrite = true;
+  let autoOnSave = true;
+  context.LaterOnAIModel.getConfig = async () => ({
+    enabled: true, autoOnSave, autoWrite, activeId: "tested", profiles: [{ id: "tested", tested: true }]
+  });
+  context.LaterOnAIModel.blocked = () => false;
+  const sample = (id, path) => ({ ...tabs[1], id, windowId: 99, url: `https://fixture.test/${path}` });
+  const selectedTab = sample(51, "manual-destination");
+  const plainTab = sample(52, "plain-window");
+  const excludedWritingTab = { ...sample(59, "excluded-writing"), url: "https://excluded.fixture.test/no-writing" };
+  context.LaterOnAIModel.blocked = ({ url }) => url === excludedWritingTab.url;
+  await context.askFolderThenSave({ tabs: [selectedTab, tabs[0], selectedTab, selectedTab, selectedTab, excludedWritingTab], allowAI: true });
+  const writingPicker = opened.at(-1);
+  const writingPreview = (await request("GET_BATCH_PICKER", writingPicker)).payload.ai;
+  assert.equal(writingPreview.writing, true);
+  assert.equal(writingPreview.maxRequests, 1);
+  assert.equal(writingPreview.duplicateSkips, 4);
+  const stagedBefore = staged.length;
+  approvalRevision++;
+  const staleWriting = await request("CONFIRM_BATCH_SAVE", writingPicker, { mode: "write", projectId: "work" });
+  assert.equal(staleWriting.ok, false, "选择项目后的写作仍需匹配确认时的配置");
+  assert.match(staleWriting.error, /configuration changed/);
+  assert.equal(staged.length, stagedBefore);
+  await request("GET_BATCH_PICKER", writingPicker);
+  assert.equal((await request("CONFIRM_BATCH_SAVE", writingPicker, { mode: "write", projectId: "work" })).ok, true);
+  await awaitRecord(excludedWritingTab.url);
+  assert.equal(staged.length, stagedBefore + 1);
+  assert.equal(staged.at(-1).intent, "write-only");
+  assert.equal(staged.at(-1).item.projectId, "work");
+  assert.equal(store.laterOnItems.find(({ url }) => url === excludedWritingTab.url).projectId, "work");
+
+  await context.askFolderThenSave({ tabs: [plainTab], allowAI: true });
+  const oneTabWindowPicker = opened.at(-1);
+  assert.equal((await request("GET_BATCH_PICKER", oneTabWindowPicker)).payload.ai.writing, true);
+  assert.equal((await request("CONFIRM_BATCH_SAVE", oneTabWindowPicker, { projectId: null })).ok, true);
+  await awaitRecord(plainTab.url);
+  assert.equal(staged.length, stagedBefore + 1, "只有一页的窗口批次仍需确认 AI");
+
+  store.laterOnSettings.askFolderOnSingle = true;
+  store.laterOnSettings.askFolderOnSingleOptIn = true;
+  const singleTab = sample(53, "single-inbox");
+  await context.quickSave(singleTab);
+  const singlePicker = opened.at(-1);
+  const singlePreview = (await request("GET_BATCH_PICKER", singlePicker)).payload;
+  assert.equal(singlePreview.writeSingle, true);
+  assert.equal(singlePreview.ai, undefined);
+  assert.equal((await request("CONFIRM_BATCH_SAVE", singlePicker, { projectId: null })).ok, true);
+  await awaitRecord(singleTab.url);
+  assert.equal(staged.at(-1).intent, "write-only");
+  assert.equal(staged.at(-1).item.projectId, null, "明确选了等待整理就保持该去向");
+  assert.equal(staged.length, stagedBefore + 2);
+
+  autoOnSave = false;
+  const manualOnlyTab = sample(60, "manual-only");
+  await context.quickSave(manualOnlyTab);
+  const manualOnlyPicker = opened.at(-1);
+  assert.equal((await request("GET_BATCH_PICKER", manualOnlyPicker)).payload.writeSingle, undefined);
+  await request("CONFIRM_BATCH_SAVE", manualOnlyPicker, { projectId: "work" });
+  await awaitRecord(manualOnlyTab.url);
+  assert.equal(staged.length, stagedBefore + 2);
+  autoOnSave = true;
+
+  autoWrite = false;
+  const disabledTab = sample(54, "single-writing-off");
+  await context.quickSave(disabledTab);
+  const disabledPicker = opened.at(-1);
+  assert.equal((await request("GET_BATCH_PICKER", disabledPicker)).payload.writeSingle, undefined);
+  await request("CONFIRM_BATCH_SAVE", disabledPicker, { projectId: "work" });
+  await awaitRecord(disabledTab.url);
+  assert.equal(staged.length, stagedBefore + 2);
+
+  assert.equal(store.laterOnItems.find(({ url }) => url === selectedTab.url).aiRevision, undefined,
+    "同一批次后续重复标签不会更改新收藏文案或令对应的 AI 任务失效");
+
+  for (const type of ["AI_WRITE_PREVIEW", "AI_WRITE_ADOPT", "AI_WRITE_RESTORE"]) {
+    assert.equal(await request(type, first, { itemId: "item" }, extensionPage("settings")), undefined);
+    assert.equal(await request(type, first, { itemId: "item" }, { ...panel, id: "outside" }), undefined);
+    assert.equal((await request(type, first, { itemId: "item" }, panel)).ok, true);
+    assert.equal((await request(type, first, { itemId: "item" }, extensionPage("library"))).ok, true);
+  }
+
+  const writing = context.LaterOnWriting;
+  const original = { ...publicRecord, id: "managed-video", url: "https://youtube.com/watch?v=0123456789a", description: "" };
+  const adopted = writing.apply(original, { title: "Adopted title", description: "Draft description" }, writing.snapshot(original), { manual: true });
+  const restored = writing.restore(adopted, ["description"]);
+  store.laterOnItems.push(restored);
+  store.laterOnSettings.askFolderOnSingle = false;
+  const rewritten = await context.quickSave({ ...sample(55, "managed-video"), url: original.url });
+  const retained = store.laterOnItems.find(({ id }) => id === original.id);
+  assert.equal(rewritten.duplicated, true);
+  assert.equal(retained.title, adopted.title, "重复收藏时保留已采用的标题");
+  assert.equal(retained.description, "", "重复收藏时保留已还原的空摘要");
+  assert.equal(retained.aiRevision, restored.aiRevision);
+  assert.equal(staged.length, stagedBefore + 2);
+
+  autoWrite = true;
+  const noPickerTab = { ...sample(56, "window-without-picker"), windowId: 98 };
+  tabs.push(noPickerTab);
+  const windowsBefore = opened.length;
+  assert.equal((await context.saveAllTabsInWindow("menu", noPickerTab.windowId)).ok, true);
+  assert.equal(opened.length, windowsBefore);
+  assert(store.laterOnItems.some(({ url }) => url === noPickerTab.url));
+  assert.equal(staged.length, stagedBefore + 2, "关闭批量项目选择时，普通整窗收藏不发送请求");
+
+  const deletedTab = sample(57, "deleted-mid-batch");
+  const laterCopy = { ...deletedTab, id: 58 };
+  const extract = context.extractTabMetadata;
+  context.extractTabMetadata = async (tab) => {
+    if (tab.id === laterCopy.id) {
+      store.laterOnItems = store.laterOnItems.filter(({ url }) => url !== deletedTab.url);
+    }
+    return extract(tab);
+  };
+  const deletedBatch = await context.runBatchSave({
+    tabs: [deletedTab, deletedTab, deletedTab, deletedTab, laterCopy],
+    aiIntent: "organize", aiCandidateUrls: new Set([deletedTab.url]), aiBatch: { batchId: "deleted", total: 1 }
+  });
+  assert.equal(deletedBatch.ok, true);
+  assert(!store.laterOnItems.some(({ url }) => url === deletedTab.url), "后续重复标签不会还原用户已删除的新收藏");
+  assert.equal(staged.length, stagedBefore + 3, "同一已确认网址最多安排一次模型请求");
   console.log("PASS 收藏批次独立、扩展窗口校验、重复确认、关闭窗口清理和 AI 保存回退");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
