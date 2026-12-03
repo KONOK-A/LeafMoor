@@ -1,19 +1,22 @@
 :root {
   color-scheme: light;
   font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --ink: #171614;
-  --muted: #716c63;
-  --paper: #f4f2ec;
+  --ink: #25221f;
+  --muted: #69645d;
+  --paper: #f4f1e9;
+  --paper-raised: #fbfaf6;
   --card: #ffffff;
   --line: #e8e5dd;
   --accent: #ff5c35;
-  --accent-soft: #fff1ec;
+  --accent-ink: #ac3818;
+  --accent-soft: #ffede2;
+  --shore: url("library-shore.svg");
   --radius: 20px;
   --shadow-sm: 0 1px 2px rgba(20,18,14,.04), 0 6px 16px -10px rgba(20,18,14,.12);
   --shadow-md: 0 2px 4px rgba(20,18,14,.05), 0 18px 40px -18px rgba(20,18,14,.24);
   --shadow-pill: 0 22px 55px -10px rgba(15,13,10,.45), 0 6px 18px rgba(0,0,0,.22);
   /* 语义表面 */
-  --bg-grad: radial-gradient(130% 100% at 50% -10%, #fbfaf7 0%, #f1efe8 55%, #eeebe3 100%);
+  --bg-grad: linear-gradient(155deg, var(--paper-raised), var(--paper));
   --topbar-bg: rgba(244,242,236,.72);
   --glass: rgba(255,255,255,.72);
   --glass-soft: rgba(255,255,255,.6);
@@ -49,12 +52,15 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
+  --shore: url("library-shore.svg#night");
   --ink: #f3f1ec;
   --muted: #b2aca2;
   --paper: #151413;
+  --paper-raised: #1a1918;
   --card: #211f1d;
   --line: #353230;
   --accent: #ff6a45;
+  --accent-ink: #ff9872;
   --accent-soft: #3a241d;
   --shadow-sm: 0 1px 2px rgba(0,0,0,.4), 0 6px 16px -10px rgba(0,0,0,.6);
   --shadow-md: 0 2px 4px rgba(0,0,0,.5), 0 18px 40px -18px rgba(0,0,0,.7);

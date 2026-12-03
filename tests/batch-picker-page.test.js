@@ -64,7 +64,27 @@ async function openPicker(payload) {
     assert.equal(confirm.textContent, "Add to “Work”");
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual([...shadow.querySelectorAll(".lon-folder-thumb")].map((img) => img.src), [uploadedProjectCover, uploadedPageCover]);
-    confirm.click();
+    const selected = shadow.querySelector(".lon-folder.is-selected");
+    selected.focus();
+    const key = (target, key, options) => target.dispatchEvent(new fixture.window.KeyboardEvent("keydown", {
+      key, bubbles: true, composed: true, cancelable: true, ...options
+    }));
+    key(selected, "ArrowDown");
+    const nextChoice = shadow.querySelector(".lon-folder.is-selected");
+    assert.match(nextChoice.textContent, /Ideas/);
+    assert.equal(shadow.activeElement, nextChoice);
+    assert.equal(selected.tabIndex, -1);
+    key(nextChoice, "ArrowUp");
+    assert.equal(shadow.activeElement, selected, "方向键选项目保留原按钮");
+    assert.ok(key(shadow.querySelector("summary"), "Enter"));
+    assert.ok(key(shadow.querySelector(".lon-foot .lon-ghost"), "Enter"));
+    assert.equal(fixture.messages.length, 1, "回车按在清单和取消按钮上时不会走保存");
+    const originalChoice = nextChoice;
+    originalChoice.click();
+    assert.equal(shadow.querySelector(".lon-folder.is-selected"), originalChoice, "选不同项目时保留原按钮");
+    selected.click();
+    assert.equal(shadow.querySelector(".lon-folder.is-selected"), selected, "鼠标选中保留原按钮");
+    selected.dispatchEvent(new fixture.window.MouseEvent("dblclick", { bubbles: true, detail: 2 }));
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(fixture.messages, [
       { type: "GET_BATCH_PICKER", batchId }, { type: "CONFIRM_BATCH_SAVE", batchId, projectId: "work" }

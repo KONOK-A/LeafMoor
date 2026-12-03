@@ -35,9 +35,21 @@ globalThis.LeafMoorTabPackPreview = {
     close.autofocus = true;
     close.textContent = t("previewClose");
     close.addEventListener("click", () => dialog.close());
+    const outside = (event) => {
+      if (event.target !== dialog) return false;
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+    };
+    let pressedBackdrop = false;
+    dialog.addEventListener("pointerdown", (event) => { pressedBackdrop = outside(event); });
+    dialog.addEventListener("click", (event) => {
+      if (pressedBackdrop && outside(event)) dialog.close();
+      pressedBackdrop = false;
+    });
     dialog.addEventListener("close", () => {
       dialog.remove();
-      if (trigger?.isConnected) trigger.focus();
+      // 原生弹窗通常会恢复焦点。仅在浏览器没能恢复时补一下。
+      if (document.activeElement === document.body && trigger?.isConnected) trigger.focus({ preventScroll: true });
     }, { once: true });
     dialog.append(heading, count, list, close);
     document.body.append(dialog);

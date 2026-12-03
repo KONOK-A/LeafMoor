@@ -146,13 +146,13 @@ const cardFolderOptions = () => {
   check("行里显示名字与数量", rowOf("work")?.querySelector(".project-name").textContent === "工作" && rowOf("work")?.querySelector("strong").textContent === "2");
   check("行里带「⋯」更多按钮", !!rowOf("work")?.querySelector(".project-more"));
 
-  console.log("\n── 新建项目：图板末尾虚线加号 ──");
+  console.log("\n── 新建项目：总览工具栏 ──");
   const createBoard = document.querySelector(".board-create");
-  check("全部项目图板末尾有新建入口", !!createBoard && createBoard === document.querySelector("#boardGrid").lastElementChild);
+  check("全部项目工具栏有新建入口", !!createBoard && !createBoard.hidden && !!createBoard.closest(".collection-bar"));
   click(createBoard);
   await tick();
   const nameInput = document.querySelector('.lod-root:not([hidden]) [data-field="name"]');
-  check("点虚线加号打开应用内弹窗", !!nameInput);
+  check("点新建项目打开应用内弹窗", !!nameInput);
   nameInput.value = "  设计灵感  ";
   click(document.querySelector(".lod-root:not([hidden]) .lod-ok"));
   await tick(300);
@@ -162,6 +162,7 @@ const cardFolderOptions = () => {
   // 新项目还没有任何封面：缩略图位置退回「项目名首字 + 暖色底」的占位块，不是空白。
   check("没有封面的项目用首字占位缩略图", rowOf(design?.id)?.querySelector(".project-thumb .project-ph")?.textContent === "设", rowOf(design?.id)?.querySelector(".project-thumb")?.innerHTML);
   check("新建后自动跳到该项目", store.leafMoorActiveProject === design?.id && rowOf(design?.id)?.querySelector(".project-nav").classList.contains("active"));
+  check("进入项目后收起新建入口", createBoard.hidden);
   check("给了「已新建」的提示", /已新建项目/.test(toastText()), toastText());
   // 回到「等待整理」——新项目是空的，只有切到卡片视图（等待整理 / 某个项目）下拉里才看得到。
   click(document.querySelector('.project-nav[data-project="unfiled"]'));
@@ -324,9 +325,8 @@ const cardFolderOptions = () => {
   const moreRight = Number(/right:\s*(\d+)px/.exec(moreRule)?.[1] || 0);
   const moreW = Number(/width:\s*(\d+)px/.exec(moreRule)?.[1] || 0);
   check("「⋯」占的横向空间没超出给它的留白（不会压住篇数）", padRight > 0 && moreRight + moreW <= padRight, `留白=${padRight}px ⋯=${moreRight}+${moreW}=${moreRight + moreW}px`);
-  const createRule = ruleOf("\\.board-create");
-  check("新建项目图板使用虚线边框", /border:[^;]*dashed/.test(createRule), createRule);
-  check("新建项目图板与普通封面使用相同宽高比", /aspect-ratio:\s*1\.42/.test(createRule), createRule);
+  check("新建入口只有一个，使用可聚焦的弹窗按钮", document.querySelectorAll(".board-create").length === 1 &&
+    createBoard.tagName === "BUTTON" && createBoard.getAttribute("aria-haspopup") === "dialog");
   const nestedSection = ruleOf("\\.projects-section\\.is-visible");
   const nestedNav = ruleOf("\\.projects-section\\s+\\.project-nav");
   const nestedFirstCol = Number(/grid-template-columns:\s*(\d+)px/.exec(nestedNav)?.[1] || 0);

@@ -13,6 +13,8 @@
 
 ![LeafMoor 全屏项目管理与浏览器侧栏](docs/leafmoor-overview.webp)
 
+在「全部项目」右上角可以新建项目。项目封面最多展示三张收藏图片，第一张是主图。也可以单独上传封面。橙色「正在读」书签标出当前网页。全屏卡片较窄时，点击左下角的书本图标即可标为已读，再点勾号可改回未读。
+
 LeafMoor 基于 [gaoyiiiii/LaterOn](https://github.com/gaoyiiiii/LaterOn) 独立开发和维护，感谢原作者的开源贡献。默认保留已读网页，支持批量刷新收藏、用 AI 拟写标题和摘要，以及根据视频字幕整理要点。
 
 ## LeafMoor 能做什么

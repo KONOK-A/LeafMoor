@@ -41,9 +41,7 @@
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11.2v5.4M12 7.6h.01"/></svg>',
     success: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.3 12.5 2.6 2.6 5-5.6"/></svg>'
   };
-  const CLOSE_MS = 200;
   let previousFocus;
-  let immediateDialog = false;
 
   // ── 封面上传 ─────────────────────────────────────────────
   // 浏览器扩展的本地存储只有几 MB 的配额，一张手机照直接存进去很快就爆了。
@@ -118,13 +116,14 @@
     host.hidden = true;
     host.setAttribute("role", "dialog");
     host.setAttribute("aria-modal", "true");
+    host.setAttribute("aria-labelledby", "leafmoor-dialog-title");
     host.innerHTML = [
       '<div class="lod-backdrop"></div>',
       '<div class="lod-panel" tabindex="-1">',
       '  <div class="lod-head">',
       '    <span class="lod-icon" aria-hidden="true"></span>',
       '    <div class="lod-copy">',
-      '      <h2 class="lod-title"></h2>',
+      '      <h2 class="lod-title" id="leafmoor-dialog-title"></h2>',
       '      <p class="lod-message" aria-live="polite"></p>',
       '    </div>',
       '  </div>',
@@ -162,7 +161,8 @@
   }
 
   function onKeydown(event) {
-    if (!settle) return;
+    // 输入法确认或取消候选时，仍由输入法处理回车和 Esc。
+    if (!settle || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       if (!current?.cancelable) return;
       event.preventDefault();
@@ -171,10 +171,13 @@
       return;
     }
     if (event.key === "Tab") {
-      const focusables = [...panel.querySelectorAll("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary")]
+      const focusables = [...panel.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex]")]
         .filter((element) => {
-          const closedDetails = element.closest("details:not([open])");
-          return !element.closest("[hidden]") && (!closedDetails || closedDetails.firstElementChild === element);
+          if (element.tabIndex < 0 || element.matches(":disabled") || element.closest("[hidden], [inert]")) return false;
+          for (let details = element.closest("details:not([open])"); details; details = details.parentElement?.closest("details:not([open])")) {
+            if (details.querySelector(":scope > summary") !== element) return false;
+          }
+          return true;
         });
       if (!focusables.length) return;
       const index = focusables.indexOf(document.activeElement);
@@ -188,7 +191,7 @@
     if (event.key === "Enter") {
       // 按钮、链接和折叠区标题按回车时由浏览器处理。
       const active = document.activeElement;
-      if (active?.matches("button, a[href], summary")) return;
+      if (active?.matches("button, a[href], summary, select, input[type=file], input[type=checkbox], input[type=radio]")) return;
       // 多行输入框里回车 = 换行（写摘要时要分段）；想直接保存按 ⌘/Ctrl + 回车。
       if (active?.tagName === "TEXTAREA" && !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
@@ -417,6 +420,7 @@
     cell.type = "button";
     cell.className = order >= 0 ? "lod-pick is-on" : "lod-pick";
     cell.dataset.pick = candidate.id;
+    cell.setAttribute("aria-pressed", String(order >= 0));
     const img = document.createElement("img");
     img.alt = "";
     img.referrerPolicy = "no-referrer";
@@ -424,7 +428,7 @@
     cell.append(img);
     const name = candidate.title || t("itemFallback");
     if (order >= 0) {
-      // 已挑的：左上角是序号（1 = 封面左边那张大图），右上角是取消。
+      // 左上角是序号（第 1 张是主图），右上角是取消。
       cell.draggable = true;
       cell.title = t("pickSelectedTitle", { n: order + 1, name });
       const badge = document.createElement("span");
@@ -435,8 +439,8 @@
       close.textContent = "×";
       cell.append(badge, close);
       cell.addEventListener("click", (event) => {
-        // 点身体不做事（怕手滑删掉刚排好的），只有这个 × 才取消。
-        if (event.target.closest?.(".lod-pick-x")) removePick(candidate.id);
+        // 保留拖动抓取区，键盘激活时也可以取消这张封面。
+        if (event.detail === 0 || event.target.closest?.(".lod-pick-x")) removePick(candidate.id);
       });
     } else {
       cell.title = t("pickAddTitle", { name });
@@ -447,12 +451,16 @@
 
   function renderPickStrip() {
     if (!pickStrip) return;
+    const focusedId = pickStrip.contains(document.activeElement) ? document.activeElement.dataset.pick : null;
     const chosen = pickIds.map((id) => pickCandidates.find((one) => one.id === id)).filter(Boolean);
     const rest = pickCandidates.filter((one) => !pickIds.includes(one.id));
     pickStrip.replaceChildren();
     pickLine = null;
     chosen.forEach((one, index) => pickStrip.append(pickCell(one, index)));
     rest.forEach((one) => pickStrip.append(pickCell(one, -1)));
+    if (focusedId) {
+      [...pickStrip.children].find((cell) => cell.dataset.pick === focusedId)?.focus();
+    }
     paintPickNote();
   }
 
@@ -544,9 +552,7 @@
   function show(config, done) {
     build();
     previousFocus = document.activeElement;
-    const keyboard = previousFocus?.matches(":focus-visible");
-    immediateDialog = keyboard || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    host.classList.toggle("keyboard-opened", Boolean(keyboard));
+    host.classList.toggle("keyboard-opened", Boolean(previousFocus?.matches(":focus-visible")));
     current = config;
     settle = done;
 
@@ -582,11 +588,6 @@
     hintEl.hidden = !hintEl.textContent;
 
     host.hidden = false;
-    host.classList.remove("is-out", "is-in");
-    const animate = () => { if (current === config) host.classList.add("is-in"); };
-    if (immediateDialog) animate();
-    else if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(animate);
-    else window.setTimeout(animate, 16);
     // 有输入框时把光标放进第一个框并全选，方便直接改写；没有输入框才聚焦面板本体。
     const firstField = fieldInputs[0]?.el;
     if (firstField) {
@@ -625,18 +626,11 @@
       : result;
     settle = null;
     current = null;
-    host.classList.remove("is-in");
-    host.classList.add("is-out");
-    const finish = () => {
-      const focusIsInside = host.contains(document.activeElement);
-      host.hidden = true;
-      host.classList.remove("is-out");
-      if (focusIsInside && previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus({ preventScroll: true });
-      done(value);
-      if (resolved?.onClose) resolved.onClose(value);
-    };
-    if (immediateDialog) finish();
-    else window.setTimeout(finish, CLOSE_MS);
+    const focusIsInside = host.contains(document.activeElement);
+    host.hidden = true;
+    if (focusIsInside && previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus({ preventScroll: true });
+    done(value);
+    if (resolved?.onClose) resolved.onClose(value);
   }
 
   function normalize(input, defaults) {

@@ -108,6 +108,7 @@ const searchBox = () => document.querySelector("#searchInput");
 const cardIds = () => [...document.querySelectorAll("#cardGrid .card")].map((card) => card.dataset.id).sort();
 const boardIds = () => [...document.querySelectorAll("#boardGrid .board-card")].map((card) => card.dataset.project).sort();
 const countText = () => document.querySelector("#countText").textContent;
+const heading = () => document.querySelector("#collectionTitle");
 
 // 输入搜索词：走真实路径（input 事件 + 120ms 防抖）。
 async function search(word) {
@@ -123,6 +124,7 @@ async function search(word) {
 
   console.log("── 起点：在「全部项目」图板视图里 ──");
   check("默认是图板视图，两个类目", boardIds().join(",") === "read,work", boardIds().join(","));
+  check("首页标题标明全部项目", heading().textContent === "全部项目");
   check("顶部计数是图板的说法", /2 个项目 · 共 4 篇网页 · 3 篇没看完/.test(countText()) && !countText().includes("等待整理"), countText());
 
   console.log("\n── 在「全部项目」里搜索：直接铺文章卡片，不筛类目 ──");
@@ -136,6 +138,8 @@ async function search(word) {
   click(document.querySelector('.nav-item[data-filter="done"]'));
   await tick(30);
   check("只看已读时，命中里只剩那篇已完成的", cardIds().join(",") === "d1", cardIds().join(","));
+  check("读屏可识别当前筛选", document.querySelectorAll('.nav-item[aria-pressed="true"]').length === 1 &&
+    document.querySelector('.nav-item[data-filter="done"]').getAttribute("aria-pressed") === "true");
   check("计数跟着变", /在全部网页里找到 1 篇 · 0 篇没看完/.test(countText()), countText());
   click(document.querySelector('.nav-item[data-filter="all"]'));
   await tick(30);
@@ -149,9 +153,11 @@ async function search(word) {
   click(document.querySelector('#projectList .project-nav[data-project="read"]'));
   await tick(30);
   check("（准备）人在「阅读」里，只看得见这个项目的 2 篇", cardIds().join(",") === "b1,d1", cardIds().join(","));
+  check("页头显示当前项目", heading().textContent === "阅读");
   await search("深度");
   check("搜到了「工作」项目和「等待整理」里的文章（以前搜不到）", cardIds().join(",") === "a1,b1,d1,u1", cardIds().join(","));
   check("顶栏会写明这是全局结果", /在全部网页里找到 4 篇/.test(countText()), countText());
+  check("全局搜索不再显示单个项目的标题", heading().textContent === "搜索结果");
   check("侧栏仍然高亮着「阅读」（搜索不会把人从项目里踢出去）",
     document.querySelector('#projectList .project-nav[data-project="read"]').classList.contains("active"));
 
@@ -160,6 +166,7 @@ async function search(word) {
   check("回到「阅读」项目的卡片列表", cardIds().join(",") === "b1,d1", cardIds().join(","));
   check("计数回到项目的说法", /2 篇网页 · 1 篇没看完/.test(countText()), countText());
   check("侧栏还在「阅读」上", store.leafMoorActiveProject === "read", String(store.leafMoorActiveProject));
+  check("清空搜索恢复原项目标题", heading().textContent === "阅读");
 
   console.log("\n── 在「等待整理」里搜索也一样 ──");
   click(document.querySelector('.project-nav[data-project="unfiled"]'));

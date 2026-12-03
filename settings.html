@@ -17,8 +17,6 @@
     <script src="dialog.js"></script>
   </head>
   <body>
-    <!-- 顶栏和全屏页同款：通栏、同高度、同玻璃质感；品牌标识的尺寸与左侧间距完全照搬全屏页。
-         「设置」标题不再塞在顶栏里挤位置，改为正文的页头。 -->
     <header class="settings-top">
       <a class="settings-brand" id="settingsHome" href="library.html" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LeafMoor 首页" title="回到 LeafMoor 首页"><img class="logo" src="icon128.png" width="40" height="40" alt="" /><span class="brand-name">LeafMoor</span></a>
       <a class="settings-back" id="back" href="library.html">
@@ -36,15 +34,15 @@
         <section class="settings-group">
           <h2 data-i18n="appearance">外观</h2>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="language">语言</strong><span data-i18n="languageHint">选择 LeafMoor 的界面语言</span></div>
-            <div class="segmented" data-setting="language">
+            <div class="setting-label"><strong id="languageLabel" data-i18n="language">语言</strong><span data-i18n="languageHint">选择 LeafMoor 的界面语言</span></div>
+            <div class="segmented" data-setting="language" role="group" aria-labelledby="languageLabel">
               <button type="button" data-value="zh-CN" data-i18n="chinese">中文</button>
               <button type="button" data-value="en" data-i18n="english">English</button>
             </div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="theme">主题</strong><span data-i18n="themeHint">浅色 / 深色 / 跟随系统</span></div>
-            <div class="segmented" data-setting="theme">
+            <div class="setting-label"><strong id="themeLabel" data-i18n="theme">主题</strong><span data-i18n="themeHint">浅色 / 深色 / 跟随系统</span></div>
+            <div class="segmented" data-setting="theme" role="group" aria-labelledby="themeLabel">
               <button type="button" data-value="light" data-i18n="light">浅色</button>
               <button type="button" data-value="dark" data-i18n="dark">深色</button>
               <button type="button" data-value="system" data-i18n="system">跟随系统</button>
@@ -67,8 +65,8 @@
         <section class="settings-group">
           <h2 data-i18n="collection">添加与整理</h2>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="defaultSort">默认排序</strong><span data-i18n="defaultSortHint">打开 LeafMoor 时的默认排列方式</span></div>
-            <select class="setting-select" data-setting="defaultSort">
+            <div class="setting-label"><label for="defaultSort" data-i18n="defaultSort">默认排序</label><span data-i18n="defaultSortHint">打开 LeafMoor 时的默认排列方式</span></div>
+            <select id="defaultSort" class="setting-select" data-setting="defaultSort">
               <option value="newest" data-i18n="sortNewest">最近添加</option>
               <option value="oldest" data-i18n="sortOldest">最早添加</option>
               <option value="source" data-i18n="sortSource">按来源</option>
@@ -76,12 +74,12 @@
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="askSingle">添加当前网页前，先选项目</strong><span data-i18n="askSingleHint">默认关闭；打开后，按快捷键或右键添加当前网页时会先弹窗选择项目</span></div>
-            <label class="switch"><input type="checkbox" data-setting="askFolderOnSingle" /><span class="slider"></span></label>
+            <div class="setting-label"><strong id="askSingleLabel" data-i18n="askSingle">添加当前网页前，先选项目</strong><span id="askSingleHint" data-i18n="askSingleHint">默认关闭；打开后，按快捷键或右键添加当前网页时会先弹窗选择项目</span></div>
+            <label class="switch"><input type="checkbox" data-setting="askFolderOnSingle" aria-labelledby="askSingleLabel" aria-describedby="askSingleHint" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="askBatch">添加所有标签前，先选项目</strong><span data-i18n="askBatchHint">按快捷键添加整窗标签时先弹窗让你挑项目；关掉后直接用上次用过的项目</span></div>
-            <label class="switch"><input type="checkbox" data-setting="askFolderOnBatch" /><span class="slider"></span></label>
+            <div class="setting-label"><strong id="askBatchLabel" data-i18n="askBatch">添加所有标签前，先选项目</strong><span id="askBatchHint" data-i18n="askBatchHint">按快捷键添加整窗标签时先弹窗让你挑项目；关掉后直接用上次用过的项目</span></div>
+            <label class="switch"><input type="checkbox" data-setting="askFolderOnBatch" aria-labelledby="askBatchLabel" aria-describedby="askBatchHint" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
             <div class="setting-label"><strong data-i18n="autoClean">已读网页自动清除</strong><span id="autoCleanHint" data-i18n="autoCleanHint">默认关闭。开启后会清除已读时间超过设定天数的网页。</span></div>
@@ -103,9 +101,12 @@
               <strong data-ai-copy="entryLabel">标题、摘要与分类</strong>
               <span id="aiSettingsSummary" aria-live="polite">读取中…</span>
             </div>
-            <a id="openAiSettings" class="setting-action" href="ai-settings.html" data-ai-copy="openSettings">打开 AI 设置</a>
+            <a id="openAiSettings" class="setting-action" href="ai-settings.html">
+              <span data-ai-copy="openSettings">打开 AI 设置</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
           </div>
-            <p class="setting-note" data-ai-copy="writingDisclosure">正文可来自打开的网页、已保存的 GitHub 或 X 原文、公开页面。可在网站规则中排除域名。</p>
+          <p class="setting-note" data-ai-copy="writingDisclosure">正文可来自打开的网页、已保存的 GitHub 或 X 原文、公开页面。可在网站规则中排除域名。</p>
         </section>
 
         <section class="settings-group">

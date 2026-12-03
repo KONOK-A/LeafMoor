@@ -168,7 +168,7 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   check("默认（全部项目）下也显示左侧项目列表", document.querySelector(".projects-section").classList.contains("is-visible"));
   check("等待整理和全部项目使用新版矢量图标", !!document.querySelector('.inbox-icon svg.nav-art-icon mask') && !!document.querySelector('.all-icon svg.nav-art-icon mask'));
   check("侧栏不再出现项目标题与加号", !document.querySelector("#toggleProjects") && !document.querySelector("#showProjectForm"));
-  check("图板末尾提供虚线新建入口", boardGrid().lastElementChild?.classList.contains("board-create"));
+  check("项目总览工具栏提供新建入口", document.querySelector(".collection-bar .board-create")?.hidden === false);
   check("首页不再出现重复浏览器职责的“最近在看”", !document.querySelector("#recentSection"));
 
   console.log("\n── 一个类目一张图板 ──");
@@ -201,12 +201,12 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
 
   console.log("\n── 组合封面 ──");
   const workCover = boardOf("work").querySelector(".board-cover");
-  check("工作类目有 3 篇带封面 → 拼 3 格", workCover.querySelectorAll(".board-cell").length === 3 && workCover.dataset.count === "3", workCover.dataset.count);
+  check("工作类目有 3 篇带封面 → 展示 3 张", workCover.querySelectorAll(".board-cell").length === 3 && workCover.dataset.count === "3", workCover.dataset.count);
   const workImages = [...workCover.querySelectorAll(".board-img")].map((img) => img.getAttribute("src"));
   check("用的确实是该项目里的封面", workImages.every((src) => /1\.jpg|2\.jpg|3\.jpg/.test(src)), workImages.join(" "));
   const readCover = boardOf("read").querySelector(".board-cover");
-  check("阅读类目没有带封面的 → 只拼 1 格", readCover.dataset.count === "1");
-  check("没封面时是一块干净的空白底，不塞图标", readCover.querySelectorAll("img").length === 0);
+  check("无图时用项目首字占位", readCover.dataset.count === "0" && readCover.dataset.initial === "阅");
+  check("没封面时不加载额外图片", readCover.querySelectorAll("img").length === 0);
 
   console.log("\n── 类目简介 ──");
   const workNote = boardOf("work").querySelector(".board-note");
@@ -271,6 +271,15 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   check("移除封面后项目里不再留着它", !workProject().cover, String(workProject().cover));
   check("图板退回「按内容拼封面」", boardOf("work").querySelector(".board-cover").dataset.count === "3",
     boardOf("work").querySelector(".board-cover").dataset.count);
+
+  const stack = boardOf("work").querySelector(".board-cover");
+  const photos = [...stack.querySelectorAll("img")];
+  photos[0].dispatchEvent(new window.Event("error"));
+  check("主图失效后第二张补位", stack.dataset.count === "2" && stack.querySelector("img") === photos[1]);
+  photos[1].dispatchEvent(new window.Event("error"));
+  check("只剩一张时切到单图布局", stack.dataset.count === "1" && stack.querySelector("img") === photos[2]);
+  photos[2].dispatchEvent(new window.Event("error"));
+  check("全部失效时显示项目首字", stack.dataset.count === "0" && stack.dataset.initial === "工" && !stack.querySelector("img"));
 
   console.log("\n── 点图板进类目 ──");
   click(boardOf("work"));

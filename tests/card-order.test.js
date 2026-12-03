@@ -325,6 +325,24 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     check("松手/取消后位移全部清掉", [...app.grid.querySelectorAll(".card")].every((card) => !card.style.transform));
     check("退出排序状态", !app.grid.classList.contains("is-reordering"));
     check("老家的虚线框也收掉了", !app.grid.querySelector(".drag-home-frame"));
+
+    // 同一帧内拖过相邻一格、回到原位并松手。迟到的动画帧不能再次隐藏卡片。
+    source.dispatchEvent(dragstart);
+    const over = (card) => {
+      const rect = card.getBoundingClientRect();
+      const event = new app.window.Event("dragover", { bubbles: true, cancelable: true });
+      Object.assign(event, { clientX: rect.left + 5, clientY: rect.top + 5 });
+      app.grid.dispatchEvent(event);
+    };
+    over(cards[2]);
+    check("只更新经过的两张卡片", cards.filter(card => card.style.transform).length === 2);
+    over(source);
+    check("拖回原位时撤掉让位", cards.every(card => !card.style.transform));
+    app.grid.dispatchEvent(new app.window.Event("drop", { bubbles: true, cancelable: true }));
+    source.dispatchEvent(new app.window.Event("dragend", { bubbles: true }));
+    await app.tick(40);
+    check("快速松手不留下空白卡片", !source.classList.contains("dragging") && !app.grid.querySelector(".drag-home-frame"));
+    check("原位放下不改排序", orderOnScreen(app.grid).join("") === domBefore);
   }
 
   // ── ⑧ 千条收藏：第一批同步，其余空闲时补齐 ──

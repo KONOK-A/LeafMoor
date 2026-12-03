@@ -83,6 +83,7 @@
       aiProjectEligible: "参与 AI 整理", aiProjectKeywords: "匹配关键词（可选）", aiProjectKeywordsHint: "用逗号或换行分隔",
       aiProjectKeywordLimit: "最多可添加 20 个关键词，每个关键词最多 64 个字符。", aiProjectUpdate: "AI 整理设置",
       unread: "未读", read: "已读", all: "全部", allProjects: "全部内容", allProjectsOverview: "全部项目", inbox: "等待整理",
+      searchResults: "搜索结果", archiveSearchResults: "归档搜索结果",
       noInbox: "还没有要整理的", projects: "项目", settings: "设置", slogan: "让有价值的网页，有处停泊。", search: "搜索收藏",
       select: "选择", create: "创建", projectName: "项目名称", sortNewest: "最近添加", sortOldest: "最早添加",
       sortSource: "按来源", sortCustom: "自定义顺序", selectCount: "已选 {count} 篇", selectAll: "全选",
@@ -179,7 +180,7 @@
       deleteItemTitle: "删除「{title}」？", deleteCannotUndo: "删除后无法恢复。", itemDeleted: "已删除网页",
       editProjectTitle: "编辑「{name}」", projectNameLabel: "项目名称", projectNamePlaceholder: "这个类目叫什么",
       projectNoteLabel: "简介", projectNotePlaceholder: "这个类目是收集什么的？", coverPicks: "封面组合",
-      coverPicksHint: "点一下加入、点 × 取消，最多 3 张；第 1 张占左边大格，拖动缩略图可以调顺序。",
+      coverPicksHint: "点一下加入、点 × 取消，最多 3 张；第 1 张作为主图，拖动缩略图可以调顺序。",
       duplicateProject: "已经有个同名项目了", pinProject: "置顶项目", unpinProject: "取消置顶", rename: "重命名",
       archive: "归档", archiveProject: "归档项目", restoreProject: "恢复项目", projectArchived: "项目及内容已归档，可在归档中恢复", projectRestored: "项目及内容已恢复",
       editNote: "编辑简介", deleteProject: "删除项目", movedTo: "已移到「{name}」", movedToInbox: "已移回等待整理",
@@ -232,7 +233,7 @@
       uploadImage: "上传图片", removeCover: "移除封面", noCover: "无封面", coverDefaultNote: "选一张本地图片，会自动压缩后保存（约 50–80KB）",
       imageTooLarge: "这张图太大了（超过 20MB），换一张小点的", compressing: "正在压缩…", coverReady: "已就绪，点“保存”生效",
       imageProcessFailed: "这张图没能处理，换一张试试", coverRemoved: "已移除，点“保存”生效（会显示 LeafMoor 图标占位）",
-      pickDefaultNote: "点一下加入、点 × 取消，最多 {n} 张；第 1 张占封面左边的大格，拖动缩略图可以调顺序。",
+      pickDefaultNote: "点一下加入、点 × 取消，最多 {n} 张；第 1 张作为主图，拖动缩略图可以调顺序。",
       coverPicksLimit: "封面组合（最多 {n} 张）", pickSelectedTitle: "第 {n} 张 · {name}（拖动可调顺序，点右上角 × 取消）",
       pickAddTitle: "{name}（点一下加入封面组合）", customCoverActive: "上面那张自定义封面正生效，移除它才会用下面挑的这几张。",
       noCoverPicked: "还没挑——现在按项目里的网页自动拼封面。", coverPicksFull: "已经挑满 {n} 张，想换别的先点 × 取消一张。",
@@ -343,6 +344,7 @@
       aiProjectEligible: "Include in AI sorting", aiProjectKeywords: "Matching keywords (optional)", aiProjectKeywordsHint: "Separate with commas or new lines",
       aiProjectKeywordLimit: "Enter up to 20 keywords, with up to 64 characters each.", aiProjectUpdate: "AI sorting settings",
       unread: "Unread", read: "Read", all: "All", allProjects: "All content", allProjectsOverview: "All projects", inbox: "Inbox",
+      searchResults: "Search results", archiveSearchResults: "Archive results",
       noInbox: "Nothing to sort", projects: "Projects", settings: "Settings", slogan: "A home for pages worth keeping.", search: "Search saves",
       select: "Select", create: "Create", projectName: "Project name", sortNewest: "Newest", sortOldest: "Oldest",
       sortSource: "By source", sortCustom: "Custom order", selectCount: "{count} selected", selectAll: "Select all",
@@ -439,7 +441,7 @@
       deleteItemTitle: "Delete “{title}”?", deleteCannotUndo: "This can’t be undone.", itemDeleted: "Page deleted",
       editProjectTitle: "Edit “{name}”", projectNameLabel: "Project name", projectNamePlaceholder: "Name this project",
       projectNoteLabel: "Description", projectNotePlaceholder: "What are you collecting in this project?", coverPicks: "Cover collage",
-      coverPicksHint: "Click to add, × to remove, up to 3 images. The first fills the large left tile; drag to reorder.",
+      coverPicksHint: "Click to add, × to remove, up to 3 images. The first is the main image. Drag to reorder.",
       duplicateProject: "A project with that name already exists", pinProject: "Pin project", unpinProject: "Unpin project", rename: "Rename",
       archive: "Archive", archiveProject: "Archive project", restoreProject: "Restore project", projectArchived: "Project and its pages archived. Restore them from Archive.", projectRestored: "Project and its pages restored",
       editNote: "Edit description", deleteProject: "Delete project", movedTo: "Moved to “{name}”", movedToInbox: "Moved back to Inbox",
@@ -492,7 +494,7 @@
       uploadImage: "Upload image", removeCover: "Remove cover", noCover: "No cover", coverDefaultNote: "Choose a local image. It will be compressed automatically (about 50–80 KB).",
       imageTooLarge: "This image is over 20 MB. Choose a smaller one.", compressing: "Compressing…", coverReady: "Ready — choose Save to apply",
       imageProcessFailed: "This image couldn’t be processed. Try another one.", coverRemoved: "Removed — choose Save to apply (the LeafMoor placeholder will be shown)",
-      pickDefaultNote: "Click to add, × to remove, up to {n} images. The first fills the large left tile; drag to reorder.",
+      pickDefaultNote: "Click to add, × to remove, up to {n} images. The first is the main image. Drag to reorder.",
       coverPicksLimit: "Cover collage (up to {n})", pickSelectedTitle: "Image {n} · {name} (drag to reorder; choose × to remove)",
       pickAddTitle: "{name} (click to add to the cover collage)", customCoverActive: "The custom cover above is active. Remove it to use the selected images below.",
       noCoverPicked: "Nothing selected — the cover is currently built automatically from this project.", coverPicksFull: "All {n} slots are filled. Remove one with × before choosing another.",
@@ -526,7 +528,10 @@
   };
   let language = "zh-CN";
   function format(value, vars) { return String(value).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? `{${k}}`); }
-  function t(key, vars) { return format((dictionaries[language] || dictionaries["zh-CN"])[key] || dictionaries["zh-CN"][key] || key, vars); }
+  function t(key, vars) {
+    if (language === "en" && key === "daysAgo" && vars?.n === 1) return "1 day ago";
+    return format((dictionaries[language] || dictionaries["zh-CN"])[key] || dictionaries["zh-CN"][key] || key, vars);
+  }
   async function getLanguage() {
     try {
       const store = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;

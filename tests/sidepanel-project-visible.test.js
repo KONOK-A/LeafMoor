@@ -14,7 +14,11 @@ const container = Object.assign(new EventTarget(), {
   scrollWidth: 1200,
   scrollLeft: 0,
   setPointerCapture: (pointerId) => { capturedPointer = pointerId; },
-  classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+  classList: {
+    add: (name) => classes.add(name),
+    remove: (name) => classes.delete(name),
+    contains: (name) => classes.has(name)
+  },
   getBoundingClientRect: () => ({ left: 100 }),
   querySelector: () => ({
     getBoundingClientRect: () => ({ left: 100 + buttonLeft - container.scrollLeft, right: 200 + buttonLeft - container.scrollLeft })
@@ -95,6 +99,9 @@ pointer("pointermove", 140);
 assert.strictEqual(container.scrollLeft, 60, "向左拖动应显示右侧项目");
 assert.strictEqual(capturedPointer, 1, "拖动后由项目栏接收松手事件");
 assert(classes.has("is-dragging"));
+buttonLeft = 600;
+reveal();
+assert.strictEqual(container.scrollLeft, 60, "拖动中不能被自动定位拉回当前项目");
 pointer("pointermove", 180);
 assert.strictEqual(container.scrollLeft, 20, "向右拖回时应显示左侧项目");
 pointer("pointerup", 180, { buttons: 0 });

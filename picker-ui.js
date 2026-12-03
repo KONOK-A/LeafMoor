@@ -13,6 +13,8 @@
 (function () {
   "use strict";
 
+  let closeActivePicker;
+
   // 新建项目：默认走后台的 CREATE_PROJECT；
   // 调用方也可以自己传 onCreateProject 覆盖（比如扩展页想顺带刷新本地列表）。
   async function defaultCreateProject(name) {
@@ -57,9 +59,9 @@
       failed: "操作失败，请重试。"
     };
 
-    const HOST_ID = "leafmoor-folder-picker";
-    const stale = document.getElementById(HOST_ID);
-    if (stale) stale.remove();
+    closeActivePicker?.();
+    const previousFocus = data.anchor || document.activeElement;
+    const immediate = document.activeElement?.matches(":focus-visible");
 
     // 主题：跟着设置走；设置为「跟随系统」时看系统偏好。
     const themeSetting = data.theme || "light";
@@ -74,7 +76,7 @@
     let closed = false;
 
     const host = document.createElement("div");
-    host.id = HOST_ID;
+    host.id = "leafmoor-folder-picker";
     // 双保险：内联 !important 能压过页面自己的样式表，保证浮层不被页面搞变形。
     host.style.setProperty("all", "initial", "important");
 
@@ -101,7 +103,7 @@
         <header>
           ${brandHtml}
           <h2 class="lon-title" id="leafmoor-picker-title"></h2>
-          <p class="lon-summary"></p>
+          <p class="lon-summary" aria-live="polite"></p>
         </header>
         <details class="lon-pages">
           <summary><span class="lon-chev">▸</span><span class="lon-pages-label"></span></summary>
@@ -133,7 +135,6 @@
     const pagesLabel = $(".lon-pages-label");
     const pageList = $(".lon-page-list");
     const folderList = $(".lon-folder-list");
-    const newForm = $(".lon-new");
     const newInput = $(".lon-new-input");
     const confirmBtn = $(".lon-primary");
     const cancelBtn = $(".lon-foot .lon-ghost");
@@ -250,14 +251,31 @@
       });
     }
 
+    const applySelection = () => {
+      const selectedIndex = Math.max(0, folders.findIndex((folder) => folder.id === selected));
+      [...folderList.children].forEach((button, index) => {
+        const checked = folders[index].id === selected;
+        button.classList.toggle("is-selected", checked);
+        button.setAttribute("aria-checked", String(checked));
+        button.tabIndex = index === selectedIndex ? 0 : -1;
+      });
+      applyLabel();
+    };
+
+    const selectFolder = (id) => {
+      if (busy || closed) return;
+      newInput.value = "";
+      selected = id;
+      applySelection();
+    };
+
     const renderFolders = () => {
       folderList.replaceChildren();
       folders.forEach((folder) => {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = `lon-folder${selected === folder.id ? " is-selected" : ""}`;
+        button.className = "lon-folder";
         button.setAttribute("role", "radio");
-        button.setAttribute("aria-checked", selected === folder.id ? "true" : "false");
 
         const icon = document.createElement("span");
         icon.className = "lon-folder-icon";
@@ -273,23 +291,18 @@
         tick.textContent = "✓";
         button.append(icon, name, count, tick);
 
-        button.addEventListener("click", () => {
-          newInput.value = "";
-          selected = folder.id;
-          renderFolders();
-        });
+        button.addEventListener("click", () => selectFolder(folder.id));
         button.addEventListener("dblclick", () => {
-          selected = folder.id;
-          renderFolders();
+          selectFolder(folder.id);
           submitSelection();
         });
         folderList.append(button);
       });
-      applyLabel();
+      applySelection();
     };
 
     const positionPanel = () => {
-      if (!isPopover || !data.anchor) return;
+      if (!data.anchor.isConnected) { close(); return; }
       const rect = data.anchor.getBoundingClientRect();
       const pw = panel.offsetWidth || 360;
       const ph = panel.offsetHeight || 360;
@@ -303,18 +316,28 @@
       panel.style.transformOrigin = `${Math.max(0, Math.min(pw, (rect.left + rect.right) / 2 - left))}px ${top >= rect.bottom ? "top" : "bottom"}`;
     };
 
+    let positionFrame = 0;
+    const queuePosition = () => {
+      if (positionFrame) return;
+      positionFrame = window.requestAnimationFrame(() => {
+        positionFrame = 0;
+        positionPanel();
+      });
+    };
+
     const close = () => {
       if (closed) return;
       closed = true;
+      closeActivePicker = null;
       window.removeEventListener("keydown", onKeydown, true);
-      window.removeEventListener("keyup", onKeyup, true);
-      window.removeEventListener("keydown", onPopoverKeydown, true);
-      window.removeEventListener("scroll", positionPanel, true);
-      window.removeEventListener("resize", positionPanel);
-      root.classList.remove("is-in");
-      root.classList.add("is-out");
-      if (immediate) host.remove();
-      else window.setTimeout(() => host.remove(), 200);
+      window.removeEventListener("scroll", queuePosition, true);
+      window.removeEventListener("resize", queuePosition);
+      if (positionFrame) window.cancelAnimationFrame(positionFrame);
+      const focusIsInside = document.activeElement === host;
+      host.remove();
+      if (focusIsInside && previousFocus?.isConnected && !previousFocus.closest("[hidden], [inert]")) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
 
     // 输入框里写了新项目名 → 先建项目，再应用进去。
@@ -324,6 +347,7 @@
       const create = data.onCreateProject || defaultCreateProject;
       let project = null;
       try { project = await create(name); } catch { /* 调用方失效时留在浮层里显示失败 */ }
+      if (closed) return { ok: false };
       if (!project || !project.id) return { ok: false, error: copy.createFailed };
       if (!folders.some((folder) => folder.id === project.id)) {
         folders = [...folders, { id: project.id, name: project.name, count: 0 }];
@@ -337,14 +361,19 @@
     const submitSelection = async () => {
       if (busy || closed) return;
       busy = true;
+      const submitter = shadow.activeElement;
+      if (submitter === confirmBtn) panel.focus({ preventScroll: true });
       confirmBtn.disabled = true;
       applyLabel();
       const target = await resolveProjectId();
+      if (closed) return;
       if (!target.ok) {
         busy = false;
         confirmBtn.disabled = false;
         applyLabel();
         summaryEl.textContent = target.error;
+        if (shadow.activeElement === panel && submitter === confirmBtn) confirmBtn.focus({ preventScroll: true });
+        if (isPopover) queuePosition();
         return;
       }
       // onPick 返回 { ok:false, error } 表示这次没成功（比如这一批已经被处理过），
@@ -355,11 +384,14 @@
       } catch (error) {
         result = { ok: false, error: (error && error.message) || copy.failed };
       }
+      if (closed) return;
       if (result && result.ok === false) {
         busy = false;
         confirmBtn.disabled = false;
         applyLabel();
         if (result.error) summaryEl.textContent = result.error;
+        if (shadow.activeElement === panel && submitter === confirmBtn) confirmBtn.focus({ preventScroll: true });
+        if (isPopover) queuePosition();
         return;
       }
       close();
@@ -372,65 +404,48 @@
       close();
     };
 
-    // 键盘事件统一在捕获阶段处理：比页面自己的快捷键听得早，抢得到；
-    // 用 composedPath 判断焦点是否在浮层的输入框里（Shadow DOM 里的 target 会被重定向）。
-    const typingInInput = (event) => event.composedPath().includes(newInput);
     const confirmationOpen = () => data.alternative?.isOpen?.() || data.writing?.isOpen?.();
 
     function onKeydown(event) {
-      if (closed || confirmationOpen()) return;
+      if (closed || confirmationOpen() || event.defaultPrevented) return;
+      // Shadow root 内的键盘操作不触发收藏库背后的快捷键。
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        event.stopPropagation();
         cancel();
         return;
       }
-      if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (typingInInput(event)) return;
-      if ((event.key === "Enter" || event.key === " ") &&
-          event.composedPath().some((element) => element === alternative || element === writing)) return;
-      if (event.key === "Enter") {
+      const target = event.composedPath()[0];
+      const active = panel.contains(target) ? target : shadow.activeElement;
+      if (event.key === "Tab") {
+        const controls = [...panel.querySelectorAll("button, input, summary")]
+          .filter((control) => control.getAttribute("tabindex") !== "-1" && !control.disabled && !control.closest("[hidden]"));
+        const index = controls.indexOf(shadow.activeElement);
+        const next = event.shiftKey
+          ? (index <= 0 ? controls.length - 1 : index - 1)
+          : (index === controls.length - 1 ? 0 : index + 1);
         event.preventDefault();
-        event.stopPropagation();
+        controls[next]?.focus();
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const radio = active?.matches(".lon-folder");
+      if (radio && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        if (busy) return;
+        const index = [...folderList.children].indexOf(active);
+        const step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
+        const next = event.key === "Home" ? 0 : event.key === "End" ? folders.length - 1 : (index + step + folders.length) % folders.length;
+        selectFolder(folders[next].id);
+        folderList.children[next].focus();
+      } else if (event.key === "Enter" && (active === newInput || active === panel || radio)) {
+        event.preventDefault();
         submitSelection();
-        return;
-      }
-      if (event.key !== "Tab") event.preventDefault();
-      event.stopPropagation();
-    }
-
-    function onKeyup(event) {
-      if (closed || confirmationOpen() || typingInInput(event)) return;
-      event.stopPropagation();
-    }
-
-    // 浮层（贴着卡片按钮）只拦 Esc：其余按键照常放行给网页/扩展页，
-    // 否则会误伤页面里正在打字的搜索框等。输入框自己的按键在下面那一层就地兜住。
-    function onPopoverKeydown(event) {
-      if (closed) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        cancel();
       }
     }
 
-    // 输入框里的正常打字：事件在输入框这一层就地拦住、不再往外传。
-    const swallowTyping = (event) => event.stopPropagation();
-    newInput.addEventListener("keyup", swallowTyping);
-    newInput.addEventListener("keypress", swallowTyping);
     newInput.addEventListener("input", () => { if (!busy) applyLabel(); });
-    newInput.addEventListener("keydown", (event) => {
-      if (event.isComposing || event.keyCode === 229) { swallowTyping(event); return; }
-      if (event.key === "Enter") {
-        event.preventDefault();
-        event.stopPropagation();
-        submitSelection();
-        return;
-      }
-      swallowTyping(event);
-    });
-
     confirmBtn.addEventListener("click", submitSelection);
     cancelBtn.addEventListener("click", cancel);
     alternative.addEventListener("click", () => {
@@ -446,23 +461,16 @@
     $(".lon-backdrop").addEventListener("click", cancel);
 
     if (isPopover) {
-      window.addEventListener("keydown", onPopoverKeydown, true);
-      // 滚动 / 缩放时跟着按钮重新定位，别留在原地。
-      window.addEventListener("scroll", positionPanel, true);
-      window.addEventListener("resize", positionPanel);
-    } else {
-      window.addEventListener("keydown", onKeydown, true);
-      window.addEventListener("keyup", onKeyup, true);
+      window.addEventListener("scroll", queuePosition, true);
+      window.addEventListener("resize", queuePosition);
     }
+    window.addEventListener("keydown", onKeydown, true);
 
     renderFolders();
+    root.classList.toggle("is-immediate", Boolean(immediate));
+    closeActivePicker = close;
     if (isPopover) positionPanel();
-    const immediate = Boolean(document.activeElement?.matches(":focus-visible") ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-    root.classList.toggle("is-immediate", immediate);
-    panel.focus({ preventScroll: true });
-    if (immediate) root.classList.add("is-in");
-    else window.requestAnimationFrame(() => { if (!closed) root.classList.add("is-in"); });
+    if (!closed) panel.focus({ preventScroll: true });
 
     return { close, setFolderCovers };
   }
@@ -509,9 +517,6 @@
       .lon-backdrop {
         position: absolute; inset: 0;
         background: rgba(20,18,14,.44);
-        -webkit-backdrop-filter: blur(4px) saturate(130%);
-        backdrop-filter: blur(4px) saturate(130%);
-        opacity: 0; transition: opacity 200ms cubic-bezier(.23,1,.32,1);
       }
       .lon-panel {
         position: relative; display: flex; flex-direction: column; gap: 15px;
@@ -519,14 +524,9 @@
         padding: 24px 24px 20px;
         border: 1px solid var(--lon-line); border-radius: 22px;
         background: var(--lon-card); box-shadow: var(--lon-panel-shadow);
-        opacity: 0; transform: scale(.97);
-        transition: opacity 200ms cubic-bezier(.23,1,.32,1), transform 200ms cubic-bezier(.23,1,.32,1);
-        outline: none;
+        overflow-y: auto; overscroll-behavior-y: contain; outline: none;
       }
-      .lon-root.is-in .lon-backdrop { opacity: 1; }
-      .lon-root.is-in .lon-panel { opacity: 1; transform: none; }
-      .lon-root.is-out .lon-backdrop { opacity: 0; }
-      .lon-root.is-out .lon-panel { opacity: 0; transform: translateY(8px) scale(.98); }
+      .lon-panel > * { flex-shrink: 0; }
 
       .lon-brand { display: flex; align-items: center; gap: 10px; color: var(--lon-muted); font-size: 13.5px; font-weight: 700; letter-spacing: .2px; }
       .lon-logo {
@@ -535,12 +535,13 @@
       }
       .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -.4px; line-height: 1.3; color: var(--lon-ink); }
       .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 12.5px; line-height: 1.6; }
+      .lon-summary:empty { display: none; }
 
       .lon-pages { border: 1px solid var(--lon-line); border-radius: 14px; background: var(--lon-soft); padding: 10px 13px; }
       .lon-pages[hidden] { display: none; }
       .lon-pages > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--lon-muted); font-size: 12.5px; font-weight: 650; list-style: none; }
       .lon-pages > summary::-webkit-details-marker { display: none; }
-      .lon-chev { color: var(--lon-subtle); font-size: 10px; transition: transform .18s ease; }
+      .lon-chev { color: var(--lon-subtle); font-size: 10px; }
       .lon-pages[open] .lon-chev { transform: rotate(90deg); }
       .lon-page-list { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 2px; padding: 0 2px 0 0; list-style: none; max-height: 112px; overflow: auto; }
       .lon-page-list li { display: flex; align-items: baseline; gap: 8px; font-size: 12px; line-height: 1.5; }
@@ -549,17 +550,17 @@
 
       .lon-box { display: flex; flex-direction: column; gap: 9px; min-height: 0; }
       .lon-box-label { margin: 0; color: var(--lon-subtle); font-size: 10.5px; font-weight: 750; letter-spacing: 1px; text-transform: uppercase; }
-      .lon-folders { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow: auto; padding: 2px; margin: -2px; }
+      .lon-folders { display: flex; flex-direction: column; gap: 6px; max-height: min(230px, 48vh); overflow: auto; overscroll-behavior-y: contain; padding: 2px; margin: -2px; }
       .lon-folder-list { display: flex; flex-direction: column; gap: 6px; }
       .lon-folder {
         display: flex; align-items: center; gap: 11px; width: 100%;
         border: 1px solid var(--lon-line); border-radius: 13px; padding: 11px 13px;
         background: var(--lon-field); color: var(--lon-ink);
         font-family: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
-        transition: background .15s, border-color .15s, box-shadow .15s, transform .12s;
+        transition: background-color .12s;
       }
       .lon-folder:hover { background: var(--lon-soft); }
-      .lon-folder:active { transform: scale(.992); }
+      .lon-folder:active { background: var(--lon-soft-hover); }
       .lon-folder.is-selected { border-color: var(--lon-accent); background: var(--lon-accent-soft); box-shadow: 0 0 0 3px rgba(255,92,53,.1); }
       .lon-folder-icon { display: block; flex: none; width: 30px; height: 30px; border-radius: 9px; overflow: hidden; background: transparent; }
       .lon-folder-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -577,13 +578,15 @@
       }
       .lon-new-input::placeholder { color: var(--lon-subtle); }
       .lon-new-input:focus { border-color: var(--lon-accent); box-shadow: 0 0 0 3px rgba(255,92,53,.14); }
+      .lon-panel :is(button, summary):focus-visible { outline: 2px solid var(--lon-accent); outline-offset: 1px; }
 
       .lon-hint { margin: 0; color: var(--lon-subtle); font-size: 11.5px; text-align: center; }
       .lon-foot, .lon-ai-options { display: flex; gap: 10px; }
       .lon-ai-options[hidden] { display: none; }
       .lon-foot button, .lon-ai-options button {
         border-radius: 14px; padding: 12px; font-family: inherit; font-size: 13.5px; cursor: pointer;
-        transition: filter .15s, background .15s, transform .12s;
+        min-width: 0; overflow-wrap: anywhere;
+        transition: background-color .12s;
       }
       .lon-ghost, .lon-writing { flex: 1; border: 1px solid var(--lon-line); background: transparent; color: var(--lon-ink); font-weight: 650; }
       .lon-ghost:hover, .lon-writing:hover { background: var(--lon-soft); }
@@ -592,7 +595,7 @@
         color: #fff; font-weight: 750; box-shadow: var(--lon-btn-shadow);
       }
       .lon-primary:hover:not(:disabled) { filter: brightness(1.05); }
-      .lon-primary:active:not(:disabled) { transform: scale(.985); }
+      .lon-primary:active:not(:disabled) { filter: brightness(.94); }
       .lon-primary:disabled { opacity: .62; cursor: default; box-shadow: none; }
 
       .lon-folders::-webkit-scrollbar, .lon-page-list::-webkit-scrollbar { width: 8px; }
@@ -604,23 +607,23 @@
         display: block; padding: 0; pointer-events: none;
       }
       .lon-root.lon-popover .lon-backdrop {
-        background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
-        opacity: 1; pointer-events: auto; transition: none;
+        background: transparent; pointer-events: auto;
       }
       .lon-root.lon-popover .lon-panel {
         position: absolute; pointer-events: auto;
         width: min(360px, calc(100vw - 16px));
         max-height: min(560px, calc(100vh - 16px));
-        transition-duration: 150ms;
       }
       /* 浮层没有品牌标识那一行了，标题的上边距是当初用来跟它拉开距离的，一起收掉，
          否则顶部会白留 12px。 */
       .lon-root.lon-popover .lon-title { margin-top: 0; }
-      .lon-root.is-immediate .lon-panel, .lon-root.is-immediate .lon-backdrop { transition: none; }
-      @media (prefers-reduced-motion: reduce) {
-        .lon-panel, .lon-backdrop, .lon-chev, .lon-folder, .lon-folder-tick,
-        .lon-primary, .lon-ghost, .lon-writing { transition: none; }
-        .lon-primary:active:not(:disabled) { transform: none; }
+      @media (prefers-reduced-motion: no-preference) {
+        .lon-root:not(.is-immediate) .lon-panel {
+          transition: opacity 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1);
+        }
+        @starting-style {
+          .lon-root:not(.is-immediate) .lon-panel { opacity: .75; transform: scale(.985); }
+        }
       }
 
       @media (max-width: 460px) {

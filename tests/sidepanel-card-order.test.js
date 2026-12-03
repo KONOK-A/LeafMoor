@@ -97,6 +97,28 @@ window.eval(source);
   const buttonDrag = dragEvent("dragstart", cards[0].querySelector(".read-toggle"));
   assert(buttonDrag.defaultPrevented, "从卡片按钮开始拖动时应保留按钮交互");
 
+  dragEvent("dragstart", cards[1], { x: 20, y: 130 });
+  dragEvent("dragend", cards[1], { x: 20, y: 130 });
+  await tick();
+  assert(!cards[1].classList.contains("dragging"), "下一帧前取消也会清除半透明占位");
+
+  dragEvent("dragstart", cards[1], { x: 20, y: 130 });
+  dragEvent("dragover", document.querySelector("#items"), { x: 20, y: 213 });
+  dragEvent("drop", document.querySelector("#items"), { x: 20, y: 213 });
+  dragEvent("dragend", cards[1], { x: 20, y: 213 });
+  await tick();
+  assert.strictEqual(store.leafMoorSettings.defaultSort, "newest", "在原位置下方的间隙松手不会改变排序");
+  assert.deepStrictEqual(ids(), ["a", "b", "c"]);
+
+  dragEvent("dragstart", cards[1], { x: 20, y: 130 });
+  dragEvent("dragover", document.querySelector("#items"), { x: 20, y: 10 });
+  dragEvent("dragover", document.querySelector("#items"), { x: 20, y: 130 });
+  dragEvent("drop", document.querySelector("#items"), { x: 20, y: 130 });
+  dragEvent("dragend", cards[1], { x: 20, y: 130 });
+  await tick();
+  assert.deepStrictEqual(ids(), ["a", "b", "c"], "拖过相邻卡片再回原位应取消排序");
+  assert.strictEqual(store.leafMoorSettings.defaultSort, "newest");
+
   dragEvent("dragstart", cards[2], { x: 20, y: 230 });
   dragEvent("dragover", document.querySelector("#items"), { x: 20, y: 10 });
   dragEvent("drop", document.querySelector("#items"), { x: 20, y: 10 });

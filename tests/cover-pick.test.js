@@ -104,7 +104,7 @@ const check = (label, ok, extra = "") => {
   if (!ok) failures += 1;
 };
 const tick = (ms = 5) => new Promise((resolve) => window.setTimeout(resolve, ms));
-const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
 
 const boardOf = (id) => [...document.querySelectorAll(".board-card")].find((card) => card.dataset.project === id);
 const coverOf = (id) => boardOf(id)?.querySelector(".board-cover");
@@ -178,6 +178,11 @@ async function saveBoardEdit() {
   check("点一下就加入，并标成第 1 张", badgeOf("w3") === "1", badgeOf("w3"));
   check("已挑的排在备选前面（第 1 张在最左）", chips()[0].dataset.pick === "w3", chips().map((el) => el.dataset.pick).join(","));
   check("拼图顺序 = 挑的顺序", pickedIds().join(",") === "w3", pickedIds().join(","));
+  chipOf("w3").focus();
+  chipOf("w3").click();
+  check("键盘激活可取消已选封面，重排保留焦点", pickedIds().length === 0 && document.activeElement === chipOf("w3"));
+  chipOf("w3").click();
+  check("键盘激活可重新选择封面", pickedIds().join(",") === "w3" && document.activeElement === chipOf("w3"));
 
   click(chipOf("w1"));
   await tick(10);

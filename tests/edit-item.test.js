@@ -337,7 +337,11 @@ function partWiring() {
   const libraryCss = read("library.css");
   check("收藏库卡片模板里有编辑按钮", /class="edit"/.test(libraryHtml));
   check("侧边栏卡片模板里有编辑按钮", /class="edit"/.test(sidepanelHtml));
-  check("铅笔浮在右上角（鼠标移到卡片上才出现）", /\.card:hover \.edit/.test(libraryCss) && /\.item:hover \.edit/.test(read("sidepanel.css")));
+  const panelCss = read("sidepanel.css");
+  check("全屏铅笔支持悬停和键盘焦点", /\.card:hover \.edit,\s*\.edit:focus-visible\s*\{[^}]*opacity:\s*1/.test(libraryCss));
+  check("窄侧栏的编辑和删除按钮平时收起，悬停或键盘聚焦可操作，拖动时不抢落点",
+    /\.item :is\(\.edit, \.delete\)\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/.test(panelCss) &&
+    /\.item:not\(\.dragging\):hover :is\(\.edit, \.delete\),\s*\.item :is\(\.edit, \.delete\):focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/.test(panelCss));
   check("收藏库：点编辑按钮会打开弹窗", /\.edit\"\)\)\s+editItem\(/.test(LIBRARY_SOURCE));
   check("侧边栏：点编辑按钮会打开弹窗", /\.edit\"\)\)\s+editItem\(/.test(sidepanelJs));
   check("收藏库引入了弹窗组件（否则弹不出来）", /dialog\.js/.test(libraryHtml));

@@ -57,6 +57,8 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
   await tick();
   check("弹窗出现在页面上", !!visible());
   check("有 dialog 语义（屏幕阅读器能识别）", visible()?.getAttribute("role") === "dialog" && visible()?.getAttribute("aria-modal") === "true");
+  const labelledBy = visible()?.getAttribute("aria-labelledby");
+  check("标题是弹窗的可访问名称", document.getElementById(labelledBy)?.textContent === "删除项目「工作」？");
   check("标题正确", text(".lod-title") === "删除项目「工作」？", text(".lod-title"));
   check("正文正确", /2 篇收藏会移到/.test(text(".lod-message")), text(".lod-message"));
   check("确认按钮用了自定义文案", text(".lod-ok") === "删除项目", text(".lod-ok"));
@@ -64,7 +66,8 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
   check("提示了键盘操作", /回车确认/.test(text(".lod-hint")) && /Esc 取消/.test(text(".lod-hint")), text(".lod-hint"));
   check("普通确认不标危险色", visible()?.dataset.tone === "default", visible()?.dataset.tone);
   click(visible().querySelector(".lod-ok"));
-  await tick(300);
+  check("点确认时立即收起弹窗", !visible());
+  await first;
   check("点确认 → true", answer === true, String(answer));
   check("关闭后收起来（不留在页面上挡操作）", !visible());
   check("收起来用的是「隐藏」而不是「禁用按钮」，下次还能正常用", document.querySelector(".lod-root").hidden === true && document.querySelector(".lod-root .lod-ok").disabled === false);
@@ -90,6 +93,16 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
   pressKey(visible(), "Enter");
   await tick(300);
   check("按回车 → true", (await enterPromise) === true);
+
+  const prompt = window.LeafMoorDialog.prompt({ title: "输入项目名称", fields: [{ name: "name", value: "阅读笔记" }] });
+  await tick();
+  const field = visible().querySelector("input");
+  const enterComposing = pressKey(field, "Enter", { isComposing: true });
+  const escapeComposing = pressKey(field, "Escape", { keyCode: 229 });
+  check("输入法确认、取消候选均留在表单", enterComposing && escapeComposing && !!visible());
+  pressKey(field, "Enter");
+  const promptResult = await prompt;
+  check("输入法结束后可以确认表单", promptResult.ok && promptResult.values.name === "阅读笔记");
 
   console.log("\n── 点遮罩取消 ──");
   const backdropPromise = window.LeafMoorDialog.confirm({ title: "点背景试试" });

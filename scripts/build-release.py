@@ -65,6 +65,7 @@ RUNTIME_FILES = (
     "onboarding.css",
     "onboarding.js",
     "onboarding-landscape.svg",
+    "library-shore.svg",
     "page-content.js",
     "page-pills.js",
     "picker-ui.js",

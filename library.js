@@ -73,6 +73,7 @@ let visibleItemIds = new Set();
 let renamingId = null;        // 正在改名的项目 id（null = 当前没有在改名）
 let renameDraft = "";         // 改名输入框里的内容，重渲染时不会丢
 let renameFocusPending = false;
+let menuTrigger = null;
 let folderMenu = null;        // 项目的「更多 / 右键」菜单
 let folderDragId = null;      // 正在拖拽排序的项目 id（null = 当前没在拖）
 let currentItemId = null;     // 当前正在读的文章 id（来自 CURRENT_ITEM_KEY，两个视图共享）
@@ -89,8 +90,13 @@ const libraryContextTip = document.querySelector("#libraryContextTip");
 const bulkContextTip = document.querySelector("#bulkContextTip");
 const contextHints = window.LeafMoorContextHints;
 const boardGrid = document.querySelector("#boardGrid");
+const createProjectButton = document.querySelector(".board-create");
 const empty = document.querySelector("#emptyState");
 const countText = document.querySelector("#countText");
+const collectionTitle = document.querySelector("#collectionTitle");
+if (/Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform)) {
+  document.querySelector(".search kbd").textContent = "⌘ K";
+}
 const template = document.querySelector("#cardTemplate");
 const boardTemplate = document.querySelector("#boardTemplate");
 const searchInput = document.querySelector("#searchInput");
@@ -144,12 +150,13 @@ const tr = (key, vars) => {
     noBoard: "没有匹配的类目", noBoardHint: "换个关键词，或切换顶部的阅读状态筛选。",
     boardCount: "{groups} 个项目 · 共 {total} 篇网页 · {unfinished} 篇没看完", notFinished: "没看完",
     slogan: "让有价值的网页，有处停泊。", inbox: "等待整理", allProjectsOverview: "全部项目",
+    searchResults: "搜索结果", archiveSearchResults: "归档搜索结果",
     openInNewWindow: "在新窗口打开", openingNewWindow: "正在新窗口打开 {n} 篇…",
     openedNewWindow: "已在新窗口打开 {n} 篇", newWindowOpenFailed: "新窗口打开失败，请重试",
     noValidPages: "选中的内容里没有可打开的网页",
     customSortEnabled: "已切到“自定义顺序”，这次排序已保存",
     mainlyFrom: "主要来自 {sources}", updatedAt: "{time}更新",
-    coverPicksHint: "点一下加入、点 × 取消，最多 3 张；第 1 张占左边大格，拖动缩略图可以调顺序。",
+    coverPicksHint: "点一下加入、点 × 取消，最多 3 张；第 1 张作为主图，拖动缩略图可以调顺序。",
     noCoverPicked: "还没挑——现在按项目里的网页自动拼封面。",
     coverPickLimitError: "封面最多用 {n} 张，先点 × 取消一张。",
     coverPicksFull: "已经挑满 {n} 张，想换别的先点 × 取消一张。",
@@ -189,20 +196,21 @@ function collectionCounts(list) {
   return { count: list.length - packs, packs, unfinished };
 }
 
-function syncDocumentTitle() {
-  let pageName = "";
-  if (pageTitleMode === "home") {
-    pageName = tr("slogan");
-  } else if (activeProject === "unfiled") {
-    pageName = tr("inbox");
-  } else if (activeProject === "archive") {
-    pageName = tr("archive");
-  } else if (activeProject === "all") {
-    pageName = tr("allProjectsOverview");
-  } else {
-    pageName = projects.find((project) => project.id === activeProject)?.name || tr("allProjectsOverview");
-  }
-  document.title = `LeafMoor - ${pageName}`;
+function collectionName() {
+  if (activeProject === "unfiled") return tr("inbox");
+  if (activeProject === "archive") return tr("archive");
+  if (activeProject === "all") return tr("allProjectsOverview");
+  return projectFor(activeProject)?.name || tr("allProjectsOverview");
+}
+
+function syncCollectionTitle() {
+  // 搜索范围会跨项目，清空后才回到左栏选中的项目。标签页继续沿用原来的命名。
+  const name = collectionName();
+  const heading = query ? tr(activeProject === "archive" ? "archiveSearchResults" : "searchResults") : name;
+  setText(collectionTitle, heading);
+  if (collectionTitle.title !== heading) collectionTitle.title = heading;
+  const title = `LeafMoor - ${pageTitleMode === "home" ? tr("slogan") : name}`;
+  if (document.title !== title) document.title = title;
 }
 
 // 在全屏收藏库里按 Alt+1 / Alt+2 时，后台不能对这个扩展页面执行网页收藏或翻译。
@@ -287,6 +295,7 @@ function clearSearch() {
 function syncFilterButtons() {
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.filter === filter);
+    button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
   });
 }
 // 切换筛选：先本地生效，再写进共享存储，让另一个视图跟着切。
@@ -295,6 +304,7 @@ async function setFilter(value) {
   if (next === filter) { syncFilterButtons(); return; }
   changeSelectionContext();
   filter = next;
+  resetResultsScroll();
   syncFilterButtons();
   render();
   try { await libraryStore.set({ [FILTER_KEY]: filter, [FILTER_CHOSEN_KEY]: true }); } catch { /* 存不下就算了，本地筛选照常用 */ }
@@ -400,7 +410,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       changeSelectionContext();
       activeProject = nextProject;
       pageTitleMode = "section";
-      renderProjects();
+      syncProjectNavigation();
       render();
     }
   }
@@ -875,7 +885,9 @@ searchInput.addEventListener("input", () => {
   changeSelectionContext();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
-    query = searchInput.value.trim().toLowerCase();
+    const next = searchInput.value.trim().toLowerCase();
+    if (next !== query) resetResultsScroll();
+    query = next;
     render();
   }, 90);
 });
@@ -958,7 +970,7 @@ grid.addEventListener("contextmenu", (event) => {
   if (!item) return;
   // 不拦掉默认行为的话，浏览器会把自己的原生菜单叠在我们那个上面。
   event.preventDefault();
-  openItemMenu(item.id, event.clientX, event.clientY);
+  openItemMenu(item.id, event.clientX, event.clientY, event.target.closest("button, a, select") || card.querySelector(".title-link"));
 });
 
 // 共享浮层处理项目选择。共享脚本缺失时，只为正在操作的原生下拉加载选项。
@@ -1024,7 +1036,7 @@ function enableReorder({ container, selector, idAttr, commit, dragImageHotspotX 
     if (event.target.closest("button, select")) { event.preventDefault(); return; }
     const id = el.dataset[idAttr];
     if (!id) return;
-    drag = { container, selector, idAttr, id, layout: null, slot: null };
+    finishReorder();
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", id);
@@ -1047,21 +1059,17 @@ function enableReorder({ container, selector, idAttr, commit, dragImageHotspotX 
     const offsetY = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top));
     event.dataTransfer?.setDragImage?.(dragPreview, offsetX, offsetY);
     // 快照要在 setDragImage 之后拍，并且此时元素还没加 .dragging（那个类会改变外观）。
-    drag.layout = snapshotLayout(container, selector, idAttr);
+    const layout = snapshotLayout(container, selector);
+    const from = layout.elements.indexOf(el);
+    const current = { container, id, layout, from, slot: from, moved: new Set() };
+    drag = current;
     showDragHomeFrame();
     container.classList.add("is-reordering");
-    requestAnimationFrame(() => el.classList.add("dragging"));
+    requestAnimationFrame(() => {
+      if (drag === current) el.classList.add("dragging");
+    });
   });
-  container.addEventListener("dragend", () => {
-    document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
-    dragPreview?.remove();
-    dragPreview = null;
-    // 先收再清：clearReorderPreview 要靠 drag 去找容器和快照，
-    // 所以「置空」必须排在它后面（拖到别处或按 Esc 取消不会触发 drop，这里兜底）。
-    clearReorderPreview();
-    drag = null;
-    clearDropHighlights();
-  });
+  container.addEventListener("dragend", finishReorder);
   container.addEventListener("dragover", (event) => {
     if (!drag || drag.container !== container || !drag.layout) return;
     event.preventDefault();
@@ -1071,18 +1079,23 @@ function enableReorder({ container, selector, idAttr, commit, dragImageHotspotX 
       (Number.isFinite(event.clientY) ? event.clientY : 0) + window.scrollY
     );
     if (index === drag.slot) return;   // 位置没变就什么都不做，这是不抖动的第一道保险
-    drag.slot = index;
     applyReorderPreview(index);
   });
   container.addEventListener("drop", (event) => {
     if (!drag || drag.container !== container) return;
     event.preventDefault();
-    // 直接用最后一次算好的位置：松手时光标可能正好停在缝隙里，重新判定反而容易算偏。
-    const index = drag.slot ?? insertionIndexAt(
-      (Number.isFinite(event.clientX) ? event.clientX : 0) + window.scrollX,
-      (Number.isFinite(event.clientY) ? event.clientY : 0) + window.scrollY
-    );
-    commit(index).catch(() => {});
+    const { id, layout, from, slot } = drag;
+    const source = layout.elements[from];
+    const anchor = layout.elements[slot < from ? slot : slot + 1];
+    finishReorder();
+    if (slot === from || source.parentNode !== container || (anchor && anchor.parentNode !== container)) return;
+
+    // 松手就把真实卡片放到预览位置，后台回执到达前不会闪回原位。
+    container.classList.add("no-transition");
+    container.insertBefore(source, anchor || null);
+    void container.offsetHeight;
+    container.classList.remove("no-transition");
+    commit(id, anchor?.dataset[idAttr]).catch(() => { render(); showToast(tr("operationFailed")); });
   });
 }
 
@@ -1093,10 +1106,10 @@ enableReorder({ container: boardGrid, selector: ".board-card", idAttr: "project"
 
 // 拖动开始时拍一张布局快照：记下每个元素当时占的是第几个格子、格子在哪。
 // 坐标存成文档坐标（加上滚动量），这样拖动中页面万一滚动了也不会算歪。
-function snapshotLayout(container, selector, idAttr) {
+function snapshotLayout(container, selector) {
   const elements = [...container.querySelectorAll(selector)];
   return {
-    ids: elements.map((el) => el.dataset[idAttr]),
+    elements,
     rects: elements.map((el) => {
       const rect = el.getBoundingClientRect();
       return {
@@ -1115,9 +1128,7 @@ function snapshotLayout(container, selector, idAttr) {
 // 位置取自拖动开始时的快照（老家的格子全程不动），所以只需要算一次。
 function showDragHomeFrame() {
   if (!drag?.layout) return;
-  const fromIdx = drag.layout.ids.indexOf(drag.id);
-  if (fromIdx === -1) return;
-  const rect = drag.layout.rects[fromIdx];
+  const rect = drag.layout.rects[drag.from];
   const container = drag.container;
   const box = container.getBoundingClientRect();
   if (!dragHomeFrame) {
@@ -1142,80 +1153,62 @@ function clearDragHomeFrame() {
 // 判定用的是拖动开始时的快照坐标，所以元素怎么让开都不会反过来影响判定。
 function insertionIndexAt(x, y) {
   if (!drag?.layout) return 0;
-  const { ids, rects } = drag.layout;
-  const fromIdx = ids.indexOf(drag.id);
-  for (let k = 0; k < ids.length; k += 1) {
-    if (k === fromIdx) continue;          // 自己原来那个格子不算目标
+  const { from, slot, layout: { rects } } = drag;
+  for (let k = 0; k < rects.length; k += 1) {
     const rect = rects[k];
-    if (y >= rect.top && y <= rect.bottom && x >= rect.left && x <= rect.right) {
-      // 落在左半边 = 插到它前面；右半边 = 插到它后面。
-      const restIndex = k < fromIdx ? k : k - 1;
-      return x >= rect.left + rect.width / 2 ? restIndex + 1 : restIndex;
-    }
+    if (y < rect.top || y > rect.bottom || x < rect.left || x > rect.right) continue;
+    if (k === from) return from;
+    const restIndex = k < from ? k : k - 1;
+    return x >= rect.left + rect.width / 2 ? restIndex + 1 : restIndex;
   }
-  // 没压在任何元素上（格子之间的缝隙）：维持上一次的结果。
-  // 这是不抖动的第二道保险——否则光标一进缝隙，所有元素就会让开又挤回来。
-  if (drag.slot !== null) return drag.slot;
-  return rects.length && y < rects[0].top ? 0 : ids.length - 1;
+  // 格子之间保持上一次的落点。尚未离开原位时松手不改变排序。
+  return slot;
 }
 
-// 让位：不动 DOM，只把每个元素平移到「插进去之后它该在的格子」。
-// .card / .board-card 本身都带 transform 过渡，所以这一步看起来就是其它元素平滑地
-// 让开一格，被拖的那个也会滑到落点。松手会落在哪，拖的时候看得清清楚楚。
 function applyReorderPreview(index) {
-  if (!drag?.layout) return;
-  const { ids, rects } = drag.layout;
-  const fromIdx = ids.indexOf(drag.id);
-  if (fromIdx === -1) return;
-  for (let i = 0; i < ids.length; i += 1) {
-    const el = drag.container.querySelector(`[data-${drag.idAttr}="${ids[i]}"]`);
-    if (!el) continue;
-    // 第 i 个元素原来就占第 i 个格子，算出插完后它该去哪个格子。
-    let target;
-    if (i === fromIdx) {
-      target = index;                     // 被拖的那个：直接滑到落点
-    } else {
-      const restIndex = i < fromIdx ? i : i - 1;
-      target = restIndex < index ? restIndex : restIndex + 1;
+  const { from, slot, layout: { elements, rects }, moved } = drag;
+  // 光标从上一格移到下一格时，只有跨过的卡片和拖动对象需要更新。
+  function move(i, target) {
+    const el = elements[i];
+    if (i === target) {
+      el.style.transform = "";
+      moved.delete(el);
+      return;
     }
     const dx = rects[target].left - rects[i].left;
     const dy = rects[target].top - rects[i].top;
     el.style.transform = `translate(${dx}px, ${dy}px)`;
+    moved.add(el);
   }
+  for (let pos = Math.min(slot, index); pos < Math.max(slot, index); pos++) {
+    const i = pos < from ? pos : pos + 1;
+    move(i, pos < index ? pos : pos + 1);
+  }
+  move(from, index);
+  drag.slot = index;
 }
 
-// 收起让位效果：把预览用的 transform 全部抹掉，并收掉老家的虚线框。
-function clearReorderPreview() {
-  if (drag?.layout) {
-    for (const id of drag.layout.ids) {
-      const el = drag.container.querySelector(`[data-${drag.idAttr}="${id}"]`);
-      if (el) el.style.transform = "";
-    }
-  }
-  // 快照也一起丢掉：松手后如果又来一次 dragover（drop 和 dragend 之间有可能），
-  // 没有快照它就会直接返回，不会拿旧坐标去动已经重排好的 DOM。
-  if (drag) { drag.slot = null; drag.layout = null; }
+function finishReorder() {
+  if (!drag) return;
+  drag.layout.elements[drag.from].classList.remove("dragging");
+  for (const el of drag.moved) el.style.transform = "";
+  drag.container.classList.remove("is-reordering");
+  drag = null;
+  dragPreview?.remove();
+  dragPreview = null;
   clearDragHomeFrame();
-  drag?.container.classList.remove("is-reordering");
+  clearDropHighlights();
 }
 
 // 把拖拽结果写成新的顺序存起来。
 // 注意存的是「这个范围里所有收藏」的顺序，不只是眼前筛出来的这几张——
 // 否则在「未读」筛选下拖一次，被筛掉的「已读」就会丢掉自己的位置。
-async function commitCardOrder(dropIndex) {
-  const draggedId = drag?.id;
-  if (!draggedId || dropIndex == null) return;
+async function commitCardOrder(draggedId, anchorId) {
   const scoped = items.filter(item => {
     if (activeProject === "archive") return itemIsArchived(item);
     if (activeProject === "all") return !itemIsArchived(item);
     return activeProject === "unfiled" ? !item.projectId : item.projectId === activeProject;
   });
-  // 屏幕上现在这个顺序里，被拖的这张应该排到谁前面（null = 排最后）。
-  const visibleIds = [...grid.querySelectorAll(".card")]
-    .map((card) => card.dataset.id)
-    .filter((id) => id && id !== draggedId);
-  const anchorId = visibleIds[dropIndex] ?? null;
-
   const full = scopeOrder(scoped).filter((id) => id !== draggedId);
   const at = anchorId ? full.indexOf(anchorId) : -1;
   const nextOrder = at === -1
@@ -1225,14 +1218,9 @@ async function commitCardOrder(dropIndex) {
   const scope = orderScope();
   const wasCustom = sort === "custom";
   const response = await chrome.runtime.sendMessage({ type: "ORDER_ITEMS", scope, ids: nextOrder }).catch(() => null);
-  if (!response?.ok) { showToast(tr("operationFailed")); return; }
+  if (!response?.ok) { render(); showToast(tr("operationFailed")); return; }
   orders = { ...orders, [scope]: response.order };
 
-  // 存好之后再收起让位效果。顺序很讲究：先关掉过渡，再抹掉预览用的 transform，
-  // 然后 render() 按新顺序排好——三步在同一帧内完成，所以卡片直接从「让开的样子」
-  // 落到最终位置，不会先弹回原位再跳过去（那一下就是以前看起来「乱跳」的观感）。
-  grid.classList.add("no-transition");
-  clearReorderPreview();
   // 原来不是「自定义顺序」的话，拖这一次就说明你想自己排，顺手切过去并说一声。
   if (!wasCustom) {
     sort = "custom";
@@ -1243,8 +1231,6 @@ async function commitCardOrder(dropIndex) {
     render();
     showToast(tr("orderSaved"));
   }
-  void grid.offsetHeight;   // 强制回流，让新位置立刻生效，再恢复过渡
-  grid.classList.remove("no-transition");
 }
 
 // ── 图板排序 ────────────────────────────────────────────
@@ -1255,15 +1241,7 @@ function boardOrderIds() {
   return projects.map((project) => project.id);
 }
 
-async function commitBoardOrder(dropIndex) {
-  const draggedId = drag?.id;
-  if (!draggedId || dropIndex == null) return;
-  // 和卡片一样：拿屏幕上现在这个顺序里「要排在谁前面」当锚点，
-  // 再换算回完整顺序里——搜索/筛选藏起来的那些类目才不会被挤走。
-  const visibleIds = [...boardGrid.querySelectorAll(".board-card")]
-    .map((card) => card.dataset.project)
-    .filter((id) => id && id !== draggedId);
-  const anchorId = visibleIds[dropIndex] ?? null;
+async function commitBoardOrder(draggedId, anchorId) {
   const full = boardOrderIds().filter((id) => id !== draggedId);
   const at = anchorId ? full.indexOf(anchorId) : -1;
   const next = at === -1 ? [...full, draggedId] : [...full.slice(0, at), draggedId, ...full.slice(at)];
@@ -1273,17 +1251,13 @@ async function commitBoardOrder(dropIndex) {
   if (nextProjects.every((project, i) => project.id === projects[i]?.id)) return;   // 位置没变，不用写库
 
   const name = projects.find((project) => project.id === draggedId)?.name || tr("unnamedProject");
-  boardGrid.classList.add("no-transition");
-  clearReorderPreview();
   if (!await commitProjectMutation({ type: "REORDER_PROJECTS", ids: nextProjects.map(project => project.id) })) {
-    boardGrid.classList.remove("no-transition");
+    render();
     return;
   }
   render();
   renderProjects();   // 侧栏的项目列表跟着换，两边顺序始终一致
   showToast(tr("movedToPosition", { name, n: next.indexOf(draggedId) + 1 }));
-  void boardGrid.offsetHeight;
-  boardGrid.classList.remove("no-transition");
 }
 
 // ── 项目排序的接线（挂在列表上，行是每次渲染重建的）──────────
@@ -1316,9 +1290,9 @@ async function saveSortSetting() {
   if (!response?.ok) showToast(tr("operationFailed"));
 }
 document.addEventListener("keydown", (event) => {
-  if (itemDetails.open || aiReviewDialog?.open || document.querySelector(".tab-pack-preview[open]")) return;
+  if (event.defaultPrevented || event.isComposing || itemDetails.open || aiReviewDialog?.open || document.querySelector(".tab-pack-preview[open], .lod-root:not([hidden]), dialog[open]")) return;
   if (event.key === "Escape") {
-    if (folderMenu) { closeFolderMenu(); return; }
+    if (folderMenu) { closeFolderMenu(true); return; }
     if (renamingId) { stopRename(); return; }
     if (selectMode) setSelectMode(false);
     return;
@@ -1330,7 +1304,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-    event.preventDefault(); searchInput.focus();
+    event.preventDefault();
+    closeFolderMenu();
+    searchInput.focus();
+    searchInput.select();
   }
 });
 
@@ -1376,6 +1353,8 @@ function customOrderComparator(scopedItems) {
 }
 
 function render() {
+  // 数据或筛选变化后，旧的拖拽坐标已经失效。
+  finishReorder();
   syncViewUI();
   if (isBoardView()) {
     renderBoards();
@@ -1422,7 +1401,7 @@ function renderCardsView() {
   // 计数要说清是「在哪找的」：搜索时报命中数，并写明是在全部收藏里找的
   // ——否则人在某个项目里会以为顶上那个数字还是这个项目的。
   const counts = collectionCounts(query ? visible : scopedItems);
-  const countKey = query ? (counts.packs ? "searchWithTabPacks" : "searchCount")
+  const countKey = query && activeProject !== "archive" ? (counts.packs ? "searchWithTabPacks" : "searchCount")
     : (counts.packs ? "scopedCountWithTabPacks" : "scopedCount");
   countText.textContent = tr(countKey, counts);
 
@@ -1455,7 +1434,7 @@ function renderCardsView() {
 }
 
 // ── 图板视图 ──────────────────────────────────────────────
-// 一个类目 = 一张图板：封面由这个类目里最新几篇收藏的封面拼成（一张大的 + 两张小的），
+// 一个类目 = 一张图板：封面由这个类目里最新几篇收藏的封面拼成（第一张为主图），
 // 下面是类目名、简介和篇数。点进去就是原来的卡片列表。
 // 图板 = 全部项目总览。待整理 / 某个项目都是卡片列表，没有图板可看。
 // 搜索时也让位给卡片列表：搜索要找的是「文章」，不是「类目」——所以只要搜索框里有字，
@@ -1467,9 +1446,11 @@ function isBoardView() {
 // 哪些控件在当前视图下该出现：排序和批量选择只对卡片列表有意义，
 // 图板视图（全部项目）下收起它们。
 function syncViewUI() {
+  syncCollectionTitle();
   const board = isBoardView();
   grid.hidden = board;
   boardGrid.hidden = !board;
+  createProjectButton.hidden = !board || activeProject === "archive";
   sortSelect.hidden = board;
   const selectButton = document.querySelector("#selectMode");
   if (selectButton) selectButton.hidden = board;
@@ -1543,7 +1524,6 @@ function renderBoards() {
 
   boardGrid.replaceChildren();
   for (const group of groups) boardGrid.append(createBoardCard(group));
-  if (activeProject !== "archive") boardGrid.append(createProjectBoard());
 
   empty.hidden = groups.length > 0;
   if (!groups.length && items.length) {
@@ -1555,23 +1535,9 @@ function renderBoards() {
   }
 }
 
-function createProjectBoard() {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "board-create";
-  button.setAttribute("aria-label", tr("newProjectButton"));
-  button.title = tr("newProjectButton");
-
-  const plus = document.createElement("span");
-  plus.className = "board-create-plus";
-  plus.textContent = "+";
-  plus.setAttribute("aria-hidden", "true");
-  const label = document.createElement("strong");
-  label.textContent = tr("newProject");
-  button.append(plus, label);
-  button.addEventListener("click", () => { promptCreateProject().catch(() => showToast(tr("createProjectFailed"))); });
-  return button;
-}
+createProjectButton.addEventListener("click", () => {
+  promptCreateProject().catch(() => showToast(tr("createProjectFailed")));
+});
 
 function createBoardCard(group) {
   const fragment = boardTemplate.content.cloneNode(true);
@@ -1581,23 +1547,10 @@ function createBoardCard(group) {
   // 整块图板可拖：拖它就能换这个类目在图板墙上的位置（和拖卡片同一套逻辑）。
   // 右上角那个改简介的铅笔是按钮，按下时不会触发拖拽。
   card.draggable = activeProject !== "archive";
-  if (group.cover) {
-    // 用户给这个类目设了自定义封面：整块铺满，不再拼多篇。
-    cover.append(createBoardCellFromSrc(group.cover));
-    cover.dataset.count = "1";
-  } else {
-    const picked = boardCoverItems(group);
-    if (!picked.length) {
-      // 这个类目还一篇收藏都没有：留一块空的封面板（只有底色，不放图标）。
-      const cell = document.createElement("div");
-      cell.className = "board-cell";
-      cover.append(cell);
-    } else {
-      for (const item of picked) cover.append(createBoardCell(item));
-    }
-    // 拼图布局由张数决定：1 张铺满、2 张左右各半、3 张左边一张大的 + 右边上下两张。
-    cover.dataset.count = String(Math.max(picked.length, 1));
-  }
+  const sources = group.cover ? [group.cover] : boardCoverSources(group);
+  for (const src of sources) cover.append(createBoardCell(src));
+  cover.dataset.count = String(cover.childElementCount);
+  cover.dataset.initial = Array.from(group.name.trim())[0] || "";
 
   const name = fragment.querySelector(".board-open");
   name.textContent = group.name;
@@ -1608,30 +1561,27 @@ function createBoardCard(group) {
   noteEl.classList.toggle("is-auto", note.auto);
   noteEl.title = note.text;
   fragment.querySelector(".board-meta").textContent = boardMeta(group);
+  fragment.querySelector(".board-updated").textContent = note.updated;
   return card;
 }
 
-// 拼封面用哪几篇：
-//   ① 用户在「编辑项目」里自己挑过 → 就照他挑的顺序来（那是他指定的门面，
-//      所以从「这个项目的全部收藏」里找，不受顶部未读/已读筛选影响）；
-//   ② 没挑过，或者挑的那几篇被删了 / 挪走了 / 封面没了 → 自动：最新的优先，有封面的优先
-//      （没封面的只用来补空位）。
-function boardCoverItems(group) {
-  const picked = (group.pick || [])
-    .map((id) => (group.own || group.items).find((item) => item.id === id))
-    .filter((item) => item && resolveImage(item));
+// 手选顺序优先，阅读筛选不改变门面。没有可用的手选图时，取最近三张。
+function boardCoverSources(group) {
+  const all = group.own || group.items;
+  const picked = (group.pick || []).map(id => resolveImage(all.find(item => item.id === id))).filter(Boolean);
   if (picked.length) return picked.slice(0, 3);
-  const sorted = [...(group.own || group.items)].sort((a, b) => b.savedAt - a.savedAt);
-  const withCover = sorted.filter((item) => resolveImage(item));
-  const withoutCover = sorted.filter((item) => !resolveImage(item));
-  return [...withCover, ...withoutCover].slice(0, 3);
+  const sources = [];
+  for (const item of [...all].sort((a, b) => b.savedAt - a.savedAt)) {
+    const src = resolveImage(item);
+    if (src) sources.push(src);
+    if (sources.length === 3) break;
+  }
+  return sources;
 }
 
-function createBoardCell(item) {
+function createBoardCell(src) {
   const cell = document.createElement("div");
   cell.className = "board-cell";
-  const src = resolveImage(item);
-  if (!src) return cell;
   const img = document.createElement("img");
   img.className = "board-img";
   img.referrerPolicy = "no-referrer";
@@ -1639,36 +1589,25 @@ function createBoardCell(item) {
   img.loading = "lazy";
   img.addEventListener("error", () => {
     const fallback = nextCoverFallback(img.src);
-    if (fallback) img.src = fallback;
-    else img.remove();
+    if (fallback) { img.src = fallback; return; }
+    // 某张图失效时让后面的图补位，最后一张也失效时回到项目首字。
+    const cover = cell.parentElement;
+    cell.remove();
+    if (cover) cover.dataset.count = String(cover.childElementCount);
   });
   img.src = src;
   cell.append(img);
   return cell;
 }
 
-// 给一个现成的图片地址（比如用户在「编辑项目」里上传的自定义封面）造一块封面单元。
-function createBoardCellFromSrc(src) {
-  const cell = document.createElement("div");
-  cell.className = "board-cell";
-  if (!src) return cell;
-  const img = document.createElement("img");
-  img.className = "board-img";
-  img.alt = "";
-  img.loading = "lazy";
-  img.addEventListener("error", () => img.remove());
-  img.src = src;
-  cell.append(img);
-  return cell;
-}
-
-// 简介：自己写过就用自己写的；没写过就按类目里的内容自动生成一句概览
-// （主要来源 + 最近更新时间），这样每张图板下面都不会空着。
+// 项目简介与更新时间分别排版。
 function boardNote(group) {
   const written = (group.note || "").trim();
-  if (written) return { text: written, auto: false };
   const list = group.own || group.items;
-  if (!list.length) return { text: tr("emptyBoardNote"), auto: true };
+  const latest = list.reduce((time, item) => Math.max(time, Number(item.savedAt) || 0), 0);
+  const updated = latest ? tr("updatedAt", { time: formatTime(latest) }) : "";
+  if (written) return { text: written, auto: false, updated };
+  if (!list.length) return { text: tr("emptyBoardNote"), auto: true, updated };
   const counts = new Map();
   for (const item of list) {
     const source = (item.source || "").trim();
@@ -1678,11 +1617,8 @@ function boardNote(group) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 2)
     .map(([source]) => source);
-  const latest = Math.max(...list.map((item) => Number(item.savedAt) || 0));
-  const parts = [];
-  if (topSources.length) parts.push(tr("mainlyFrom", { sources: topSources.join(document.documentElement.lang === "en" ? ", " : "、") }));
-  if (latest) parts.push(tr("updatedAt", { time: formatTime(latest) }));
-  return { text: parts.join(" · ") || tr("itemCount", { n: list.length }), auto: true };
+  const sources = topSources.join(document.documentElement.lang === "en" ? ", " : "、");
+  return { text: sources ? tr("mainlyFrom", { sources }) : "", auto: true, updated };
 }
 
 function boardMeta(group) {
@@ -1705,6 +1641,7 @@ boardGrid.addEventListener("click", (event) => {
   const projectId = card.dataset.project;
   if (event.target.closest(".board-edit")) { editBoard(projectId); return; }
   selectProject(projectId);   // 进这个类目看卡片列表
+  if (!event.detail) collectionTitle.focus({ preventScroll: true });
 });
 
 // 图板上右键 = 和侧栏里一样的项目菜单（重命名 / 编辑简介 / 删除）。
@@ -1712,7 +1649,7 @@ boardGrid.addEventListener("contextmenu", (event) => {
   const card = event.target.closest(".board-card");
   if (!card || card.dataset.project === "unfiled") return;
   event.preventDefault();
-  openFolderMenu(card.dataset.project, event.clientX, event.clientY);
+  openFolderMenu(card.dataset.project, event.clientX, event.clientY, card.querySelector(".board-open"));
 });
 
 function parseProjectAIKeywords(value) {
@@ -1919,9 +1856,11 @@ function applyCurrentHighlight() {
   const card = candidate?.classList.contains("is-tab-pack") ? null : candidate || null;
   if (card === highlightedCard) return;
   highlightedCard?.classList.remove("is-current");
+  highlightedCard?.querySelector(".title-link").removeAttribute("aria-current");
   if (card) {
     card.dataset.currentLabel = tr("currentReading");
     card.classList.add("is-current");
+    card.querySelector(".title-link").setAttribute("aria-current", "page");
   }
   highlightedCard = card;
 }
@@ -1983,7 +1922,8 @@ function createCard(item) {
   card.dataset.id = item.id;
   card.draggable = true;
   fragment.querySelector("time").textContent = formatTime(item.savedAt);
-  favicon.addEventListener("error", () => { favicon.style.visibility = "hidden"; });
+  favicon.addEventListener("error", () => { favicon.hidden = true; });
+  if (selectMode) setCardSelectionMode(card, true);
   updateCard(card, item);
   return card;
 }
@@ -1992,6 +1932,7 @@ function showCardProject(select, id, fallbackName) {
   const projectId = id || "";
   const name = projectFor(projectId)?.name || fallbackName || tr("inbox");
   select.dataset.projectId = projectId;
+  if (select.title !== name) select.title = name;
   const selected = select.selectedOptions[0];
   if (select.options.length === 1 && selected?.value === projectId && selected.textContent === name) return;
   select.replaceChildren(new Option(name, projectId));
@@ -2034,11 +1975,12 @@ function updateCard(card, item) {
     remove.title = tr(pack ? "deleteTabPack" : "deleteSave");
     remove.setAttribute("aria-label", remove.title);
     readToggle.hidden = pack;
-    favicon.hidden = pack;
   }
   if (!pack) {
-    setText(readToggle, readToggleLabel(item.status));
-    readToggle.setAttribute("aria-label", readToggleLabel(item.status));
+    const label = readToggleLabel(item.status);
+    setText(readToggle, label);
+    readToggle.setAttribute("aria-label", label);
+    if (readToggle.title !== label) readToggle.title = label;
   }
   // 标题和摘要也能同步跟上：卡片是复用的 DOM（只在第一次出现时新建），
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
@@ -2046,8 +1988,11 @@ function updateCard(card, item) {
   setText(card.querySelector(".description"), pack ? "" : itemSummary(item));
   window.LeafMoorWritingUI?.updateQuickActions(card, item, aiState?.ready && safeTarget(item.url));
   setText(card.querySelector(".source-name"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
-  if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
-    favicon.style.visibility = "";
+  if (pack || !item.favicon) {
+    if (favicon.hasAttribute("src")) favicon.removeAttribute("src");
+    favicon.hidden = true;
+  } else if (favicon.getAttribute("src") !== item.favicon) {
+    favicon.hidden = false;
     favicon.src = item.favicon;
   }
   // 修饰键直接走 href，因此链接本身也只能放 http/https。
@@ -2201,13 +2146,33 @@ async function editItem(item, { openWriting = false } = {}) {
   showToast(tr("changesSaved"));
 }
 
+// 只在用户主动换范围时回到列表开头。后台同步和普通编辑不打断浏览。
+function resetResultsScroll() {
+  if (!window.scrollY) return;
+  const top = window.matchMedia?.("(max-width: 620px)").matches
+    ? Math.max(0, document.querySelector("main").getBoundingClientRect().top + window.scrollY)
+    : 0;
+  if (window.scrollY > top) window.scrollTo({ top, behavior: "instant" });
+}
+
 function selectProject(projectId, { asHome = false } = {}) {
-  clearSearch();
   const next = normalizeProject(projectId);
+  if (next !== activeProject || query) resetResultsScroll();
+  clearSearch();
   if (next !== activeProject) changeSelectionContext();
   activeProject = next;
   pageTitleMode = asHome ? "home" : "section";
-  renderProjects();
+  // 切换项目只改变选中状态，保留原按钮、键盘焦点和双击目标。
+  if (cardProjects !== projects || renamingId) renderProjects();
+  else syncProjectNavigation();
+  const active = projectListEl.querySelector(".project-nav.active");
+  if (active) {
+    // 只滚动左栏，不让浏览器同时滚动收藏列表。
+    const list = projectListEl.getBoundingClientRect();
+    const row = active.getBoundingClientRect();
+    if (row.top < list.top) projectListEl.scrollTop += row.top - list.top;
+    else if (row.bottom > list.bottom) projectListEl.scrollTop += row.bottom - list.bottom;
+  }
   render();
   libraryStore.set({ [ACTIVE_PROJECT_KEY]: activeProject });
 }
@@ -2239,12 +2204,20 @@ async function toggleProjectPin(id) {
   showToast(tr(result.pinned ? "pinDone" : "unpinDone", { name: project.name }));
 }
 
+function syncProjectNavigation() {
+  for (const button of document.querySelectorAll(".project-sidebar .project-nav, #openArchive")) {
+    const active = (button.dataset.project || "archive") === activeProject;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
 function renderProjects() {
-  syncDocumentTitle();
+  syncCollectionTitle();
   const grouped = groupItemsByProject();
   const unfiled = grouped.get("")?.length || 0;
   document.querySelector("#allCount").textContent = items.filter((item) => !itemIsArchived(item)).length;
-  document.querySelector("#openArchive")?.classList.toggle("active", activeProject === "archive");
   document.querySelector("#unfiledCount").textContent = unfiled;
   syncProjectsVisibility();
   // 「待整理」那块：有内容就高亮，并把提示写成一句要去办的事。
@@ -2255,13 +2228,18 @@ function renderProjects() {
       ? tr(grouped.get("").some(isTabPack) ? "inboxItemsPending" : "inboxPending", { n: unfiled })
       : tr("noInbox");
   }
-  document.querySelectorAll(".project-nav").forEach((button) => button.classList.toggle("active", button.dataset.project === activeProject));
 
-  // 项目列表的 DOM 始终维护完整，但只在具体项目里显示；首页已有图板，
-  // 等待整理也保持独立，避免同一批项目在左侧重复出现。
+  // 左栏在各个视图中共用同一份项目列表。
   const projectList = document.querySelector("#projectList");
   // 正在改名时，重建列表会打断输入；先记下焦点是否在改名输入框上，重建后再还回去。
-  const hadRenameFocus = !!document.activeElement?.classList?.contains("project-rename");
+  const focused = projectList.contains(document.activeElement) ? document.activeElement : null;
+  const focusedId = focused?.closest(".project-row")?.dataset.project;
+  const editing = focused?.classList.contains("project-rename");
+  const selection = editing ? [focused.selectionStart, focused.selectionEnd] : null;
+  const scroll = projectList.scrollTop;
+  // 移除正在编辑的输入框也可能触发 blur，不能把尚在输入的草稿提前提交。
+  if (editing) focused.onblur = null;
+  if (menuTrigger && projectList.contains(menuTrigger)) closeFolderMenu();
   projectList.replaceChildren();
   const pinCount = projects.filter((project) => project.pinned).length;
   const divider = document.createElement("div");
@@ -2301,10 +2279,11 @@ function renderProjects() {
       input.addEventListener("click", (event) => event.stopPropagation());
       input.addEventListener("dblclick", (event) => event.stopPropagation());
       input.addEventListener("keydown", (event) => {
+        if (event.isComposing) return;
         if (event.key === "Enter") { event.preventDefault(); input.blur(); }
         else if (event.key === "Escape") { event.preventDefault(); stopRename(); }
       });
-      input.addEventListener("blur", () => commitRename(project.id, input));
+      input.onblur = () => commitRename(project.id, input);
       button.append(input);
     } else {
       const name = document.createElement("span");
@@ -2327,19 +2306,22 @@ function renderProjects() {
     });
     button.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      openFolderMenu(project.id, event.clientX, event.clientY);
+      openFolderMenu(project.id, event.clientX, event.clientY, button);
     });
 
     const more = document.createElement("button");
     more.type = "button";
     more.className = "project-more";
     more.title = tr("moreActions");
+    more.setAttribute("aria-haspopup", "menu");
+    more.setAttribute("aria-expanded", "false");
     more.setAttribute("aria-label", tr("projectAria", { name: project.name }));
     more.textContent = "⋯";
     more.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (menuTrigger === more) { closeFolderMenu(true); return; }
       const rect = more.getBoundingClientRect();
-      openFolderMenu(project.id, rect.right, rect.bottom + 6);
+      openFolderMenu(project.id, rect.right, rect.bottom + 6, more);
     });
 
     row.append(button, more);
@@ -2354,14 +2336,17 @@ function renderProjects() {
     if (pinCount && index === pinCount - 1 && projects.length > pinCount) projectList.append(divider.cloneNode(true));
   });
 
+  syncProjectNavigation();
+  projectList.scrollTop = scroll;
   const renameInput = projectList.querySelector(".project-rename");
-  if (renameInput && (hadRenameFocus || renameFocusPending)) {
-    // 第一次进入改名：全选，方便直接输入新名字；重渲染导致焦点丢失：光标放到末尾，接着打。
+  if (renameInput && (editing || renameFocusPending)) {
     const selectAll = renameFocusPending;
     renameFocusPending = false;
-    renameInput.focus();
-    const end = renameInput.value.length;
-    renameInput.setSelectionRange(selectAll ? 0 : end, end);
+    renameInput.focus({ preventScroll: !selectAll });
+    renameInput.setSelectionRange(...(selectAll ? [0, renameInput.value.length] : selection));
+  } else if (focusedId) {
+    const row = projectList.querySelector(`.project-row[data-project="${cssEscape(focusedId)}"]`);
+    row?.querySelector(focused.classList.contains("project-more") ? ".project-more" : ".project-nav")?.focus({ preventScroll: true });
   }
 
   // 新建、改名或归档后同步卡片标签。条目变更无需再刷新整批项目选项。
@@ -2675,7 +2660,7 @@ async function deleteProject(id) {
   showToast(tr(message, { name: project.name, n: result.affected }));
 }
 
-function openFolderMenu(projectId, x, y) {
+function openFolderMenu(projectId, x, y, trigger) {
   closeFolderMenu();
   const project = projects.find((entry) => entry.id === projectId);
   if (!project) return;
@@ -2696,17 +2681,14 @@ function openFolderMenu(projectId, x, y) {
     menuItem(tr(project.archived ? "restoreProject" : "archiveProject"), "archive", () => toggleProjectArchive(projectId)),
     menuItem(tr("deleteProject"), "trash", () => deleteProject(projectId), true)
   );
-  document.body.append(menu);
-  positionMenu(menu, x, y);
-  folderMenu = menu;
-  requestAnimationFrame(() => menu.classList.add("is-open"));
+  showMenu(menu, x, y, trigger);
 }
 
 // ── 单篇收藏的右键菜单 ────────────────────────────────────
 // 卡片上右键 = 这一篇能做的所有事，样式和图板的「项目菜单」完全一致（同一个 .folder-menu）。
 // 这里刻意复用 folderMenu 这个变量：于是「点别处 / Esc / 滚动 / 窗口失焦自动关闭」全都白拿，
 // 不用再抄一遍关闭逻辑。
-function openItemMenu(itemId, x, y) {
+function openItemMenu(itemId, x, y, trigger) {
   closeFolderMenu();
   const item = items.find((entry) => entry.id === itemId);
   if (!item) return;
@@ -2733,16 +2715,40 @@ function openItemMenu(itemId, x, y) {
     menuItem(picked ? tr("itemDeselect") : tr("itemSelect"), picked ? "deselect" : "multi", () => startMultiSelect(item.id, card, !picked)),
     menuItem(tr("delete"), "trash", () => deleteItem(item.id), true)
   );
-  document.body.append(menu);
-  positionMenu(menu, x, y);
-  folderMenu = menu;
-  requestAnimationFrame(() => menu.classList.add("is-open"));
+  showMenu(menu, x, y, trigger);
 }
 
 async function openItemInNewTab(item) {
   const target = safeTarget(item.url);
   if (!target) { showToast(tr("invalidUrlShort")); return; }
   await chrome.tabs.create({ url: target, active: false, openerTabId: libraryTabId || undefined });
+}
+
+function showMenu(menu, x, y, trigger) {
+  if (!x && !y && trigger) {
+    const rect = trigger.getBoundingClientRect();
+    x = rect.right;
+    y = rect.bottom + 6;
+  }
+  document.body.append(menu);
+  positionMenu(menu, x, y);
+  folderMenu = menu;
+  menuTrigger = trigger;
+  if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
+  const buttons = [...menu.querySelectorAll(".folder-menu-item")];
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Tab") {
+      closeFolderMenu(true);
+      return;
+    }
+    const i = buttons.indexOf(document.activeElement);
+    const next = { ArrowDown: (i + 1) % buttons.length, ArrowUp: (i + buttons.length - 1) % buttons.length,
+      Home: 0, End: buttons.length - 1 }[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    buttons[next].focus();
+  });
+  buttons[0].focus({ preventScroll: true });
 }
 
 // 菜单贴边时自动往回收，保证整块完整可见（项目菜单和收藏菜单共用）。
@@ -2800,23 +2806,31 @@ function menuItem(label, icon, onPick, danger = false) {
   }
   item.addEventListener("click", (event) => {
     event.stopPropagation();
-    closeFolderMenu();
+    closeFolderMenu(true);
     onPick();
   });
   return item;
 }
 
-function closeFolderMenu() {
+function closeFolderMenu(restoreFocus = false) {
+  const trigger = menuTrigger;
   folderMenu?.remove();
   folderMenu = null;
+  menuTrigger = null;
+  if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus === true && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 
 document.addEventListener("pointerdown", (event) => {
-  if (folderMenu && !folderMenu.contains(event.target)) closeFolderMenu();
+  if (!folderMenu || folderMenu.contains(event.target)) return;
+  if (menuTrigger?.matches(".project-more") && menuTrigger.contains(event.target)) return;
+  closeFolderMenu();
 }, true);
 window.addEventListener("blur", closeFolderMenu);
 window.addEventListener("resize", closeFolderMenu);
-document.addEventListener("scroll", closeFolderMenu, true);
+document.addEventListener("scroll", event => {
+  if (folderMenu && !folderMenu.contains(event.target)) closeFolderMenu();
+}, true);
 
 // 从全屏收藏库打开原网页：把「全屏」切换成「原文 + 侧栏」的阅读状态——
 // 先在这个窗口打开侧栏（侧栏不会随页面跳转消失），再把收藏库自己这个标签页导航到原文。
@@ -3042,9 +3056,20 @@ function clearSelection() {
   grid.querySelectorAll(".card.selected").forEach(syncCardSelection);
 }
 
+function setCardSelectionMode(card, selecting) {
+  // 多选时整张卡片只做勾选。保留原布局，Tab 跳过暂不可用的单篇操作。
+  card.querySelector(".cover-link").inert = selecting;
+  card.querySelector(".card-body").inert = selecting;
+}
+
 function setSelectMode(on) {
   const next = Boolean(on);
-  if (next !== selectMode) changeSelectionContext();
+  const bar = document.querySelector("#bulkBar");
+  const restoreFocus = !next && (bar?.contains(document.activeElement) || document.activeElement?.matches(".select-check"));
+  if (next !== selectMode) {
+    changeSelectionContext();
+    for (const card of cardMap.values()) setCardSelectionMode(card, next);
+  }
   // 每次新进入多选都从空状态开始；任何退出路径都同时清理
   // 内部数据和可视状态，包括“完成”、点页面空白处和批量操作完成。
   if (!next || !selectMode) clearSelection();
@@ -3053,9 +3078,12 @@ function setSelectMode(on) {
   const button = document.querySelector("#selectMode");
   button?.classList.toggle("active", next);
   button?.setAttribute("aria-pressed", String(next));
-  const bar = document.querySelector("#bulkBar");
-  if (bar) bar.classList.toggle("is-open", next);
+  if (bar) {
+    bar.inert = !next;
+    bar.classList.toggle("is-open", next);
+  }
   updateSelectionUI();
+  if (restoreFocus && !button?.hidden) button?.focus({ preventScroll: true });
 }
 
 // 多选期间点击卡片以外的页面操作区，视为用户要离开多选；
@@ -3064,7 +3092,7 @@ document.addEventListener("pointerdown", (event) => {
   if (!selectMode) return;
   const target = event.target;
   // Shadow DOM 内的点击会重定向到浮层宿主，选项目和确认时不能清空选择。
-  if (target?.closest?.(".card, #bulkBar, #selectMode, #leafmoor-folder-picker, .lod-root")) return;
+  if (target?.closest?.(".card, #bulkBar, #selectMode, #leafmoor-folder-picker, .lod-root, .folder-menu")) return;
   setSelectMode(false);
 }, true);
 

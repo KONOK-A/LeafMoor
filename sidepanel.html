@@ -18,40 +18,47 @@
          先靠这段把骨架屏和提示条画出来，外部样式表到了再接管（它排在后面，
          同名规则会覆盖这里的兜底版本，效果和以前完全一样）。 -->
     <style id="bootCriticalStyle">
-      :root { color-scheme: light dark; }
+      :root {
+        color-scheme: light dark;
+        --panel-gutter: 14px;
+        --panel-header: 54px;
+        --panel-current-thumb: 42px;
+        --panel-thumb: 76px;
+      }
+      * { box-sizing: border-box; }
       html, body { margin: 0; padding: 0; }
       body {
-        padding: 12px 16px 20px;
         background: #f7f6f4;
         color: #23211e;
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
       }
+      main { padding: 14px var(--panel-gutter) 30px; }
       @media (prefers-color-scheme: dark) {
         body { background: #16161a; color: #e9e7e4; }
       }
       /* 骨架屏在场时真界面不占位（等真内容画出来再露面）。 */
       body.booting #appBody { display: none; }
 
-      #bootSkeleton { display: grid; gap: 10px; }
-      .sk { background: #e4e1dd; border-radius: 8px; }
+      .sk { background: #e4e1dd; border-radius: 6px; }
       @media (prefers-color-scheme: dark) { .sk { background: #26262c; } }
       .skel-save {
-        display: grid; grid-template-columns: 52px minmax(0, 1fr) 54px; gap: 10px; align-items: center;
-        padding: 9px; border-radius: 13px; background: #fff;
+        display: grid; grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 54px; gap: 9px; align-items: center;
+        min-height: 64px; padding: 9px 10px; border-radius: 5px 11px 11px 5px; background: #fff;
       }
       .skel-lines { display: grid; gap: 6px; }
-      .sk-btn { height: 30px; border-radius: 9px; }
-      .sk-thumb-sm { width: 52px; height: 52px; border-radius: 9px; }
-      .sk-search { height: 36px; margin-top: 8px; border-radius: 10px; }
-      .skel-filters { display: flex; align-items: center; gap: 3px; margin: 12px 1px 9px; }
-      .sk-pill { width: 40px; height: 22px; border-radius: 99px; }
+      .sk-btn { height: 32px; }
+      .sk-thumb-sm { aspect-ratio: 1; }
+      .sk-search { height: 36px; margin-top: 12px; border-radius: 8px; }
+      .skel-filters { display: flex; align-items: center; gap: 7px; height: 35px; margin: 8px 0 9px; }
+      .sk-pill { width: 36px; height: 14px; }
       .sk-count { width: 30px; height: 10px; margin-left: auto; border-radius: 5px; }
-      .skel-chips { display: flex; gap: 5px; margin: 0 0 10px; }
-      .sk-chip { height: 26px; border-radius: 8px; }
-      .skel-list { display: grid; gap: 8px; }
-      .skel-item { display: grid; grid-template-columns: 92px minmax(0, 1fr); overflow: hidden; border-radius: 12px; background: #fff; }
-      .sk-thumb { width: 92px; height: 92px; border-radius: 0; }
-      .skel-copy { display: grid; gap: 6px; align-content: center; padding: 11px 16px; }
+      .skel-chips { display: flex; gap: 5px; margin: 0 0 12px; }
+      .sk-chip { height: 31px; }
+      .skel-list { overflow: hidden; border: 1px solid #e6e1d8; border-radius: 11px; }
+      .skel-item { display: grid; grid-template-columns: var(--panel-thumb) minmax(0, 1fr); padding-left: 9px; background: #fff; }
+      .skel-item + .skel-item { border-top: 1px solid #e6e1d8; }
+      .sk-thumb { min-height: 64px; margin-block: 8px; }
+      .skel-copy { display: grid; gap: 6px; align-content: center; padding: 11px 10px 11px 11px; }
       .sk-line { height: 11px; border-radius: 5px; }
       .sk-line.xs { height: 8px; }
       .sk-line.w90 { width: 90%; } .sk-line.w88 { width: 88%; } .sk-line.w85 { width: 85%; } .sk-line.w82 { width: 82%; }
@@ -63,13 +70,30 @@
       .sk-chip.w60 { width: 60px; } .sk-chip.w80 { width: 80px; } .sk-chip.w50 { width: 50px; }
       @media (prefers-color-scheme: dark) {
         .skel-save, .skel-item { background: #1d1d22; }
+        .skel-list, .skel-item + .skel-item { border-color: #353230; }
+      }
+      @media (max-width: 330px) {
+        :root { --panel-thumb: 66px; }
+      }
+      @media (max-width: 260px) {
+        :root { --panel-gutter: 10px; --panel-thumb: 60px; --panel-current-thumb: 36px; }
+        .skel-save { grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 32px; gap: 6px; }
+      }
+      @media (min-width: 620px) {
+        :root { --panel-gutter: 22px; --panel-header: 60px; --panel-current-thumb: 56px; }
+        .skel-save { padding: 11px; }
+        .sk-search { max-width: 420px; }
+        .skel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(174px, 1fr)); gap: 12px; border: 0; }
+        .skel-list > .skel-item { display: block; padding: 0; overflow: hidden; border: 0; border-radius: 11px; }
+        .sk-thumb { margin: 0; border-radius: 0; aspect-ratio: 1.62; }
+        .skel-copy { min-height: 145px; padding: 14px 15px 34px; }
       }
       /* 顶部标题栏（在 appBody 之外，启动时也能立刻显示出来认认脸） */
-      header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-      .brand { font-size: 16px; font-weight: 600; letter-spacing: .2px; }
-      .brand-icon { display: block; width: 25px; height: 25px; border-radius: 6px; }
-      #openLibrary { width: 28px; height: 28px; border: 0; background: transparent; color: inherit; }
-      #openLibrary svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+      header { display: flex; align-items: center; justify-content: space-between; height: var(--panel-header); padding: 0 var(--panel-gutter); border-bottom: 1px solid rgba(123, 111, 92, .18); }
+      .brand { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; letter-spacing: -.45px; }
+      .brand-icon { display: block; width: 29px; height: 29px; border-radius: 23%; }
+      .icon-button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(123, 111, 92, .18); border-radius: 8px; background: transparent; color: inherit; }
+      .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 
       /* 「正在打开…」提示条。注意 [hidden]：浏览器自带的隐藏规则敌不过我们自己写的
          display，必须显式写一条，否则「1.2 秒后才亮出来」会失效（一直显示）。 */
@@ -121,9 +145,9 @@
   </head>
   <body class="booting">
     <header>
-      <div class="brand"><img class="brand-icon" src="icon128.png" width="25" height="25" alt="" />LeafMoor</div>
+      <div class="brand"><img class="brand-icon" src="icon128.png" width="29" height="29" alt="" />LeafMoor</div>
       <button id="openLibrary" class="icon-button" data-i18n-title="openLibrary" data-i18n-aria-label="openLibrary" title="打开完整界面" aria-label="打开完整界面">
-        <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M8 21H5a2 2 0 0 1-2-2v-3m18 0v3a2 2 0 0 1-2 2h-3"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4h7v7m0-7-9 9m7 0v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
       </button>
     </header>
 
@@ -221,13 +245,16 @@
       <!-- 真界面：骨架屏还在的时候整块不占位（body.booting 时隐藏），
            免得「灰色占位」和「真内容」同时出现在屏幕上。 -->
       <div id="appBody">
-      <section class="save-panel">
+      <section class="save-panel" aria-labelledby="currentPageLabel">
         <div id="currentThumb" class="current-thumb"><img class="thumb-logo" src="icon128.png" alt="" /></div>
         <div class="current-copy">
-          <p id="currentSource" data-i18n="currentLoading">正在读取当前网页…</p>
-          <h1 id="currentTitle" data-i18n="currentPage">当前页面</h1>
+          <p class="current-meta">
+            <span id="currentPageLabel" data-i18n="currentPage">当前页面</span>
+            <span id="currentSource"></span>
+          </p>
+          <h1 id="currentTitle" data-i18n="currentLoading">正在读取当前网页…</h1>
         </div>
-        <button id="saveCurrent" disabled><span>＋</span><span class="save-label" data-i18n="saveCurrent">添加</span></button>
+        <button id="saveCurrent" type="button" aria-label="添加" disabled><span aria-hidden="true">＋</span><span class="save-label" data-i18n="saveCurrent">添加</span></button>
       </section>
       <p id="status" role="status"></p>
       <section id="aiCurrentReview" class="ai-current-review" aria-labelledby="aiCurrentReviewTitle" hidden>
@@ -244,22 +271,22 @@
 
       <section id="refreshActivity" class="refresh-activity" hidden></section>
       <label class="search">
-        <svg viewBox="0 0 24 24"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
-        <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
+        <input id="searchInput" type="search" data-i18n-aria-label="search" aria-label="搜索收藏" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
       </label>
 
       <div class="filter-row">
-        <div class="filters">
-          <button class="filter active" data-filter="unread" data-i18n="unread">未读</button>
-          <button class="filter" data-filter="done" data-i18n="read">已读</button>
-          <button class="filter" data-filter="all" data-i18n="all">全部</button>
+        <div class="filters" role="group" data-i18n-aria-label="filterNav" aria-label="筛选">
+          <button class="filter active" type="button" aria-pressed="true" data-filter="unread" data-i18n="unread">未读</button>
+          <button class="filter" type="button" aria-pressed="false" data-filter="done" data-i18n="read">已读</button>
+          <button class="filter" type="button" aria-pressed="false" data-filter="all" data-i18n="all">全部</button>
         </div>
         <div class="filter-info">
           <a id="openAIWriting" class="ai-history-link" href="library.html?aiWriting=1" target="_blank" rel="noopener" data-i18n="aiQuickHistory" hidden>拟写记录</a>
           <span id="itemCount"></span>
         </div>
       </div>
-      <div id="projectFilters" class="project-filters" data-i18n-aria-label="projectCategories" aria-label="项目分类"></div>
+      <div id="projectFilters" class="project-filters" role="group" data-i18n-aria-label="projectCategories" aria-label="项目分类"></div>
 
       <section id="emptyState" class="empty" hidden>
         <img class="empty-icon" src="icon128.png" alt="" />
@@ -278,7 +305,7 @@
             <div class="tab-pack-thumb" hidden aria-hidden="true"></div>
           </div>
           <div class="copy">
-            <div class="meta"><img alt="" referrerpolicy="no-referrer" /><span class="source"></span><span class="dot">·</span><time></time></div>
+            <div class="meta"><img alt="" referrerpolicy="no-referrer" hidden /><span class="source"></span><span class="dot">·</span><time></time></div>
             <h2></h2>
             <p class="description"></p>
           </div>

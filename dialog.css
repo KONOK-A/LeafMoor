@@ -34,10 +34,6 @@
   position: absolute;
   inset: 0;
   background: rgba(20,18,14,.44);
-  -webkit-backdrop-filter: blur(4px) saturate(130%);
-  backdrop-filter: blur(4px) saturate(130%);
-  opacity: 0;
-  transition: opacity var(--motion-panel, 200ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
 }
 
 .lod-panel {
@@ -51,19 +47,21 @@
   border-radius: 22px;
   background: var(--lod-card);
   box-shadow: var(--lod-panel-shadow);
-  opacity: 0;
-  transform: scale(.97);
-  transition: opacity var(--motion-panel, 200ms) var(--ease-out, cubic-bezier(.23,1,.32,1)), transform var(--motion-panel, 200ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
   outline: none;
   /* 内容多起来（图板编辑里有名称 / 简介 / 封面 / 封面组合四块）也不能顶出屏幕，
      超出就自己滚，别让底部的「保存」跑到视窗外。 */
   max-height: calc(100vh - 48px);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
-.lod-root.is-in .lod-backdrop { opacity: 1; }
-.lod-root.is-in .lod-panel { opacity: 1; transform: none; }
-.lod-root.is-out .lod-backdrop { opacity: 0; }
-.lod-root.is-out .lod-panel { opacity: 0; transform: translateY(8px) scale(.98); }
+@media (prefers-reduced-motion: no-preference) {
+  .lod-root:not(.keyboard-opened) .lod-panel {
+    transition: opacity 160ms cubic-bezier(.23,1,.32,1), transform 160ms cubic-bezier(.23,1,.32,1);
+  }
+  @starting-style {
+    .lod-root:not(.keyboard-opened) .lod-panel { opacity: .75; transform: scale(.985); }
+  }
+}
 
 .lod-head { display: flex; align-items: flex-start; gap: 13px; }
 .lod-icon {
@@ -242,7 +240,7 @@
   font-family: inherit;
   font-size: 13.5px;
   cursor: pointer;
-  transition: filter .15s, background .15s, transform .12s;
+  transition: background-color .12s;
 }
 .lod-cancel {
   flex: 1;
@@ -265,8 +263,9 @@
   background: linear-gradient(140deg, #f4694b, #db3a1c);
   box-shadow: 0 8px 20px -8px rgba(219,58,28,.85);
 }
-.lod-ok:hover { filter: brightness(1.05); }
-.lod-ok:active { transform: scale(.985); }
+.lod-ok:hover:not(:disabled) { filter: brightness(1.05); }
+.lod-ok:active:not(:disabled) { filter: brightness(.94); }
+.lod-ok:disabled { cursor: default; opacity: .65; box-shadow: none; }
 .lod-foot button:focus-visible { outline: 2px solid var(--accent, #ff5c35); outline-offset: 2px; }
 .lod-cancel[hidden] + .lod-ok { flex: 1; }
 
@@ -276,9 +275,3 @@
   .lod-title { font-size: 16px; }
   .lod-icon { width: 34px; height: 34px; border-radius: 11px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .lod-root .lod-backdrop, .lod-root .lod-panel { transition: none; }
-}
-.lod-root.keyboard-opened .lod-backdrop,
-.lod-root.keyboard-opened .lod-panel { transition: none; }

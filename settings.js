@@ -21,6 +21,14 @@ function clampDays(value) {
   return Math.min(MAX_CLEAN_DAYS, Math.max(MIN_CLEAN_DAYS, Math.round(days)));
 }
 
+function showSegmentValue(segment, value) {
+  for (const button of segment.querySelectorAll("button")) {
+    const selected = button.dataset.value === value;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  }
+}
+
 async function init() {
   await window.LeafMoorI18n?.getLanguage();
   window.LeafMoorI18n?.applyStatic();
@@ -34,9 +42,7 @@ async function init() {
       if (el.type === "checkbox") el.checked = !!value;
       else if (el.type === "number") el.value = clampDays(value);
       else if (el.tagName === "SELECT") el.value = value;
-      else if (el.classList.contains("segmented")) {
-        el.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.value === value));
-      }
+      else if (el.classList.contains("segmented")) showSegmentValue(el, value);
     });
   }
   showCurrentSettings(current);
@@ -70,13 +76,12 @@ async function init() {
     el.addEventListener("change", handler);
   });
 
-  // 分段按钮（主题 / 字号）
+  // 分段按钮（语言 / 主题）
   document.querySelectorAll(".segmented").forEach((seg) => {
     const key = seg.dataset.setting;
     seg.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", async () => {
-        seg.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-        button.classList.add("active");
+        showSegmentValue(seg, button.dataset.value);
         if (await saveSettings({ [key]: button.dataset.value }) && key === "language") {
           window.setTimeout(() => window.location.reload(), 0);
         }

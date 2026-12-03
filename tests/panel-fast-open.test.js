@@ -320,20 +320,23 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
   check("骨架屏里有筛选按钮的轮廓", skel?.querySelectorAll(".skel-filters .sk-pill").length === 3);
   check("骨架屏里有项目的轮廓", skel?.querySelectorAll(".skel-chips .sk-chip").length === 3);
   check("骨架屏里有 5 张卡片的轮廓", skel?.querySelectorAll(".skel-item").length === 5, `${skel?.querySelectorAll(".skel-item").length} 张`);
-  check("卡片轮廓跟真卡片一样是 92px 封面 + 文字行", !!skel?.querySelector(".skel-item .sk-thumb"));
+  check("骨架与收藏列表共用缩略图列宽", !!skel?.querySelector(".skel-item .sk-thumb")
+    && /\.skel-item\s*\{[^}]*grid-template-columns:\s*var\(--panel-thumb\)/.test(html)
+    && /\.open-item\s*\{[^}]*grid-template-columns:\s*var\(--panel-thumb\)/.test(css));
   check("真内容整块包在 #appBody 里（骨架屏在场时不占位）",
     !!envG.document.querySelector("#appBody #items") && !!envG.document.querySelector("#appBody .save-panel"));
-  check("CSS 里写了「骨架屏在场就隐藏真界面」", /body\.booting\s+#appBody\s*\{\s*display:\s*none/.test(css));
+  check("首屏样式在骨架屏显示时隐藏真界面", /body\.booting\s+#appBody\s*\{\s*display:\s*none/.test(html));
   check("页面一开始带 .booting 标记", envG.document.body.classList.contains("booting"));
 
   envG.releaseGet();
   await tick(100);
-  // ═══ ⑦b 封面上下铺满（只有真浏览器能看出来，这里用静态断言钉住）═══
-  // 卡片的实际高度由右边的文字决定（标题、摘要各两行时约 106px），缩略图写死 92px
-  // 就会在封面底下露出一截白。jsdom 没有排版，量不出来，只能盯 CSS 写法。
-  console.log("\n── ⑦b 封面必须上下铺满，且不能反过来把卡片顶高 ──");
-  check("缩略图高度交给拉伸（height:auto + min-height，不再写死）",
-    /\.thumb\s*\{[^}]*height:\s*auto[^}]*min-height:\s*92px/.test(css));
+  // jsdom 没有排版。用样式约束检查缩略图能随右侧文本拉伸。
+  console.log("\n── ⑦b 缩略图在上下留白内随文本拉伸 ──");
+  const thumbStyle = css.match(/\.thumb\s*\{([^}]*)\}/)?.[1] || "";
+  check("缩略图仅设置最小高度，保留上下留白",
+    /min-height:\s*64px/.test(thumbStyle)
+      && /margin-block:\s*8px/.test(thumbStyle)
+      && !/(?:^|;)\s*height:\s*\d/.test(thumbStyle));
   check("缩略图是定位容器", /\.thumb\s*\{[^}]*position:\s*relative/.test(css));
   check("占位绝对定位铺满（不再参与卡片高度计算）",
     /\.thumb-placeholder\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/.test(css));
@@ -417,7 +420,7 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
     cssLinks.length > 0 && cssLinks.every((tag) => tag.includes("data-boot-style") && tag.includes('media="print"')),
     cssLinks.map((t) => (t.match(/href="([^"]+)"/) || [])[1]).join("、"));
   check("内联了首屏兜底样式（不依赖外部 CSS 也能画出骨架屏）",
-    /<style id="bootCriticalStyle">[\s\S]*?#bootSkeleton[\s\S]*?\.sk-line[\s\S]*?<\/style>/.test(headOnly));
+    /<style id="bootCriticalStyle">[\s\S]*?\.skel-list[\s\S]*?\.sk-line[\s\S]*?<\/style>/.test(headOnly));
   check("兜底样式里包含深浅两套配色（跟随系统）",
     /prefers-color-scheme: dark/.test(headOnly));
   check("[hidden] 的隐藏规则显式写出来了（否则 .boot-tip 的 display 会盖掉它）",
@@ -428,8 +431,7 @@ function boot({ store, pendingGet = false, cache = null, bootStartOffsetMs = 0, 
     /<script src="boot\.js" defer>/.test(headOnly) && /<script src="sidepanel\.js" defer>/.test(headOnly));
   check("boot.js 会把异步样式表切换成生效",
     /activateStyles/.test(bootSource) && /link\.media = "all"/.test(bootSource));
-  // 兜底样式给 body 留了 12px/16px 的空（骨架屏期好看），正式样式必须显式清零，
-  // 否则吸顶导航栏够不到面板两缘（毛玻璃块两头缺一截）。这个坑 1.43.5 修过。
+  // 首屏与正式界面都让顶栏通栏显示，间距加在 main 内部。
   check("正式样式把 body 的 padding 清零（导航栏才能通栏）",
     /body\s*{[^}]*padding:\s*0/.test(css));
   check("导航栏自己的 margin 也清零（不被兜底样式的 margin-bottom 顶出一条缝）",

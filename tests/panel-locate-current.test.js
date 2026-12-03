@@ -255,6 +255,16 @@ function bigStore(currentIndex, overrides = {}) {
   check("记下了找没找到那张卡", diag?.found === true, String(diag?.found));
   check("记下了滚完在不在视野里", diag?.inView === true, String(diag?.inView));
 
+  // 用户开始滚动后，正在读的高亮保留，但早先排队的补滚不再夺回视野。
+  const manual = boot({ store: bigStore(2) });
+  await tick(180);
+  manual.window.dispatchEvent(new manual.window.WheelEvent("wheel", { deltaY: 450 }));
+  manual.window.scrollTo({ top: 450, behavior: "instant" });
+  const callsAfterWheel = manual.scrollCalls.length;
+  await tick(550);
+  check("用户滚动后不再触发延迟补滚", manual.scrollCalls.length === callsAfterWheel);
+  check("手动滚动不会取消正在读的标记", manual.isHighlighted("a-2"));
+
   const envF = boot({ store: bigStore(45, { leafMoorFilter: "done" }) });
   await tick(1500);
   check("被筛选挡住时诊断里写明「没找到」", envF.store.leafMoorLocateDiag?.found === false,

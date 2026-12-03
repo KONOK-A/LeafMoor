@@ -80,6 +80,7 @@ let renderToken = 0;
 let pendingLocate = false;    // 有一个定位任务在等（可能被列表没画完卡着）
 let renderComplete = false;   // 当前这一轮渲染是不是已经把整张列表画完了
 let locateTimer = null;       // 滚动动画结束后复查用的定时器
+let locatingSmoothly = false;
 // 顶部吸顶标题栏的窄栏兜底高度。实际定位会实时量 header：
 // 侧栏拖宽后它会变成 64px，再写死 58px 就会让卡片上沿藏在吸顶栏下面。
 const TOPBAR_FALLBACK_H = 58;
@@ -88,6 +89,7 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
 const nowMs = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
 let searchTimer = null;
 let itemContextMenu = null;
+let itemContextTrigger = null;
 let restoringTabPack = false;
 // 侧栏卡片拖拽：只在拖动开始时记录一次布局，过程中用 transform 预览位置，
 // 不反复挪 DOM，避免卡片在鼠标下方来回跳动。
@@ -122,13 +124,16 @@ function normalizeFilter(value) {
 // 把三个筛选按钮的高亮同步成当前的 filter（全屏那边改了筛选，这边也要亮对按钮）。
 function syncFilterButtons() {
   document.querySelectorAll(".filters .filter").forEach((button) => {
-    button.classList.toggle("active", button.dataset.filter === filter);
+    const selected = button.dataset.filter === filter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
   });
 }
 // 切换筛选：本地先生效，再写进共享存储，让全屏界面跟着切。
 async function setFilter(value) {
   const next = normalizeFilter(value);
   if (next === filter) { syncFilterButtons(); return; }
+  cancelCurrentLocate();
   filter = next;
   syncFilterButtons();
   render();
@@ -451,8 +456,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     render();
   }
   if (area === "local" && changes[CURRENT_ITEM_KEY]) {
-    currentItemId = changes[CURRENT_ITEM_KEY].newValue || null;
-    applyCurrentAndLocate();
+    const next = changes[CURRENT_ITEM_KEY].newValue || null;
+    if (next !== currentItemId) {
+      currentItemId = next;
+      applyCurrentAndLocate();
+    }
   }
   if (area === "local" && changes[FILTER_KEY]) {
     // 全屏那边切了筛选 → 这边跟着切（反过来同理）。自己写的值不会变，被这个判断挡掉。
@@ -673,7 +681,7 @@ async function loadCurrentPage({ tabId, activated = false } = {}) {
     loadGeneration = generation;
     currentPreview = null;
     resetCurrentPage();
-    document.querySelector("#currentSource").textContent = error.message;
+    document.querySelector("#currentTitle").textContent = error.message;
   }
 }
 
@@ -707,8 +715,10 @@ function resetCurrentPage() {
   saveButton.classList.remove("done", "saved");
   saveButton.querySelector("span").textContent = "＋";
   saveButton.querySelector(".save-label").textContent = tr("saveCurrent");
-  document.querySelector("#currentTitle").textContent = tr("currentPage");
-  document.querySelector("#currentSource").textContent = tr("currentLoading");
+  saveButton.title = tr("saveCurrent");
+  saveButton.setAttribute("aria-label", tr("saveCurrent"));
+  document.querySelector("#currentTitle").textContent = tr("currentLoading");
+  document.querySelector("#currentSource").textContent = "";
   resetCurrentThumb();
 }
 
@@ -770,8 +780,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   }
 
   // 当前页面从未收藏过：取消旧的“正在阅读”高亮并回到侧栏顶部，方便直接收藏。
-  pendingLocate = false;
-  clearTimeout(locateTimer);
+  cancelCurrentLocate();
   syncCurrentHighlight();
   if (followProject) window.scrollTo({ top: 0, behavior: "auto" });
 }
@@ -821,17 +830,19 @@ document.querySelector("#openLibrary").addEventListener("click", async () => {
   }
 });
 document.querySelector("#searchInput").addEventListener("input", (event) => {
+  cancelCurrentLocate();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { query = event.target.value.trim().toLowerCase(); render(); }, 90);
 });
 
-// 事件委托：整页只挂一个监听器，避免给每张卡片单独绑监听。
+// 新一轮按下属于正常点击，排序结束的保护只过滤旧手势派发的点击。
+list.addEventListener("pointerdown", () => { suppressCardClickUntil = 0; });
 list.addEventListener("click", (event) => {
   const article = event.target.closest(".item");
   if (!article) return;
   // 浏览器通常会在拖拽结束后抑制 click，但不同平台行为不完全一致；
   // 这里再兜底一次，避免松手排序时误把文章打开。
-  if (Date.now() < suppressCardClickUntil) {
+  if (event.detail > 0 && Date.now() < suppressCardClickUntil) {
     event.preventDefault();
     return;
   }
@@ -943,7 +954,10 @@ list.addEventListener("dragstart", (event) => {
     Math.max(0, Math.min(bounds.height, event.clientY - bounds.top))
   );
   list.classList.add("is-reordering");
-  requestAnimationFrame(() => article.classList.add("dragging"));
+  const drag = cardDrag;
+  nextFrame(() => {
+    if (cardDrag === drag) article.classList.add("dragging");
+  });
 });
 
 list.addEventListener("dragover", (event) => {
@@ -976,19 +990,20 @@ list.addEventListener("dragend", finishSidepanelDrag);
 
 function sidepanelInsertionIndex(x, y) {
   if (!cardDrag?.rects) return 0;
-  const { fromIndex, isGrid } = cardDrag;
-  for (let index = 0; index < cardDrag.ids.length; index += 1) {
-    if (index === fromIndex) continue;
-    const rect = cardDrag.rects[index];
+  const { fromIndex, isGrid, rects, slot } = cardDrag;
+  for (let index = 0; index < rects.length; index += 1) {
+    const rect = rects[index];
     if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+    if (index === fromIndex) return fromIndex;
     const restIndex = index < fromIndex ? index : index - 1;
     // 窄侧栏按上下半区判断；拖宽后变成网格，则沿用左右半区判断。
     return isGrid
       ? (x >= rect.left + rect.width / 2 ? restIndex + 1 : restIndex)
       : (y >= rect.top + rect.height / 2 ? restIndex + 1 : restIndex);
   }
-  if (cardDrag.slot !== null) return cardDrag.slot;
-  return cardDrag.rects.length && y < cardDrag.rects[0].top ? 0 : cardDrag.ids.length - 1;
+  if (y < rects[0].top) return 0;
+  if (y > rects[rects.length - 1].bottom) return rects.length - 1;
+  return slot ?? fromIndex;
 }
 
 function previewSidepanelOrder(dropIndex) {
@@ -1009,7 +1024,7 @@ function previewSidepanelOrder(dropIndex) {
   const from = cardDrag.rects[fromIndex];
   const target = cardDrag.rects[dropIndex];
   const dragged = itemMap.get(cardDrag.id);
-  if (dragged) dragged.style.transform = `translate(${target.left - from.left}px, ${target.top - from.top}px)`;
+  if (dragged) dragged.style.transform = dropIndex === fromIndex ? "" : `translate(${target.left - from.left}px, ${target.top - from.top}px)`;
 }
 
 function clearSidepanelOrderPreview() {
@@ -1050,7 +1065,10 @@ function sidepanelScopeOrder(scopedItems) {
 
 async function commitSidepanelCardOrder(dropIndex) {
   const draggedId = cardDrag?.id;
-  if (!draggedId || dropIndex == null) return;
+  if (!draggedId || dropIndex == null || dropIndex === cardDrag.fromIndex) {
+    finishSidepanelDrag();
+    return;
+  }
   const visibleIds = [...list.querySelectorAll(".item")]
     .map((article) => article.dataset.id)
     .filter((id) => id && id !== draggedId);
@@ -1094,19 +1112,25 @@ list.addEventListener("contextmenu", (event) => {
   // “选中文字 / 单独图片”的菜单，避免出现复制图片、查询文字等无关动作。
   event.preventDefault();
   event.stopPropagation();
-  showItemContextMenu(item, event.clientX, event.clientY);
+  showItemContextMenu(item, link, event);
 });
 
-function closeItemContextMenu() {
+function closeItemContextMenu({ restoreFocus = false } = {}) {
+  const trigger = itemContextTrigger;
   itemContextMenu?.remove();
   itemContextMenu = null;
+  itemContextTrigger = null;
+  if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 
-function showItemContextMenu(item, x, y) {
+function showItemContextMenu(item, trigger, event) {
   closeItemContextMenu();
   const pack = isTabPack(item);
+  // Chromium gives keyboard context-menu events a mouse pointer type and button -1.
+  const pointer = event.button === 2 || event.pointerType === "touch" || event.pointerType === "pen";
   const menu = document.createElement("div");
   menu.className = "folder-menu";
+  menu.classList.toggle("pointer-opened", pointer);
   menu.setAttribute("role", "menu");
   menu.append(
     pack ? sidepanelMenuItem(tr("restoreTabPack"), "open", () => restoreTabPack(item))
@@ -1126,17 +1150,19 @@ function showItemContextMenu(item, x, y) {
   );
   document.body.append(menu);
   itemContextMenu = menu;
+  itemContextTrigger = trigger;
 
   const margin = 8;
-  const rect = menu.getBoundingClientRect();
-  const width = rect.width || 172;
-  const height = rect.height || 120;
+  const width = menu.offsetWidth || 172;
+  const height = menu.offsetHeight || 120;
+  const triggerBounds = trigger.getBoundingClientRect();
+  const x = pointer ? event.clientX : triggerBounds.right;
+  const y = pointer ? event.clientY : triggerBounds.bottom;
   const left = Math.min(Math.max(margin, x - width), Math.max(margin, window.innerWidth - width - margin));
   const top = Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - height - margin));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   menu.style.transformOrigin = `${Math.max(0, Math.min(width, x - left))}px ${Math.max(0, Math.min(height, y - top))}px`;
-  requestAnimationFrame(() => menu.classList.add("is-open"));
   menu.querySelector("button")?.focus({ preventScroll: true });
 }
 
@@ -1145,6 +1171,7 @@ function sidepanelMenuItem(label, icon, onPick, danger = false) {
   button.type = "button";
   button.className = `folder-menu-item${danger ? " danger" : ""}`;
   button.setAttribute("role", "menuitem");
+  button.tabIndex = -1;
   const paths = {
     open: "M14 5h5v5M19 5l-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5",
     pencil: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
@@ -1160,7 +1187,7 @@ function sidepanelMenuItem(label, icon, onPick, danger = false) {
   text.textContent = label;
   button.append(svg, text);
   button.addEventListener("click", () => {
-    closeItemContextMenu();
+    closeItemContextMenu({ restoreFocus: true });
     onPick();
   });
   return button;
@@ -1181,9 +1208,24 @@ document.addEventListener("pointerdown", (event) => {
   if (itemContextMenu && !itemContextMenu.contains(event.target)) closeItemContextMenu();
 }, true);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeItemContextMenu();
+  if (!itemContextMenu) return;
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") event.preventDefault();
+    closeItemContextMenu({ restoreFocus: true });
+    return;
+  }
+  const buttons = [...itemContextMenu.querySelectorAll("button")];
+  const index = buttons.indexOf(document.activeElement);
+  const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+  if (step) buttons[(index + step + buttons.length) % buttons.length]?.focus();
+  else if (event.key === "Home") buttons[0]?.focus();
+  else if (event.key === "End") buttons[buttons.length - 1]?.focus();
+  else return;
+  event.preventDefault();
 });
-document.addEventListener("scroll", closeItemContextMenu, true);
+document.addEventListener("scroll", (event) => {
+  if (itemContextMenu && !itemContextMenu.contains(event.target)) closeItemContextMenu({ restoreFocus: true });
+}, true);
 window.addEventListener("blur", closeItemContextMenu);
 window.addEventListener("resize", closeItemContextMenu);
 document.querySelectorAll(".filters .filter").forEach((button) => button.addEventListener("click", () => {
@@ -1206,6 +1248,8 @@ function hideBootPlaceholder() {
 }
 
 function render() {
+  // 数据或筛选切换后，旧卡片坐标不再适用于排序预览。
+  if (cardDrag) finishSidepanelDrag();
   // 只要画得出东西（秒开缓存也好、真数据也好），骨架屏就完成使命了。
   hideBootPlaceholder();
   const visible = items.filter((item) => {
@@ -1311,7 +1355,9 @@ function syncCurrentHighlight() {
   const article = candidate?.classList.contains("is-tab-pack") ? null : candidate || null;
   if (highlightedArticle !== article) {
     highlightedArticle?.classList.remove("is-current");
+    highlightedArticle?.querySelector(".open-item").removeAttribute("aria-current");
     article?.classList.add("is-current");
+    article?.querySelector(".open-item").setAttribute("aria-current", "page");
     highlightedArticle = article;
   }
   if (article) article.dataset.currentLabel = tr("currentReading");
@@ -1319,12 +1365,26 @@ function syncCurrentHighlight() {
 
 function applyCurrentAndLocate() {
   // 当前文章变了，上一篇的延迟复查也必须作废，否则会把新定位抢回去。
-  clearTimeout(locateTimer);
+  cancelCurrentLocate();
   syncCurrentHighlight();
   pendingLocate = Boolean(currentItemId);
   if (!pendingLocate) return;
   locateCurrent();
 }
+
+// 用户主动操作时，停止尚未完成的滚动，并取消延迟校正。
+function cancelCurrentLocate() {
+  if (pendingLocate && locatingSmoothly) window.scrollTo({ top: window.scrollY, behavior: "instant" });
+  pendingLocate = false;
+  locatingSmoothly = false;
+  clearTimeout(locateTimer);
+}
+
+window.addEventListener("wheel", cancelCurrentLocate, { passive: true });
+window.addEventListener("pointerdown", cancelCurrentLocate, { passive: true });
+document.addEventListener("keydown", (event) => {
+  if (!event.defaultPrevented && /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(event.key)) cancelCurrentLocate();
+});
 
 function locateCurrent(attempt = 0) {
   if (!pendingLocate || !currentItemId) return;
@@ -1356,7 +1416,7 @@ function locateCurrent(attempt = 0) {
     saveLocateDiag({ found: true, inView: true, scrolled: attempt > 0, attempts: attempt });
     return;
   }
-  // 第一次用平滑滚动（好看），补的几次用瞬间滚动（可靠）。
+  // 初次定位用平滑滚动帮助确认方向，补滚立即到位。
   scrollCardToCenter(article, attempt === 0);
   // 侧栏刚滑出来的那一瞬间页面可能还不可滚动，这次滚动会被浏览器直接丢掉 ——
   // 表现就是「明明定位了，那篇却不在视野里」。所以隔一会儿复查：没进视野就再滚一次，
@@ -1394,9 +1454,9 @@ function scrollCardToCenter(article, smooth) {
   if (max > 0) target = Math.min(Math.max(0, target), max);
   else target = Math.max(0, target);
   if (Math.abs(target - current) < 2) return;   // 已经在那儿了，不用滚
+  locatingSmoothly = smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   try {
-    const animate = smooth && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: target, behavior: animate ? "smooth" : "auto" });
+    window.scrollTo({ top: target, behavior: locatingSmoothly ? "smooth" : "auto" });
   } catch {
     window.scrollTo(0, target);   // 老式写法兜底
   }
@@ -1454,6 +1514,7 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
       name.className = "project-name";
       button.append(name, document.createElement("strong"));
       button.addEventListener("click", () => {
+        cancelCurrentLocate();
         activeProject = normalizeProject(choice.id);
         renderProjectFilters({ revealActive: true });
         render();
@@ -1475,6 +1536,7 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
 
 function ensureActiveProjectVisible() {
   const container = projectFilters;
+  if (container.classList.contains("is-dragging")) return;
   const active = container.querySelector(".project-filter.active");
   const { clientWidth, scrollWidth, scrollLeft } = container;
   if (!active || !clientWidth || scrollWidth <= clientWidth) return;
@@ -1667,7 +1729,7 @@ function createItem(item) {
   article.draggable = true;
   fragment.querySelector("time").textContent = formatTime(item.savedAt);
   const favicon = fragment.querySelector(".meta img");
-  favicon.addEventListener("error", () => { favicon.style.visibility = "hidden"; });
+  favicon.addEventListener("error", () => { favicon.hidden = true; });
   updateItemCard(article, item);
   return article;
 }
@@ -1703,7 +1765,6 @@ function updateItemCard(article, item) {
     remove.title = tr(pack ? "deleteTabPack" : "deleteSave");
     remove.setAttribute("aria-label", remove.title);
     readToggle.hidden = pack;
-    favicon.hidden = pack;
   }
   if (pack) {
     setText(article.querySelector(".restore-tab-pack"), tr("restoreTabPack"));
@@ -1723,9 +1784,11 @@ function updateItemCard(article, item) {
   setText(article.querySelector(".description"), pack ? "" : window.LeafMoorWritingUI?.xPostPreview(item) || item.description);
   updateQuickWritingActions(article, item);
   setText(article.querySelector(".source"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
-  if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
-    favicon.style.visibility = "";
-    favicon.src = item.favicon;
+  const faviconSource = pack ? "" : item.favicon || "";
+  if ((favicon.getAttribute("src") || "") !== faviconSource) {
+    favicon.hidden = !faviconSource;
+    if (faviconSource) favicon.src = faviconSource;
+    else favicon.removeAttribute("src");
   }
   const link = article.querySelector(".open-item");
   if (pack) {
