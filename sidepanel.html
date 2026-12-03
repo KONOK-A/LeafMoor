@@ -24,39 +24,55 @@
         --panel-header: 54px;
         --panel-current-thumb: 42px;
         --panel-thumb: 76px;
+        --boot-paper: #f3f1ec;
+        --boot-ink: #292723;
+        --boot-surface: #fff;
+        --boot-header: #faf9f6;
+        --boot-line: #e6e3dc;
+        --boot-placeholder: #ebe7de;
+        --boot-muted: #67645d;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; padding: 0; }
       body {
-        background: #f7f6f4;
-        color: #23211e;
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: var(--paper, var(--boot-paper));
+        color: var(--ink, var(--boot-ink));
+        font: 13px/1.5 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       }
       main { padding: 14px var(--panel-gutter) 30px; }
       @media (prefers-color-scheme: dark) {
-        body { background: #16161a; color: #e9e7e4; }
+        :root:not([data-theme="light"]) {
+          --boot-paper: #181816;
+          --boot-ink: #f6f4ef;
+          --boot-surface: #262622;
+          --boot-header: #1e1e1b;
+          --boot-line: #3a3934;
+          --boot-placeholder: #302e29;
+          --boot-muted: #bfbdb5;
+        }
       }
       /* 骨架屏在场时真界面不占位（等真内容画出来再露面）。 */
       body.booting #appBody { display: none; }
 
-      .sk { background: #e4e1dd; border-radius: 6px; }
-      @media (prefers-color-scheme: dark) { .sk { background: #26262c; } }
+      .sk { background: var(--cover-bg, var(--boot-placeholder)); border-radius: 6px; }
       .skel-save {
-        display: grid; grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 54px; gap: 9px; align-items: center;
-        min-height: 64px; padding: 9px 10px; border-radius: 5px 11px 11px 5px; background: #fff;
+        display: grid; grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 54px; gap: 10px; align-items: center;
+        min-height: 64px; padding: 9px;
+        border: 1px solid var(--line, var(--boot-line)); border-radius: 10px;
+        background: var(--card, var(--boot-surface));
       }
       .skel-lines { display: grid; gap: 6px; }
       .sk-btn { height: 32px; }
       .sk-thumb-sm { aspect-ratio: 1; }
       .sk-search { height: 36px; margin-top: 12px; border-radius: 8px; }
-      .skel-filters { display: flex; align-items: center; gap: 7px; height: 35px; margin: 8px 0 9px; }
+      .skel-filters { display: flex; align-items: center; gap: 7px; height: 35px; margin: 8px 0 9px; border-bottom: 1px solid var(--line, var(--boot-line)); }
       .sk-pill { width: 36px; height: 14px; }
       .sk-count { width: 30px; height: 10px; margin-left: auto; border-radius: 5px; }
       .skel-chips { display: flex; gap: 5px; margin: 0 0 12px; }
       .sk-chip { height: 31px; }
-      .skel-list { overflow: hidden; border: 1px solid #e6e1d8; border-radius: 11px; }
-      .skel-item { display: grid; grid-template-columns: var(--panel-thumb) minmax(0, 1fr); padding-left: 9px; background: #fff; }
-      .skel-item + .skel-item { border-top: 1px solid #e6e1d8; }
+      .skel-list { overflow: hidden; border: 1px solid var(--line, var(--boot-line)); border-radius: 11px; }
+      .skel-item { display: grid; grid-template-columns: var(--panel-thumb) minmax(0, 1fr); padding-left: 9px; background: var(--card, var(--boot-surface)); }
+      .skel-item + .skel-item { border-top: 1px solid var(--hairline, var(--boot-line)); }
       .sk-thumb { min-height: 64px; margin-block: 8px; }
       .skel-copy { display: grid; gap: 6px; align-content: center; padding: 11px 10px 11px 11px; }
       .sk-line { height: 11px; border-radius: 5px; }
@@ -68,10 +84,6 @@
       .sk-line.w40 { width: 40%; } .sk-line.w38 { width: 38%; } .sk-line.w35 { width: 35%; } .sk-line.w32 { width: 32%; }
       .sk-line.w30 { width: 30%; }
       .sk-chip.w60 { width: 60px; } .sk-chip.w80 { width: 80px; } .sk-chip.w50 { width: 50px; }
-      @media (prefers-color-scheme: dark) {
-        .skel-save, .skel-item { background: #1d1d22; }
-        .skel-list, .skel-item + .skel-item { border-color: #353230; }
-      }
       @media (max-width: 330px) {
         :root { --panel-thumb: 66px; }
       }
@@ -84,28 +96,24 @@
         .skel-save { padding: 11px; }
         .sk-search { max-width: 420px; }
         .skel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(174px, 1fr)); gap: 12px; border: 0; }
-        .skel-list > .skel-item { display: block; padding: 0; overflow: hidden; border: 0; border-radius: 11px; }
+        .skel-list > .skel-item { display: block; padding: 0; overflow: hidden; border: 1px solid var(--line, var(--boot-line)); border-radius: 11px; }
         .sk-thumb { margin: 0; border-radius: 0; aspect-ratio: 1.62; }
         .skel-copy { min-height: 145px; padding: 14px 15px 34px; }
       }
       /* 顶部标题栏（在 appBody 之外，启动时也能立刻显示出来认认脸） */
-      header { display: flex; align-items: center; justify-content: space-between; height: var(--panel-header); padding: 0 var(--panel-gutter); border-bottom: 1px solid rgba(123, 111, 92, .18); }
+      header { display: flex; align-items: center; justify-content: space-between; height: var(--panel-header); padding: 0 var(--panel-gutter); border-bottom: 1px solid var(--line, var(--boot-line)); background: var(--paper-raised, var(--boot-header)); }
       .brand { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; letter-spacing: -.45px; }
       .brand-icon { display: block; width: 29px; height: 29px; border-radius: 23%; }
-      .icon-button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(123, 111, 92, .18); border-radius: 8px; background: transparent; color: inherit; }
-      .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+      .icon-button { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 1px solid var(--line, var(--boot-line)); border-radius: 8px; background: var(--card, var(--boot-surface)); color: inherit; }
+      .icon-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
       /* 「正在打开…」提示条。注意 [hidden]：浏览器自带的隐藏规则敌不过我们自己写的
          display，必须显式写一条，否则「1.2 秒后才亮出来」会失效（一直显示）。 */
-      #bootTip { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; color: #8b867f; font-size: 11px; }
+      #bootTip { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; color: var(--muted, var(--boot-muted)); font-size: 11px; }
       #bootTip[hidden] { display: none; }
-      #bootTipTime { color: #a09a92; font-size: 10px; }
-      #bootTipHint { display: block; color: #a09a92; font-size: 10px; line-height: 1.6; }
-      #bootTip .boot-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff5c35; }
-      @media (prefers-color-scheme: dark) {
-        #bootTip { color: #8f8b86; }
-        #bootTipTime, #bootTipHint { color: #77736f; }
-      }
+      #bootTipTime { color: var(--muted, var(--boot-muted)); font-size: 10px; font-variant-numeric: tabular-nums; }
+      #bootTipHint { display: block; color: var(--muted, var(--boot-muted)); font-size: 10px; line-height: 1.6; }
+      #bootTip .boot-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #ec5c30); }
     </style>
 
     <!-- 下面三个样式表故意「先不生效」（media=print）：这样它们不阻塞首屏渲染，
@@ -146,8 +154,8 @@
   <body class="booting">
     <header>
       <div class="brand"><img class="brand-icon" src="icon128.png" width="29" height="29" alt="" />LeafMoor</div>
-      <button id="openLibrary" class="icon-button" data-i18n-title="openLibrary" data-i18n-aria-label="openLibrary" title="打开完整界面" aria-label="打开完整界面">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4h7v7m0-7-9 9m7 0v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
+      <button id="openLibrary" class="icon-button" type="button" data-i18n-title="openLibrary" data-i18n-aria-label="openLibrary" title="打开完整界面" aria-label="打开完整界面">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14"/></svg>
       </button>
     </header>
 
@@ -271,7 +279,7 @@
 
       <section id="refreshActivity" class="refresh-activity" hidden></section>
       <label class="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15.5 15.5 21 21"/></svg>
         <input id="searchInput" type="search" data-i18n-aria-label="search" aria-label="搜索收藏" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
       </label>
 
@@ -310,7 +318,7 @@
             <p class="description"></p>
           </div>
         </a>
-        <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 13.9 8l5.6 2-5.6 1.9L12 17.5l-2-5.6L4.5 10 10 8zM18 14.5l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg></button>
+        <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5c.5 4.7 2.8 7 7.5 7.5-4.7.5-7 2.8-7.5 7.5C9.5 12.8 7.2 10.5 2.5 10 7.2 9.5 9.5 7.2 10 2.5Zm8.5 11.2c.27 2.15 1.65 3.53 3.8 3.8-2.15.27-3.53 1.65-3.8 3.8-.27-2.15-1.65-3.53-3.8-3.8 2.15-.27 3.53-1.65 3.8-3.8Z"/></svg></button>
         <div class="tab-pack-actions" hidden>
           <button class="restore-tab-pack" type="button"></button>
           <button class="view-tab-pack" type="button" aria-haspopup="dialog"></button>
@@ -319,10 +327,10 @@
         <!-- 和全屏界面同一颗按钮：文字直接写清「标为已读 / 标为未读」（文字由 JS 填） -->
         <button class="read-toggle" aria-label="标为已读" title="标为已读"></button>
         <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
-          <svg viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20"/></svg>
         </button>
         <button class="delete" data-i18n-title="deleteSave" data-i18n-aria-label="deleteSave" title="删除" aria-label="删除">
-          <svg viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m3 0-1 13H7L6 7"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M9 6V4.4Q9 3 10.4 3h3.2Q15 3 15 4.4V6M5.5 7l.9 12a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-12M10 10.5v6.8m4-6.8v6.8"/></svg>
         </button>
       </article>
     </template>

@@ -327,8 +327,7 @@
       coverValue = "";
       custom = false;
       paint();
-      // 移除之后会退回到什么，收藏条目和项目图板不一样：前者回到 Logo 占位，
-      // 后者回到「按项目里的收藏自动取一张」，所以文案交给调用方定。
+      // 项目移除自定义封面后会恢复自动选图，由调用方提供对应说明。
       note.textContent = config.removedNote || t("coverRemoved");
     });
 

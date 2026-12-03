@@ -142,14 +142,14 @@ const tr = (key, vars) => {
   if (window.LeafMoorI18n?.t) return window.LeafMoorI18n.t(key, vars);
   const fallback = {
     deleteProject: "删除项目", deleteProjectTitle: "删除项目「{name}」？", deleteProjectItems: "项目及其中的 {n} 篇网页将一起删除，删除后无法恢复。", deleteEmptyProject: "这个项目里还没有网页，删除后无法恢复。", projectDeletedWithItems: "已删除项目「{name}」及其中的 {n} 篇网页", projectDeleted: "已删除项目「{name}」",
-    archive: "归档", archiveProject: "归档项目", restoreProject: "恢复项目", projectArchived: "项目及内容已归档，可在归档中恢复", projectRestored: "项目及内容已恢复",
+    archive: "M4 3.75h16a1 1 0 0 1 1 1v3.5H3v-3.5a1 1 0 0 1 1-1ZM5 8.5v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10M9.5 12.3h5", archiveProject: "归档项目", restoreProject: "恢复项目", projectArchived: "项目及内容已归档，可在归档中恢复", projectRestored: "项目及内容已恢复",
     noInbox: "还没有要整理的", searchCount: "在全部网页里找到 {count} 篇 · {unfinished} 篇没看完",
     scopedCount: "{count} 篇网页 · {unfinished} 篇没看完", noMatches: "没有找到匹配的网页",
     noMatchesHint: "换个关键词，或切换顶部的阅读状态筛选。", quiet: "这里还很安静",
     quietHint: "打开一个有价值的网页，点击浏览器工具栏中的 LeafMoor 图标即可添加。",
     noBoard: "没有匹配的类目", noBoardHint: "换个关键词，或切换顶部的阅读状态筛选。",
     boardCount: "{groups} 个项目 · 共 {total} 篇网页 · {unfinished} 篇没看完", notFinished: "没看完",
-    slogan: "让有价值的网页，有处停泊。", inbox: "等待整理", allProjectsOverview: "全部项目",
+    slogan: "让灵感靠岸。", inbox: "等待整理", allProjectsOverview: "全部项目",
     searchResults: "搜索结果", archiveSearchResults: "归档搜索结果",
     openInNewWindow: "在新窗口打开", openingNewWindow: "正在新窗口打开 {n} 篇…",
     openedNewWindow: "已在新窗口打开 {n} 篇", newWindowOpenFailed: "新窗口打开失败，请重试",
@@ -1607,7 +1607,7 @@ function boardNote(group) {
   const latest = list.reduce((time, item) => Math.max(time, Number(item.savedAt) || 0), 0);
   const updated = latest ? tr("updatedAt", { time: formatTime(latest) }) : "";
   if (written) return { text: written, auto: false, updated };
-  if (!list.length) return { text: tr("emptyBoardNote"), auto: true, updated };
+  if (!list.length) return { text: "", auto: true, updated };
   const counts = new Map();
   for (const item of list) {
     const source = (item.source || "").trim();
@@ -1879,14 +1879,25 @@ function locateCard(id) {
 
 // 卡片是复用的 DOM，封面换了要能同步刷新（用户自己上传/移除封面时尤其明显）。
 const coverPlaceholders = new WeakMap();
+const coverPrints = ["ridge", "water", "grove", "island", "flight"];
+
+// 仅按收藏 ID 选画。排序、改名或关闭原网页都不会改变它。
+function printFor(id) {
+  let hash = 0;
+  for (const ch of String(id)) hash = (Math.imul(hash, 31) + ch.codePointAt(0)) >>> 0;
+  return coverPrints[hash % coverPrints.length];
+}
 function applyCover(card, item) {
   const cover = card.querySelector(".cover");
   if (!cover) return;
-  // 模板里自带的那块默认占位（LeafMoor Logo），封面加载失败或没有封面时就退回它。
+  // 插画只用于本地展示，不作为网页封面保存或发送给模型。
   let placeholder = coverPlaceholders.get(card);
   if (!placeholder) {
     placeholder = cover.querySelector(".cover-placeholder");
-    if (placeholder) coverPlaceholders.set(card, placeholder);
+    if (placeholder) {
+      placeholder.dataset.print = printFor(item.id);
+      coverPlaceholders.set(card, placeholder);
+    }
   }
   const current = cover.querySelector("img.cover-img");
   const src = resolveImage(item);
@@ -1902,9 +1913,10 @@ function applyCover(card, item) {
     img.alt = "";
     img.loading = "lazy";
     img.addEventListener("error", () => {
+      // 旧图片的迟到错误不能替换用户刚选的新封面，也无需继续尝试备用地址。
+      if (img.parentNode !== cover) return;
       const fallback = nextCoverFallback(img.src);
       if (fallback) img.src = fallback;
-      // 降级链走完仍拿不到图：退回 LeafMoor 的 Logo，而不是留一块空白。
       else if (placeholder) cover.replaceChildren(placeholder);
     });
     // 有真实封面就替换掉占位，避免占位与封面上下叠在一起。
@@ -2004,6 +2016,10 @@ function updateCard(card, item) {
     if (pack) link.removeAttribute("aria-haspopup");
     else if (!link.hasAttribute("aria-haspopup")) link.setAttribute("aria-haspopup", "dialog");
     if (link.title !== hint) link.title = hint;
+    if (link.classList.contains("cover-link")) {
+      const name = item.title || item.source || hint;
+      if (link.getAttribute("aria-label") !== name) link.setAttribute("aria-label", name);
+    }
   }
   if (!pack) applyCover(card, item);
   const projectSelect = card.querySelector(".project-select");
@@ -2051,6 +2067,7 @@ function renderItemDetails(item) {
   setText(itemDetails.querySelector("time"), date ? tr("itemSavedDate", { date }) : "");
   setDetailImage(".detail-favicon", item.favicon);
   const cover = cardMap.get(item.id)?.querySelector(".cover-img");
+  itemDetails.querySelector(".detail-heading").dataset.print = printFor(item.id);
   setDetailImage(".detail-cover", cover?.src || resolveImage(item));
   itemDetails.querySelector(".detail-open").disabled = !url;
   if (detailVideoNotes) window.LeafMoorDeepUI?.mount(detailVideoNotes, item, collectionGeneration);
@@ -2117,7 +2134,7 @@ async function editItem(item, { openWriting = false } = {}) {
   const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
     message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
-    // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除，显示回 Logo 占位。
+    // 移除封面后，收藏库只在卡片上展示本地插画。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
     renderExtra: pack ? undefined : (mount, context) =>
@@ -2559,7 +2576,7 @@ function pinBadge() {
   return badge;
 }
 
-// 没有封面时的占位：项目名首字 + 一块暖色底，看起来仍是「图板缩略图」。
+// 项目没有封面时，缩略图和总览都显示名称首字。
 function projectThumbPlaceholder(name) {
   const placeholder = document.createElement("span");
   placeholder.className = "project-ph";
@@ -2782,15 +2799,15 @@ function menuItem(label, icon, onPick, danger = false) {
   // 铅笔（重命名 / 编辑）/ 带字的纸（简介）/ 垃圾桶（删除）——都是描边图标（fill:none）。
   // 置顶用另一套实心图钉（见 pinIconSvg），不在这里。
   const ICON_PATHS = {
-    pencil: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
-    note: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4",
+    pencil: "m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20",
+    note: "M6 3.5h8l5 5v10a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1ZM14 4v5h4.5M8.5 13h7m-7 3.5h4.5",
     archive: "M3 4h18v4H3zM5 8v12h14V8M9 12h6",
-    trash: "M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m3 0-1 13H7L6 7",
-    refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
+    trash: "M3.5 6.5h17M9 6V4.4Q9 3 10.4 3h3.2Q15 3 15 4.4V6M5.5 7l.9 12a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-12M10 10.5v6.8m4-6.8v6.8",
+    refresh: "M20.5 9a9 9 0 0 0-15.4-3L3 9m0-5v5h5m-4.5 6a9 9 0 0 0 15.4 3l2.1-3m0 5v-5h-5",
     // 下面几个是「单篇收藏菜单」用的：
-    open: "M14 5h5v5M19 5l-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5",
-    multi: "M3.5 6.5h7v7h-7zM13.5 6.5h7v7h-7zM5 10l1.6 1.6L9 8",
-    deselect: "M3.5 6.5h7v7h-7zM5.5 8.6l3 2.8M8.5 8.6l-3 2.8M14 10h6"
+    open: "M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14",
+    multi: "M9.5 4H6a2 2 0 0 0-2 2v3.5m10.5-5.5H18a2 2 0 0 1 2 2v3.5M20 14.5V18a2 2 0 0 1-2 2h-3.5M9.5 20H6a2 2 0 0 1-2-2v-3.5m4-2.4 2.7 2.7 5.4-5.6",
+    deselect: "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM8 12h8"
   };
   const text = document.createElement("span");
   text.textContent = label;

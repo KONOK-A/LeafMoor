@@ -53,6 +53,36 @@ async function exercise({ context, worker, id }, site, language, theme) {
   const art = await page.locator(".collection-heading").evaluate(el => getComputedStyle(el, "::after").backgroundImage);
   assert.ok(art.includes("library-shore.svg"));
   assert.equal(art.includes("#night"), theme === "dark");
+  const prints = await page.locator(".cover-placeholder").evaluateAll(nodes =>
+    [...new Set(nodes.map(node => getComputedStyle(node).backgroundImage))]);
+  assert.equal(prints.length, 5, "the fixture exercises all five cover illustrations");
+  for (const image of prints) {
+    assert.ok(image.includes("library-prints.svg#"));
+    assert.equal(image.includes("#night-"), theme === "dark");
+  }
+  const print = page.locator('.card[data-id="s4"] .cover-placeholder');
+  const initialPrint = await print.getAttribute("data-print");
+  const selected = page.locator(".project-row .project-nav.active");
+  assert.ok(await selected.evaluate((el, dark) => {
+    const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).reduce((sum, n, i) => {
+      const v = n / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    }, 0);
+    const readable = style => {
+      const bg = luminance(style.backgroundColor);
+      const fg = luminance(style.color);
+      return (bg > fg) === !dark && (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) >= 4.5;
+    };
+    const style = getComputedStyle(el);
+    const action = getComputedStyle(document.querySelector(".detail-open"));
+    const bg = luminance(action.backgroundColor), fg = luminance(action.color);
+    return readable(style) && style.boxShadow.includes("inset") &&
+      (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) >= 4.5;
+  }, theme === "dark"), "the selected paper row has an edge marker and both it and the primary action stay legible");
+  assert.equal(await page.locator(".card").first().locator(".project-field .folder-symbol").count(), 1);
+  assert.ok(await page.locator(".card").first().locator(".project-field .chevron").isVisible());
+  assert.ok(await page.locator("#selectMode svg").isVisible(), "translation preserves the selection icon");
+  assert.ok(await page.locator(".sort-control svg").isVisible());
   for (const width of [320, 620, 760, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 820 });
     assert.ok(await page.locator('.nav-item[data-filter="done"]').isVisible());
@@ -115,6 +145,13 @@ async function exercise({ context, worker, id }, site, language, theme) {
   await page.reload();
   await page.locator('.project-nav[data-project="p0"]').click();
   await page.locator(".card").first().waitFor();
+  assert.equal(await print.getAttribute("data-print"), initialPrint, "reordering and reloading preserve the illustration");
+  await page.locator('.card[data-id="s4"] h2').click();
+  const fallbackHeading = page.locator("#itemDetails[open] .detail-heading");
+  assert.equal(await fallbackHeading.getAttribute("data-print"), initialPrint);
+  assert.ok(await fallbackHeading.locator(".detail-cover").isHidden());
+  assert.ok(await fallbackHeading.evaluate(el => getComputedStyle(el, "::after").backgroundImage.includes("library-prints.svg")));
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator(".card").first().getAttribute("data-id"), "s1");
   assert.equal(await page.locator(".card.dragging, .drag-home-frame").count(), 0);
   await card.locator("h2").click();
@@ -123,6 +160,19 @@ async function exercise({ context, worker, id }, site, language, theme) {
   const rect = await dialog.boundingBox();
   assert.ok(Math.abs(rect.x + rect.width / 2 - 960) <= 12 && Math.abs(rect.y + rect.height / 2 - 410) <= 2);
   assert.equal(await dialog.locator(".detail-summary").textContent().then(s => s.trim()), items[0].description.trim());
+  assert.equal(await dialog.locator(".detail-label").innerText(), language === "en" ? "Overview" : "网页简介");
+  assert.ok(await dialog.locator(".detail-cover").isVisible());
+  await page.setViewportSize({ width: 360, height: 600 });
+  const fits = await dialog.evaluate(el => {
+    const reading = el.querySelector(".detail-reading");
+    reading.scrollTop = reading.scrollHeight;
+    const button = el.querySelector(".detail-open").getBoundingClientRect();
+    const close = el.querySelector(".detail-close").getBoundingClientRect();
+    return reading.scrollTop > 0 && reading.scrollWidth <= reading.clientWidth &&
+      button.bottom <= innerHeight && close.top >= 0 && el.scrollWidth <= el.clientWidth;
+  });
+  assert.ok(fits, "long summaries scroll without pushing actions outside the narrow dialog");
+  await page.setViewportSize({ width: 1920, height: 820 });
   assert.ok(!context.pages().some(tab => tab.url() === items[0].url));
   await page.keyboard.press("Escape");
   await card.locator(".read-toggle").click();

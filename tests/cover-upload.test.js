@@ -357,6 +357,7 @@ async function partLibrary() {
   await tick();
   check("卡片渲染出来了", !!card("item-1"));
   check("初始用的是自动抓的封面", coverSrc("item-1") === "https://site.com/auto.jpg", coverSrc("item-1"));
+  const originalImage = card("item-1").querySelector(".cover-img");
 
   // ── 移除封面 ──
   click(card("item-1").querySelector(".edit"));
@@ -371,7 +372,8 @@ async function partLibrary() {
   check("移除封面写进了库（image 变空）", saved?.image === "", String(saved?.image).slice(0, 30));
   check("标记为「封面由用户定过」", saved?.imageEdited === true, String(saved?.imageEdited));
   check("卡片上的封面图被撤掉", coverSrc("item-1") === "", coverSrc("item-1"));
-  check("退回 LeafMoor 的 Logo 占位", !!card("item-1")?.querySelector(".cover .cover-placeholder"));
+  const fallback = card("item-1")?.querySelector(".cover .cover-placeholder");
+  check("移除封面后使用本地插画", ["ridge", "water", "grove", "island", "flight"].includes(fallback?.dataset.print) && fallback.getAttribute("aria-hidden") === "true");
 
   // ── 上传一张自己的图 ──
   click(card("item-1").querySelector(".edit"));
@@ -385,6 +387,8 @@ async function partLibrary() {
   check("条目里只记 local:// 指针，不存 base64 大图", saved?.image === "local://item-1", String(saved?.image).slice(0, 40));
   check("封面本体存进了单独的 leafMoorCovers 键", store.leafMoorCovers?.["item-1"] === FAKE_DATA_URL, String(store.leafMoorCovers?.["item-1"]).slice(0, 40));
   check("卡片立刻显示新封面（不用刷新页面）", coverSrc("item-1") === FAKE_DATA_URL, coverSrc("item-1").slice(0, 40));
+  originalImage.dispatchEvent(new window.Event("error"));
+  check("旧图片的迟到错误不会把自定义封面换回插画", coverSrc("item-1") === FAKE_DATA_URL);
 
   // ── 没动封面就保存：不该写库 ──
   const before = JSON.stringify(store.leafMoorItems);

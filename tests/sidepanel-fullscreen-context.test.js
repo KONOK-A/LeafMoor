@@ -64,11 +64,18 @@ function mount(url) {
   return { dom, window, store, scrolled, errors };
 }
 
-const tick = (window, ms = 100) => new Promise((resolve) => window.setTimeout(resolve, ms));
+// 定位在卡片渲染后的下一帧执行。等实际结果，避免测试机忙时在该帧之前断言。
+async function waitForView(window, ready, message) {
+  const deadline = Date.now() + 3000;
+  while (!ready()) {
+    if (Date.now() >= deadline) throw new Error(message);
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+  }
+}
 
 (async () => {
   const expanded = mount("chrome-extension://leafmoor/library.html?from=sidepanel&project=p1&filter=unread&focus=reading");
-  await tick(expanded.window);
+  await waitForView(expanded.window, () => expanded.scrolled.includes("reading"), "等待正在阅读的卡片定位超时");
   const { document } = expanded.window;
   assert(document.querySelector('.project-nav[data-project="p1"]')?.classList.contains("active"), "应进入侧栏当前项目");
   assert(document.querySelector('.nav-item[data-filter="unread"]')?.classList.contains("active"), "应继承侧栏筛选");
@@ -80,9 +87,9 @@ const tick = (window, ms = 100) => new Promise((resolve) => window.setTimeout(re
   expanded.dom.window.close();
 
   const direct = mount("chrome-extension://leafmoor/library.html");
-  await tick(direct.window);
+  await waitForView(direct.window, () => direct.window.document.querySelector(".board-card"), "等待项目总览渲染超时");
   assert(direct.window.document.querySelector('.project-nav[data-project="all"]')?.classList.contains("active"), "普通打开仍应进入全部项目首页");
-  assert.strictEqual(direct.window.document.title, "LeafMoor - 让有价值的网页，有处停泊。");
+  assert.strictEqual(direct.window.document.title, "LeafMoor - 让灵感靠岸。");
   direct.dom.window.close();
 
   assert.match(sidepanelSource, /type:\s*"OPEN_LIBRARY"[\s\S]*source:\s*"sidepanel"[\s\S]*projectId:\s*activeProject[\s\S]*filter[\s\S]*focusItemId:\s*currentItemId/);

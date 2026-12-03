@@ -147,18 +147,18 @@
     shadow.innerHTML = `
       <style>
         :host{all:initial;position:fixed;right:28px;top:50%;transform:translateY(-50%);z-index:2147483647;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-        .box{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(24,23,21,.94);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;backdrop-filter:blur(18px);animation:leafmoor-in .28s cubic-bezier(.22,1,.36,1) both}
-        .mark{display:block;width:36px;height:36px;border-radius:23%;object-fit:contain;box-shadow:0 4px 10px rgba(0,0,0,.22)}
+        .box{box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgb(255 255 255 / 14%);border-radius:999px;background:#292723;box-shadow:0 12px 30px rgb(43 34 24 / 25%);color:#fff;animation:leafmoor-in .2s cubic-bezier(.23,1,.32,1) both}
+        .mark{display:block;flex:none;width:36px;height:36px;border-radius:23%;object-fit:contain}
         button{all:unset;box-sizing:border-box;cursor:pointer}
-        button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-        .resume{padding:12px 20px;border-radius:999px;font:650 15px/1.2 inherit;letter-spacing:.01em;white-space:nowrap}
+        button:focus-visible{outline:2px solid #ff9c73;outline-offset:2px}
+        .resume{padding:12px 20px;border-radius:999px;font:inherit;font-size:14px;font-weight:650;line-height:1.35;letter-spacing:.01em;white-space:nowrap}
         .resume:hover{background:rgba(255,255,255,.11)}
-        .close{display:grid;place-items:center;width:34px;height:34px;margin-left:2px;border-radius:50%;color:rgba(255,255,255,.58)}
+        .close{display:grid;place-items:center;flex:none;width:34px;height:34px;margin-left:2px;border-radius:50%;color:#d2cdc4}
         .close svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
         .close:hover{background:rgba(255,255,255,.1);color:#fff}
-        @keyframes leafmoor-in{from{opacity:0;transform:translateX(16px) scale(.96)}to{opacity:1;transform:none}}
+        @keyframes leafmoor-in{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
         @media(prefers-reduced-motion:reduce){.box{animation:none}}
-        @media(max-width:520px){:host{right:12px}.box{max-width:calc(100vw - 24px)}}
+        @media(max-width:520px){:host{right:12px}.box{max-width:calc(100vw - 24px)}.resume{min-width:0;white-space:normal;overflow-wrap:anywhere}}
       </style>
       <div class="box" role="status">
         <img class="mark" src="${iconUrl}" alt="" />

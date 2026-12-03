@@ -9,6 +9,7 @@ const SOURCE = path.resolve(__dirname, "..", "background.js");
 const src = fs.readFileSync(SOURCE, "utf8");
 const librarySource = fs.readFileSync(path.resolve(__dirname, "..", "library.js"), "utf8");
 const libraryCss = fs.readFileSync(path.resolve(__dirname, "..", "library.css"), "utf8");
+const webNoticeCss = fs.readFileSync(path.resolve(__dirname, "..", "translation.css"), "utf8");
 const PENDING_KEY = "leafMoorPendingBatch";
 const LAST_PROJECT_KEY = "leafMoorLastProjectId";
 const FOLDER_ID = "folder-work";
@@ -315,7 +316,12 @@ const check = (label, ok, extra = "") => {
   check("全屏页用收藏成功通知同款药丸变体", /showToast\([^\n]+3200,\s*"pill"\)/.test(librarySource));
   const pillRule = /\.toast\.pill-toast\s*\{[\s\S]*?\}/.exec(libraryCss)?.[0] || "";
   check("药丸复用右上角位置与圆角样式", /top:\s*18px/.test(pillRule) && /right:\s*18px/.test(pillRule) && /border-radius:\s*999px/.test(pillRule), pillRule.replace(/\s+/g, " ").slice(0, 180));
-  check("药丸复用成功通知的绿色对勾", /\.toast\.pill-toast::before[\s\S]*content:\s*"✓"[\s\S]*#4fe2b5/.test(libraryCss));
+  const webPillRule = /\.leafmoor-pill\s*\{[^}]*\}/.exec(webNoticeCss)?.[0] || "";
+  const libraryCheckRule = /\.toast\.pill-toast::before\s*\{[^}]*\}/.exec(libraryCss)?.[0] || "";
+  const webCheckRule = /\.leafmoor-pill::before\s*\{[^}]*\}/.exec(webNoticeCss)?.[0] || "";
+  check("全屏与网页通知使用同一墨色背景及成功标记",
+    [pillRule, webPillRule].every(rule => /background:\s*#292723\b/.test(rule)) &&
+    [libraryCheckRule, webCheckRule].every(rule => /content:\s*"✓"/.test(rule) && /color:\s*#a5d9bb\b/.test(rule)));
 
   console.log("\n── 第 10 步：首次保存后的侧栏指引 ──");
   store.leafMoorSettings = { language: "en" };

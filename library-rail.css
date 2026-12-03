@@ -1,0 +1,77 @@
+.shell {
+  --rail-default: 248px;
+  --rail-min: 200px;
+  --rail-max: 448px;
+  --rail-main-min: 400px;
+  --rail: clamp(var(--rail-min), var(--rail-preferred, var(--rail-default)),
+    min(var(--rail-max), calc(100% - var(--rail-main-min))));
+  position: relative;
+  max-width: 1680px;
+  margin-inline: auto;
+}
+
+#railResize { display: none; }
+
+@media (width > 620px) {
+  #railResize.is-ready {
+    --splitter-width: 16px;
+    --grip-top: max(var(--header-height), calc((100dvh + var(--header-height)) / 2 - 18px));
+    --splitter-ink: var(--accent-ink);
+    position: absolute;
+    z-index: 12;
+    inset-block: 0;
+    inset-inline-start: calc(var(--rail) - var(--splitter-width) / 2 - .5px);
+    display: block;
+    inline-size: var(--splitter-width);
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  #railResize::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    inline-size: 1px;
+    background: transparent;
+  }
+
+  #railResize::after {
+    content: "";
+    position: sticky;
+    top: var(--grip-top);
+    display: block;
+    inline-size: 4px;
+    block-size: 36px;
+    margin: var(--grip-top) auto 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--muted) 58%, var(--line));
+  }
+
+  #railResize:is(:hover, :focus-visible, .is-resizing)::before,
+  #railResize:is(:hover, :focus-visible, .is-resizing)::after {
+    background: var(--splitter-ink);
+  }
+
+  #railResize:focus-visible { outline: none; }
+  #railResize:focus-visible::after { outline: 2px solid var(--splitter-ink); outline-offset: 3px; }
+
+  html:has(#railResize.is-resizing) {
+    cursor: col-resize;
+    user-select: none;
+    overflow-anchor: none;
+  }
+}
+
+@media (width <= 900px) {
+  .shell { --rail-default: 208px; }
+}
+
+@media (pointer: coarse) and (width > 620px) {
+  #railResize.is-ready { --splitter-width: 28px; }
+}
+
+@media (forced-colors: active) {
+  #railResize::after { border: 1px solid GrayText; }
+  #railResize:focus-visible::after { outline-color: Highlight; }
+}

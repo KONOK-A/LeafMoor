@@ -158,7 +158,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   check("但默认跳转被拦下了", titleEvent.defaultPrevented === true);
   check("没有被新标签页打开", navigations.length === beforeNavigations, navigations.join(" | "));
 
-  const coverEvent = click(cardOf("item-b").querySelector(".cover-logo") || cardOf("item-b").querySelector(".cover-link"));
+  const coverEvent = click(cardOf("item-b").querySelector(".cover-placeholder") || cardOf("item-b").querySelector(".cover-link"));
   await tick(60);
   check("点封面也是勾上而不是打开", isSelected("item-b") === true && coverEvent.defaultPrevented === true);
   check("依然没有任何跳转", navigations.length === beforeNavigations, navigations.join(" | "));

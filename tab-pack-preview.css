@@ -1,21 +1,47 @@
 dialog.tab-pack-preview {
   width: min(30rem, calc(100% - 28px));
-  max-height: 85vh;
+  max-height: min(85dvh, 640px);
   box-sizing: border-box;
-  padding: 20px;
+  padding: 22px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-pill);
   background: var(--card);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.tab-pack-preview::backdrop { background: rgb(0 0 0 / 30%); }
-.tab-pack-preview h2 { margin: 0; font-size: 1.15rem; }
-.tab-pack-preview p { margin: 4px 0 12px; color: var(--muted); }
-.tab-pack-preview ol { max-height: 48vh; overflow-y: auto; overscroll-behavior-y: contain; padding: 0 0 0 2rem; margin: 0 0 12px; }
-.tab-pack-preview li { padding: 7px 4px; }
-.tab-pack-preview a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.tab-pack-preview[open] { display: flex; flex-direction: column; }
+.tab-pack-preview::backdrop { background: rgb(37 30 24 / 42%); }
+[data-theme="dark"] .tab-pack-preview::backdrop { background: rgb(0 0 0 / 56%); }
+.tab-pack-preview h2 { margin: 0; font-size: 20px; line-height: 1.35; letter-spacing: -.3px; }
+.tab-pack-preview p { margin: 4px 0 13px; color: var(--muted); font-size: 13px; }
+.tab-pack-preview ol {
+  min-height: 0;
+  max-height: 48dvh;
+  margin: 0 0 15px;
+  padding: 2px 10px 2px 2.1rem;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+.tab-pack-preview li { padding: 9px 4px; }
+.tab-pack-preview li + li { border-top: 1px solid var(--hairline); }
+.tab-pack-preview li::marker { color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
+.tab-pack-preview a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.tab-pack-preview a:hover { text-decoration-color: var(--accent-ink); }
 .tab-pack-preview small { display: block; margin-top: 2px; color: var(--muted); }
-.tab-pack-preview button { float: right; border: 0; padding: 7px 14px; border-radius: 8px; background: var(--btn-soft); color: var(--ink); font: inherit; cursor: pointer; }
-.tab-pack-preview button:hover, .tab-pack-preview button:active { background: var(--btn-soft-hover); }
+.tab-pack-preview button {
+  align-self: end;
+  min-height: 38px;
+  padding: 7px 15px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--btn-soft);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.tab-pack-preview button:is(:hover, :active) { background: var(--btn-soft-hover); }

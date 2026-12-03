@@ -68,6 +68,8 @@ const PAGES = [
   const q = (selector) => shadow.querySelector(selector);
   const rows = [...shadow.querySelectorAll(".lon-folder")];
   check("列出了全部项目（含等待整理）", rows.length === 3, rows.map((r) => r.querySelector(".lon-folder-name").textContent).join(" / "));
+  check("创建项目的输入框位于独立区域，项目列表滚动时保持可见",
+    rows.every(row => q(".lon-folders").contains(row)) && !q(".lon-folders").contains(q(".lon-new-input")));
   check("每行显示各自已收藏数量", rows[0].querySelector(".lon-folder-count").textContent === "3" && rows[1].querySelector(".lon-folder-count").textContent === "18");
   check("默认选中传入的项目", rows[1].classList.contains("is-selected") && rows[1].getAttribute("aria-checked") === "true");
   check("确认按钮写明了要存进的项目", q(".lon-primary").textContent === "添加到「工作」", q(".lon-primary").textContent);
@@ -87,8 +89,17 @@ const PAGES = [
     .map((line) => line.trim())
     .filter((line) => /^(--)?[a-zA-Z-]+\s*:/.test(line) && !line.includes(";") && !line.endsWith("{") && !line.endsWith(","));
   check("没有漏写分号的声明（漏一条会让后面的样式整段失效）", missingSemicolon.length === 0, missingSemicolon.join(" | "));
-  check("关键设计要素齐了（渐变按钮 / 大圆角 / 遮罩 / 深色模式）",
-    /linear-gradient\(140deg, #ff7a52, #ff4f2e\)/.test(css) && /border-radius: 22px/.test(css) && /\.lon-backdrop/.test(css) && /\[data-dark="1"\]/.test(css));
+  const primaryRule = /\.lon-primary\s*\{[^}]+\}/.exec(css)?.[0] || "";
+  const selectedRule = /\.lon-folder\.is-selected\s*\{[^}]+\}/.exec(css)?.[0] || "";
+  check("确认按钮和选中行分别复用暖纸主题色，选中行有独立橙色标记",
+    /background:\s*var\(--lon-primary\)/.test(primaryRule) && /color:\s*var\(--lon-on-primary\)/.test(primaryRule) &&
+    /background:\s*var\(--lon-selected\)/.test(selectedRule) &&
+    /color:\s*var\(--lon-on-selected\)/.test(selectedRule) &&
+    /box-shadow:\s*var\(--selected-shadow,\s*inset 3px 0 var\(--lon-accent\)\)/.test(selectedRule));
+  check("弹窗仍有统一圆角、遮罩和独立的深色兜底主题",
+    /\.lon-panel\s*\{[^}]*border-radius:\s*18px/.test(css) &&
+    /\.lon-backdrop\s*\{[^}]*background:\s*rgb\(/.test(css) &&
+    /\[data-dark="1"\]\s*\{[^}]*color-scheme:\s*dark/.test(css));
 
   console.log("\n── 交互：切换项目 ──");
   rows[2].dispatchEvent(new window.MouseEvent("click", { bubbles: true }));

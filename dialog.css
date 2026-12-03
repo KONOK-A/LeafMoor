@@ -1,5 +1,5 @@
 /* 共享的自定义弹窗（取代浏览器原生 confirm / alert）。
-   视觉与「选项目」浮层保持一致：同圆角、同阴影、同橙色渐变按钮。
+   和「选项目」浮层共用暖纸色。删除类操作使用独立的警示色。
    颜色取 theme-vars.css 的变量并带兜底值，因此没引入主题变量的页面也能正常显示。 */
 
 .lod-root {
@@ -11,52 +11,57 @@
   justify-content: center;
   padding: 24px;
   --lod-card: var(--card, #ffffff);
-  --lod-ink: var(--ink, #171614);
-  --lod-muted: var(--muted, #8a857c);
-  --lod-line: var(--line, #e8e5dd);
-  --lod-soft: var(--btn-soft, #f1f0eb);
-  --lod-soft-hover: var(--btn-soft-hover, #e7e5df);
-  --lod-subtle: var(--subtle, #aaa69d);
-  --lod-danger: #dc3f22;
-  --lod-danger-soft: rgba(220,63,34,.12);
-  --lod-panel-shadow: 0 34px 80px -24px rgba(15,13,10,.5), 0 8px 26px -10px rgba(15,13,10,.2);
+  --lod-ink: var(--ink, #292723);
+  --lod-muted: var(--muted, #67645d);
+  --lod-line: var(--line, #e6e3dc);
+  --lod-soft: var(--btn-soft, #f2f0eb);
+  --lod-soft-hover: var(--btn-soft-hover, #eae7df);
+  --lod-subtle: var(--subtle, #726d64);
+  --lod-danger: #b52d27;
+  --lod-danger-soft: #fff0ee;
+  --lod-danger-button: #ac2e26;
+  --lod-danger-hover: #8d241e;
 }
 .lod-root[hidden] { display: none; }
 [data-theme="dark"] .lod-root {
-  --lod-danger: #ff7a5c;
-  --lod-danger-soft: rgba(255,122,92,.16);
-  --lod-panel-shadow: 0 34px 80px -24px rgba(0,0,0,.82), 0 8px 26px -10px rgba(0,0,0,.55);
+  --lod-danger: #ff9387;
+  --lod-danger-soft: #452827;
 }
 [data-theme="dark"] .lod-backdrop { background: rgba(0,0,0,.56); }
 .lod-root, .lod-root *, .lod-root *::before, .lod-root *::after { box-sizing: border-box; }
+.lod-panel ::selection {
+  background: var(--accent-soft, #fff0e9);
+  color: var(--accent-ink, #a63816);
+}
 
 .lod-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(20,18,14,.44);
+  background: rgb(37 30 24 / 42%);
 }
 
 .lod-panel {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 16px;
   width: min(400px, 100%);
   padding: 24px 24px 20px;
   border: 1px solid var(--lod-line);
-  border-radius: 22px;
+  border-radius: 18px;
   background: var(--lod-card);
-  box-shadow: var(--lod-panel-shadow);
+  box-shadow: var(--shadow-pill, 0 22px 52px -15px rgb(43 34 24 / 34%));
   outline: none;
   /* 内容多起来（图板编辑里有名称 / 简介 / 封面 / 封面组合四块）也不能顶出屏幕，
      超出就自己滚，别让底部的「保存」跑到视窗外。 */
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
 @media (prefers-reduced-motion: no-preference) {
   .lod-root:not(.keyboard-opened) .lod-panel {
-    transition: opacity 160ms cubic-bezier(.23,1,.32,1), transform 160ms cubic-bezier(.23,1,.32,1);
+    transition: opacity 150ms var(--ease-out, cubic-bezier(.23,1,.32,1)), transform 150ms var(--ease-out, cubic-bezier(.23,1,.32,1));
   }
   @starting-style {
     .lod-root:not(.keyboard-opened) .lod-panel { opacity: .75; transform: scale(.985); }
@@ -70,9 +75,10 @@
   flex: none;
   width: 38px;
   height: 38px;
-  border-radius: 12px;
-  background: var(--accent-soft, #fff1ec);
-  color: var(--accent, #ff5c35);
+  border: 1px solid var(--lod-line);
+  border-radius: 10px;
+  background: var(--lod-soft);
+  color: var(--lod-muted);
 }
 .lod-icon svg {
   width: 19px;
@@ -83,14 +89,14 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.lod-root[data-tone="danger"] .lod-icon { background: var(--lod-danger-soft); color: var(--lod-danger); }
+.lod-root[data-tone="danger"] .lod-icon { border-color: transparent; background: var(--lod-danger-soft); color: var(--lod-danger); }
 
 .lod-copy { min-width: 0; padding-top: 2px; }
 .lod-title {
   margin: 0;
   color: var(--lod-ink);
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 18px;
+  font-weight: 760;
   letter-spacing: -.3px;
   line-height: 1.35;
   word-break: break-word;
@@ -111,7 +117,7 @@
 .lod-writing { display: grid; gap: 9px; padding-block: 10px; border-block: 1px solid var(--lod-line); }
 .lod-writing-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
 .lod-writing .lod-cover-btn { padding: 5px 8px; border-radius: 7px; }
-.lod-writing button:focus-visible { outline: 2px solid var(--accent, #ff5c35); outline-offset: 2px; }
+.lod-writing button:focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
 .lod-writing-comparison, .lod-writing-drafts { display: grid; gap: 8px; }
 .lod-writing-field, .lod-writing-consent { padding: 8px 10px; border-radius: 8px; background: var(--lod-soft); }
 .lod-writing-field h3 { margin: 0 0 5px; color: var(--lod-ink); font-size: 12px; }
@@ -137,29 +143,28 @@
 .lod-ok:disabled { opacity: .55; cursor: default; }
 .lod-field { display: grid; gap: 6px; }
 .lod-field-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.lod-field-check input { margin: 0; accent-color: var(--accent, #ff5c35); }
-.lod-field-label { color: var(--lod-muted); font-size: 11.5px; font-weight: 650; letter-spacing: .2px; }
+.lod-field-check input { margin: 0; accent-color: var(--primary, #c04621); }
+.lod-field-label { color: var(--lod-ink); font-size: 12px; font-weight: 650; }
 .lod-input, .lod-textarea {
   width: 100%;
   border: 1px solid var(--lod-line);
-  border-radius: 13px;
+  border-radius: 9px;
   padding: 10px 12px;
-  background: var(--lod-soft);
+  background: var(--field-soft, #f5f4f0);
   color: var(--lod-ink);
   font-family: inherit;
   font-size: 13.5px;
   line-height: 1.62;
   outline: none;
-  transition: border-color .15s, box-shadow .15s, background .15s;
+  transition: border-color var(--motion-fast, 120ms), background-color var(--motion-fast, 120ms);
 }
 .lod-textarea { min-height: 96px; max-height: 38vh; resize: vertical; }
 .lod-input::placeholder, .lod-textarea::placeholder { color: var(--lod-subtle); }
 .lod-input:focus, .lod-textarea:focus {
-  border-color: var(--accent, #ff5c35);
-  background: var(--lod-card);
-  box-shadow: 0 0 0 4px rgba(255,92,53,.12);
+  outline: 2px solid var(--accent-ink, #a63816);
+  outline-offset: 1px;
+  background: var(--field, #fff);
 }
-[data-theme="dark"] .lod-input, [data-theme="dark"] .lod-textarea { background: rgba(255,255,255,.04); }
 
 /* ── 封面上传区：左边小预览，右边两个按钮 ── */
 .lod-cover { display: grid; gap: 6px; }
@@ -174,11 +179,11 @@
 .lod-cover-preview img { width: 100%; height: 100%; object-fit: cover; }
 .lod-cover-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .lod-cover-btn {
-  border: 1px solid var(--lod-line); border-radius: 11px; padding: 7px 13px;
+  border: 1px solid var(--lod-line); border-radius: 8px; padding: 7px 13px;
   background: var(--lod-soft); color: var(--lod-ink);
   font-size: 12px; font-weight: 650; cursor: pointer; transition: background .15s, border-color .15s;
 }
-.lod-cover-btn:hover:not(:disabled) { border-color: var(--accent, #ff5c35); color: var(--accent, #ff5c35); }
+.lod-cover-btn:hover:not(:disabled) { background: var(--lod-soft-hover); }
 .lod-cover-btn:disabled { opacity: .45; cursor: default; }
 .lod-cover-btn.is-plain { background: transparent; }
 .lod-cover-note { margin: 0; color: var(--lod-subtle); font-size: 11px; line-height: 1.5; }
@@ -201,16 +206,16 @@
 }
 /* 没挑的暗一档：一眼能分清「已经在封面里」和「备选」。 */
 .lod-pick img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .58; transition: opacity .15s; }
-.lod-pick:hover { border-color: var(--accent, #ff5c35); }
+.lod-pick:hover { border-color: var(--lod-muted); }
 .lod-pick:hover img { opacity: 1; }
-.lod-pick.is-on { border-color: var(--accent, #ff5c35); box-shadow: 0 0 0 2px rgba(255,92,53,.2); }
+.lod-pick.is-on { border-color: var(--primary, #c04621); box-shadow: 0 0 0 1px var(--primary, #c04621); }
 .lod-pick.is-on img { opacity: 1; }
 .lod-pick.is-dragging { opacity: .3; }
-.lod-pick:focus-visible { outline: 2px solid var(--accent, #ff5c35); outline-offset: 2px; }
+.lod-pick:focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
 .lod-pick-order {
   position: absolute; left: 3px; top: 3px;
   display: grid; place-items: center; width: 15px; height: 15px;
-  border-radius: 50%; background: var(--accent, #ff5c35); color: #fff;
+  border-radius: 50%; background: var(--primary, #c04621); color: var(--on-primary, #fff);
   font-size: 9.5px; font-weight: 800; line-height: 1;
 }
 .lod-pick-x {
@@ -219,11 +224,11 @@
   border-radius: 50%; background: rgba(20,18,14,.68); color: #fff;
   font-size: 11px; font-weight: 700; line-height: 1;
 }
-.lod-pick-x:hover { background: var(--lod-danger); }
+.lod-pick-x:hover { background: var(--lod-danger-button); }
 /* 插入位置的指示线：绝对定位（不参与排版），拖动中挪它不会让缩略图跟着动 */
 .lod-pick-line {
   position: absolute; width: 2px; border-radius: 2px;
-  background: var(--accent, #ff5c35);
+  background: var(--accent, #ec5c30);
   box-shadow: 0 0 0 1px var(--lod-card);
   pointer-events: none;
 }
@@ -233,14 +238,17 @@
 .lod-hint { margin: 0; color: var(--lod-subtle); font-size: 11.5px; text-align: center; }
 .lod-hint[hidden] { display: none; }
 
-.lod-foot { display: flex; gap: 10px; margin-top: 3px; }
+.lod-foot { display: flex; flex-shrink: 0; gap: 8px; padding-top: 14px; border-top: 1px solid var(--lod-line); }
 .lod-foot button {
-  border-radius: 14px;
-  padding: 12px;
+  min-width: 0;
+  min-height: 42px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
   font-family: inherit;
   font-size: 13.5px;
   cursor: pointer;
-  transition: background-color .12s;
+  transition: background-color var(--motion-fast, 120ms);
 }
 .lod-cancel {
   flex: 1;
@@ -254,24 +262,23 @@
 .lod-ok {
   flex: 1.5;
   border: 0;
-  background: linear-gradient(140deg, #ff7a52, #ff4f2e);
-  color: #fff;
+  background: var(--primary, #c04621);
+  color: var(--on-primary, #fff);
   font-weight: 750;
-  box-shadow: 0 8px 20px -8px rgba(255,79,46,.9);
 }
-.lod-root[data-tone="danger"] .lod-ok {
-  background: linear-gradient(140deg, #f4694b, #db3a1c);
-  box-shadow: 0 8px 20px -8px rgba(219,58,28,.85);
-}
-.lod-ok:hover:not(:disabled) { filter: brightness(1.05); }
-.lod-ok:active:not(:disabled) { filter: brightness(.94); }
+.lod-ok:is(:hover, :active):not(:disabled) { background: var(--primary-hover, #a43717); }
+.lod-root[data-tone="danger"] .lod-ok { background: var(--lod-danger-button); color: #fff; }
+.lod-root[data-tone="danger"] .lod-ok:is(:hover, :active):not(:disabled) { background: var(--lod-danger-hover); }
 .lod-ok:disabled { cursor: default; opacity: .65; box-shadow: none; }
-.lod-foot button:focus-visible { outline: 2px solid var(--accent, #ff5c35); outline-offset: 2px; }
+.lod-foot button:focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
 .lod-cancel[hidden] + .lod-ok { flex: 1; }
 
 @media (max-width: 460px) {
   .lod-root { padding: 14px; }
-  .lod-panel { gap: 12px; padding: 18px 16px 14px; border-radius: 18px; }
-  .lod-title { font-size: 16px; }
-  .lod-icon { width: 34px; height: 34px; border-radius: 11px; }
+  .lod-panel { gap: 13px; padding: 18px 16px 14px; border-radius: 14px; max-height: calc(100dvh - 28px); }
+  .lod-title { font-size: 17px; }
+  .lod-icon { width: 34px; height: 34px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lod-input, .lod-textarea, .lod-cover-btn, .lod-pick, .lod-pick img, .lod-foot button { transition: none; }
 }

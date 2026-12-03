@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 280" fill="none">
+  <title>LeafMoor</title>
+  <style>
+    svg { --paper:#faf4e7; --ink:#38342e; --mid:#937560; --mist:#d6bb98; --air:#efe0c7; --light:#fff8e5; --sun:#ef672c }
+    svg:has([id^="night-"]:target) { --paper:#2c2a25; --ink:#141613; --mid:#8e7462; --mist:#5f5146; --air:#403b33; --light:#f0d6b5; --sun:#ff9c58 }
+    .print { display:none }
+    #ridge:target ~ .ridge, #night-ridge:target ~ .ridge,
+    #water:target ~ .water, #night-water:target ~ .water,
+    #grove:target ~ .grove, #night-grove:target ~ .grove,
+    #island:target ~ .island, #night-island:target ~ .island,
+    #flight:target ~ .flight, #night-flight:target ~ .flight { display:inline }
+    #night-flight:target ~ .flight .birds { fill:var(--light) }
+  </style>
+  <defs>
+    <pattern id="cut" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path stroke="var(--ink)" stroke-width="1.4" d="M1 0v5"/>
+    </pattern>
+    <pattern id="slate" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-26)">
+      <path stroke="var(--light)" stroke-opacity=".55" stroke-width="1" d="M1 0v4"/>
+    </pattern>
+    <pattern id="grain" width="21" height="17" patternUnits="userSpaceOnUse">
+      <path stroke="var(--ink)" opacity=".14" d="M1 4h1m5 9h2m3-10h1m5 12h2M2 11h1m14-5h1"/>
+      <path stroke="var(--light)" opacity=".2" d="M5 6h1m5 9h1m5-5h2M2 13h1m6-11h2m3 4h1"/>
+    </pattern>
+    <path id="gull" d="M0 0q9 0 15 7Q23-3 37-3 24 0 15 13 10 5 0 0Z"/>
+    <path id="pine" d="m0 0-3 18 1-1-5 11 3-2-7 14 4-2-8 12 6-2-9 14 7-3-11 16 9-4-12 17 23-5v12h4V82l22 5-10-16 7 3-10-15 6 2-9-14 5 2-7-13 4 2-6-13 3 1-5-11 1 1Z"/>
+    <g id="stand">
+      <use href="#pine" transform="translate(0 41) scale(.56)"/>
+      <use href="#pine" transform="translate(14 27) scale(.73)"/>
+      <use href="#pine" transform="translate(25 47) scale(.54)"/>
+      <use href="#pine" transform="translate(40 8) scale(.96)"/>
+      <use href="#pine" transform="translate(56 36) scale(.63)"/>
+      <use href="#pine" transform="translate(69 17) scale(.85)"/>
+      <use href="#pine" transform="translate(86 49) scale(.5)"/>
+      <path d="M0 84h86v20H0z"/>
+    </g>
+    <path id="swell" d="M-35 0q60-17 120-3t115 2 119 0 109 1 108-6"/>
+    <g id="tide" fill="none" stroke="currentColor" stroke-width="1.3">
+      <use href="#swell"/><use href="#swell" x="3" y="5"/><use href="#swell" x="8" y="10"/>
+      <use href="#swell" x="12" y="16"/><use href="#swell" x="21" y="22"/>
+    </g>
+  </defs>
+  <path fill="var(--paper)" d="M0 0h480v280H0z"/>
+  <g id="ridge"/><g id="night-ridge"/>
+  <g id="water"/><g id="night-water"/>
+  <g id="grove"/><g id="night-grove"/>
+  <g id="island"/><g id="night-island"/>
+  <g id="flight"/><g id="night-flight"/>
+
+  <!-- Ridge. Parallel cuts follow the two faces of the mountain. -->
+  <g class="print ridge">
+    <circle cx="342" cy="81" r="29" fill="var(--sun)"/>
+    <path fill="var(--air)" d="m0 139 74-33 61 36 72-24 96 32 38-21 26 3 50-25 63 17v156H0Z"/>
+    <path fill="var(--mist)" d="m0 190 92-32 95 8 68-26 73 30 52-19 30 3 70-32v158H0Z"/>
+    <path fill="var(--mid)" d="m0 163 63-21 18 4 47-39 16-6 42-39 18 12 26 39 13 6 19 31 66 42 69 35 83 25v28H0Z"/>
+    <path fill="url(#slate)" d="m0 163 63-21 18 4 47-39 16-6 42-39-43 101-112 87H0Z"/>
+    <path fill="var(--paper)" d="m186 62-30 45-17 10-26 39 38-33 12-4 9-21 7 3-7 35 25-39 25 21-18-44Z"/>
+    <path fill="var(--ink)" d="m0 239 101-43 38-34 27-14 28-42 14 23 28 26 20 8 51 30 59 15 114-46v118H0Z"/>
+    <path fill="url(#slate)" d="m194 106 14 23 28 26 20 8 51 30 59 15 114-46v37l-112 40-92-21-57-47Z"/>
+    <path fill="var(--paper)" d="m0 257 113-41 65-55-47 60 36-16-46 38 79-26-96 63H0Z"/>
+    <path fill="url(#cut)" d="m0 257 113-41 65-55-47 60 36-16-46 38 79-26-96 63H0Z"/>
+    <path fill="var(--ink)" d="m480 201-54 13-56 29-102 37h212Z"/>
+    <path stroke="var(--light)" opacity=".78" d="m192 117-26 42-64 48m90-80-16 34-32 28m41-22-31 33m60-59 24 27 41 21m-61-38 18 20 19 11m-42-23 16 15"/>
+    <path stroke="var(--paper)" stroke-width="3" d="M290 91h45m16 8h58"/>
+  </g>
+
+  <!-- Water. The only colour on the lake is the folded boat. -->
+  <g class="print water">
+    <path fill="var(--air)" d="m0 129 66-21 41 13 44-5 87 24 114-23 29 1 55-26 44 6v55H0Z"/>
+    <path fill="var(--mist)" d="m0 121 53-3 74 20 64 9H0Zm480-15-70 23-35-1-62 18h167Z"/>
+    <path stroke="var(--mid)" stroke-width="1.4" d="M0 148h143m174 0h163M11 157h111m226 2h92M83 165h71m143 2h65M19 180h55m73-4h42m145 3h98"/>
+    <g fill="var(--mid)">
+      <use href="#gull" transform="translate(159 68) scale(.6)"/>
+      <use href="#gull" transform="translate(184 53) scale(.42)"/>
+    </g>
+    <path fill="#ffb23c" d="m206 162 51-78 17 66Z"/>
+    <path fill="#ea5327" d="m257 84-12 79 29-13Z"/>
+    <path fill="#45352e" d="m173 131 70 24 74-35-36 56h-70Z"/>
+    <path fill="#ef602d" d="m317 120-36 56h-70Z"/>
+    <path fill="#b53d20" d="m243 155 38 21h-70Z"/>
+    <path fill="var(--mid)" d="m183 179 113 1-27 5 12 3-54 2 12-6Z"/>
+    <g color="var(--mid)"><use href="#tide" y="201"/><use href="#tide" transform="translate(466 228) scale(-1 1)"/></g>
+    <g color="var(--ink)"><use href="#tide" y="257"/></g>
+    <path stroke="var(--paper)" stroke-width="4" d="m209 201 63 1m-57 5h19m14 3h43m-75 7h56m-24 7h19m-37 6h26m-46 11h24m9 9h34"/>
+  </g>
+
+  <!-- Grove. Staggered tree lines recede into mist. -->
+  <g class="print grove">
+    <circle cx="145" cy="95" r="25" fill="var(--sun)"/>
+    <g fill="var(--mid)">
+      <use href="#gull" transform="translate(198 70) rotate(-9) scale(.69)"/>
+      <use href="#gull" transform="translate(227 52) scale(.46)"/>
+      <use href="#gull" transform="translate(246 66) scale(.32)"/>
+    </g>
+    <path fill="var(--air)" d="m0 84 69 43 46 6 54 25 64 4 83-27 164-59v204H0Z"/>
+    <path fill="var(--mist)" d="m0 124 101 34 77 24 58-15 86-14 158-67v194H0Z"/>
+    <g fill="var(--mist)">
+      <use href="#stand" transform="translate(0 100) rotate(18) scale(.4)"/>
+      <use href="#stand" transform="translate(32 117) rotate(17) scale(.34)"/>
+      <use href="#stand" transform="translate(60 127) rotate(21) scale(.32)"/>
+      <use href="#stand" transform="translate(92 142) rotate(14) scale(.24)"/>
+    </g>
+    <path fill="var(--mid)" d="m480 104-86 28-84 26-61 27-81 19-86 35-82 6v35h480Z"/>
+    <g fill="var(--mid)">
+      <use href="#stand" transform="translate(154 188) rotate(-11) scale(.3)"/>
+      <use href="#stand" transform="translate(178 182) rotate(-15) scale(.31)"/>
+      <use href="#stand" transform="translate(203 166) rotate(-12) scale(.45)"/>
+      <use href="#stand" transform="translate(239 155) rotate(-19) scale(.47)"/>
+      <use href="#stand" transform="translate(277 133) rotate(-15) scale(.57)"/>
+      <use href="#stand" transform="translate(321 116) rotate(-19) scale(.62)"/>
+      <use href="#stand" transform="translate(372 87) rotate(-18) scale(.8)"/>
+    </g>
+    <path fill="var(--paper)" opacity=".72" d="M0 189h188l-44 8 112 6-146 12 69 15H0Z"/>
+    <path fill="var(--ink)" d="m0 179 74 31 53 13 72 37 75-26 99-53 107-45v144H0Z"/>
+    <g fill="var(--ink)">
+      <use href="#stand" transform="translate(-19 81) scale(1.32)"/>
+      <use href="#stand" transform="translate(89 163) scale(.86)"/>
+      <use href="#stand" transform="translate(148 208) scale(.56)"/>
+      <use href="#stand" transform="translate(234 191) scale(.7)"/>
+      <use href="#stand" transform="translate(291 129) scale(1.1)"/>
+      <use href="#stand" transform="translate(369 43) scale(1.67)"/>
+    </g>
+  </g>
+  <!-- A small wooded island, with a broken reflection below the waterline. -->
+  <g class="print island">
+    <path fill="var(--air)" d="m0 100 95 35 49-9 58 19 98-3 58-23 38 2 84-35v87H0Z"/>
+    <path fill="var(--mist)" d="m0 128 54 9 89 24 101 5 81-10 53-17 28 2 74-24v51H0Z"/>
+    <g fill="var(--ink)">
+      <use href="#stand" transform="translate(196 120) scale(.64)"/>
+      <use href="#pine" transform="translate(242 81)"/>
+      <use href="#pine" transform="translate(266 112) scale(.74)"/>
+      <path d="m116 182 44-7 21 1 26-12 48-7 34 12 18-1 47 14Z"/>
+    </g>
+    <path fill="var(--mid)" d="m166 187 137 1-39 8 12 3-21 3-9 41-6-36-33-7 13-3Z"/>
+    <path stroke="var(--paper)" stroke-width="4" d="M138 194h91m10 3h72m-115 8h49m4 6h38m-65 5h33m-22 8h20m-17 7h31"/>
+    <path stroke="var(--mid)" stroke-width="1.4" d="M0 173h82m-32 10h64m240-8h126m-108 14h55m-346 9h100m99-1h61m-51 14h76m-204 6h46m-9 13h24m55-2h34"/>
+    <g fill="var(--sun)">
+      <use href="#gull" transform="translate(305 83) rotate(-7) scale(.8)"/>
+      <use href="#gull" transform="translate(335 69) scale(.46)"/>
+    </g>
+  </g>
+
+  <!-- Wind over the headland. -->
+  <g class="print flight">
+    <path fill="var(--air)" d="m0 240 101-37 68 3 77-22 56 9 62-14 116-56v157H0Z"/>
+    <path fill="var(--mid)" d="m0 148 71 24 50-2 80 45 48-4 56 25 86-25 89-4v73H0Z"/>
+    <path fill="var(--ink)" d="m0 180 81 24 53 2 117 52 54-6 67 11 108-37v54H0Z"/>
+    <path fill="url(#slate)" d="m0 180 81 24 53 2 117 52-135-20-116 8Z"/>
+    <g class="birds" fill="var(--ink)">
+      <use href="#gull" transform="translate(118 116) rotate(18) scale(.78)"/>
+      <use href="#gull" transform="translate(164 87) rotate(-12) scale(1.15)"/>
+      <use href="#gull" transform="translate(220 114) rotate(-7) scale(2.35)"/>
+      <use href="#gull" transform="translate(325 83) rotate(-8) scale(.9)"/>
+      <use href="#gull" transform="translate(358 60) scale(.45)"/>
+    </g>
+    <path fill="var(--sun)" d="M47 177v-22l14-11 14 11v31Z"/>
+    <path stroke="var(--mid)" opacity=".55" d="M0 84q65 14 126-13M0 92q47 8 89-4m167 75q114-14 224-76m-153 63q86-23 153-59m-95 47q40-12 95-41"/>
+  </g>
+  <path fill="url(#grain)" d="M0 0h480v280H0z"/>
+</svg>

@@ -8,12 +8,13 @@ const batchId = "29d87831-1577-4e8c-9abe-a90cb5518b7c";
 const uploadedProjectCover = "data:image/png;base64,AA==";
 const uploadedPageCover = "data:image/png;base64,AB==";
 
-async function openPicker(payload) {
+async function openPicker(payload, prefersDark = false) {
   const dom = new JSDOM(read("batch-picker.html"), {
     runScripts: "outside-only", pretendToBeVisual: true,
     url: `chrome-extension://leafmoor/batch-picker.html#${batchId}`
   });
   const { window } = dom;
+  window.matchMedia = query => ({ matches: prefersDark && query === "(prefers-color-scheme: dark)" });
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const messages = [];
@@ -95,15 +96,17 @@ async function openPicker(payload) {
   const ai = await openPicker({
     ok: true,
     payload: {
-      language: "zh-CN", theme: "dark", selected: "", savedCount: 2,
+      language: "zh-CN", theme: "system", selected: "", savedCount: 2,
       folders: [{ id: "", name: "等待整理" }],
       pages: [{ title: "First page", url: "https://fixture.test/first" }],
       ai: { only: false, maxRequests: 1, duplicateSkips: 2 }
     }
-  });
+  }, true);
   try {
     const document = ai.window.document;
     const shadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
+    assert.equal(document.documentElement.dataset.theme, "dark", "AI 确认页跟随系统深色主题");
+    assert.equal(shadow.querySelector(".lon-root").dataset.dark, "1");
     const choice = shadow.querySelector(".lon-alternative");
     const confirmation = document.querySelector("#ai-batch-confirm");
     assert.equal(choice.textContent, "AI 逐页整理");
@@ -126,9 +129,10 @@ async function openPicker(payload) {
 
   const explicitAI = await openPicker({
     ok: true, payload: { language: "en", theme: "light", ai: { only: true, maxRequests: 1, duplicateSkips: 1 } }
-  });
+  }, true);
   try {
     const document = explicitAI.window.document;
+    assert.equal(document.documentElement.dataset.theme, "light", "显式浅色主题优先");
     assert.equal(document.getElementById("leafmoor-folder-picker"), null);
     assert.equal(document.querySelector("#ai-batch-confirm").open, true);
     assert.match(document.querySelector("#ai-batch-details").textContent, /up to 1 request to.+skip 1 duplicate tab\./);

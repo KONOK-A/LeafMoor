@@ -112,8 +112,8 @@
         <div class="lon-box">
           <div class="lon-folders" role="radiogroup" aria-label="${copy.projects}">
             <div class="lon-folder-list"></div>
-            <input class="lon-new-input" maxlength="28" placeholder="" aria-label="${copy.newProject}" />
           </div>
+          <input class="lon-new-input" maxlength="28" placeholder="" aria-label="${copy.newProject}" />
         </div>
         <div class="lon-ai-options" hidden>
           <button type="button" class="lon-writing"></button>
@@ -488,56 +488,71 @@
         letter-spacing: normal; word-spacing: normal; text-align: left;
         text-transform: none; text-indent: 0; white-space: normal; direction: ltr;
         color: var(--lon-ink); -webkit-font-smoothing: antialiased;
-        --lon-card: #fdfcfa;
-        --lon-ink: #171614;
-        --lon-muted: #8a857c;
-        --lon-subtle: #aaa69d;
-        --lon-line: #e8e5dd;
-        --lon-field: #ffffff;
-        --lon-soft: #f1f0eb;
-        --lon-soft-hover: #e7e5df;
-        --lon-accent: #ff5c35;
-        --lon-accent-soft: #fff1ec;
-        --lon-panel-shadow: 0 34px 80px -24px rgba(15,13,10,.5), 0 8px 26px -10px rgba(15,13,10,.2);
-        --lon-btn-shadow: 0 8px 20px -8px rgba(255,79,46,.9);
+        color-scheme: light;
+        --lon-card: var(--card, #fff);
+        --lon-ink: var(--ink, #292723);
+        --lon-muted: var(--muted, #67645d);
+        --lon-subtle: var(--subtle, #726d64);
+        --lon-line: var(--line, #e6e3dc);
+        --lon-field: var(--field, #fff);
+        --lon-soft: var(--field-soft, #f5f4f0);
+        --lon-soft-hover: var(--btn-soft-hover, #eae7df);
+        --lon-focus: var(--accent-ink, #a63816);
+        --lon-accent: var(--accent, #ec5c30);
+        --lon-soft-accent: var(--accent-soft, #fff0e9);
+        --lon-primary: var(--primary, #c04621);
+        --lon-on-primary: var(--on-primary, #fff);
+        --lon-primary-hover: var(--primary-hover, #a43717);
+        --lon-selected: var(--selected-paper, #fff);
+        --lon-on-selected: var(--selected-ink, #272520);
+        --lon-panel-shadow: var(--shadow-pill, 0 22px 52px -15px rgb(43 34 24 / 34%));
       }
       .lon-root[data-dark="1"] {
-        --lon-card: #211f1d;
-        --lon-ink: #f3f1ec;
-        --lon-muted: #9a958c;
-        --lon-subtle: #857f76;
-        --lon-line: rgba(255,255,255,.1);
-        --lon-field: #2a2725;
-        --lon-soft: #2f2c29;
-        --lon-soft-hover: #38342f;
-        --lon-accent: #ff6a45;
-        --lon-accent-soft: #3a241d;
-        --lon-panel-shadow: 0 34px 80px -24px rgba(0,0,0,.82), 0 8px 26px -10px rgba(0,0,0,.55);
+        color-scheme: dark;
+        --lon-card: var(--card, #262622);
+        --lon-ink: var(--ink, #f6f4ef);
+        --lon-muted: var(--muted, #bfbdb5);
+        --lon-subtle: var(--subtle, #b2afa5);
+        --lon-line: var(--line, #3a3934);
+        --lon-field: var(--field, #2c2c27);
+        --lon-soft: var(--field-soft, #32312d);
+        --lon-soft-hover: var(--btn-soft-hover, #414039);
+        --lon-focus: var(--accent-ink, #ff9c73);
+        --lon-accent: var(--accent, #ff7849);
+        --lon-soft-accent: var(--accent-soft, #42291e);
+        --lon-primary: var(--primary, #f47a4c);
+        --lon-on-primary: var(--on-primary, #26150f);
+        --lon-primary-hover: var(--primary-hover, #ff9367);
+        --lon-selected: var(--selected-paper, #3c3932);
+        --lon-on-selected: var(--selected-ink, #fff9ed);
+        --lon-panel-shadow: var(--shadow-pill, 0 22px 52px -15px rgb(0 0 0 / 65%));
       }
       .lon-backdrop {
         position: absolute; inset: 0;
-        background: rgba(20,18,14,.44);
+        background: rgb(37 30 24 / 42%);
       }
+      .lon-root[data-dark="1"] .lon-backdrop { background: rgb(0 0 0 / 56%); }
       .lon-panel {
         position: relative; display: flex; flex-direction: column; gap: 15px;
         width: min(432px, 100%); max-height: min(648px, calc(100vh - 48px));
         padding: 24px 24px 20px;
-        border: 1px solid var(--lon-line); border-radius: 22px;
+        border: 1px solid var(--lon-line); border-radius: 18px;
         background: var(--lon-card); box-shadow: var(--lon-panel-shadow);
         overflow-y: auto; overscroll-behavior-y: contain; outline: none;
       }
       .lon-panel > * { flex-shrink: 0; }
+      .lon-panel ::selection { background: var(--lon-soft-accent); color: var(--lon-focus); }
 
-      .lon-brand { display: flex; align-items: center; gap: 10px; color: var(--lon-muted); font-size: 13.5px; font-weight: 700; letter-spacing: .2px; }
+      .lon-brand { display: flex; align-items: center; gap: 9px; color: var(--lon-ink); font-size: 15px; font-weight: 720; letter-spacing: -.25px; }
       .lon-logo {
         display: block; width: 34px; height: 34px; border-radius: 23%;
-        box-shadow: 0 3px 9px -4px rgba(48,35,22,.3);
+        box-shadow: 0 3px 9px -4px rgb(43 34 24 / 22%);
       }
       .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -.4px; line-height: 1.3; color: var(--lon-ink); }
       .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 12.5px; line-height: 1.6; }
       .lon-summary:empty { display: none; }
 
-      .lon-pages { border: 1px solid var(--lon-line); border-radius: 14px; background: var(--lon-soft); padding: 10px 13px; }
+      .lon-pages { border: 1px solid var(--lon-line); border-radius: 10px; background: var(--lon-soft); padding: 10px 13px; }
       .lon-pages[hidden] { display: none; }
       .lon-pages > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--lon-muted); font-size: 12.5px; font-weight: 650; list-style: none; }
       .lon-pages > summary::-webkit-details-marker { display: none; }
@@ -545,57 +560,67 @@
       .lon-pages[open] .lon-chev { transform: rotate(90deg); }
       .lon-page-list { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 2px; padding: 0 2px 0 0; list-style: none; max-height: 112px; overflow: auto; }
       .lon-page-list li { display: flex; align-items: baseline; gap: 8px; font-size: 12px; line-height: 1.5; }
-      .lon-page-no { flex: none; min-width: 15px; color: var(--lon-subtle); font-size: 10.5px; font-weight: 700; text-align: right; }
+      .lon-page-no { flex: none; min-width: 15px; color: var(--lon-subtle); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
       .lon-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lon-ink); opacity: .82; }
 
       .lon-box { display: flex; flex-direction: column; gap: 9px; min-height: 0; }
-      .lon-box-label { margin: 0; color: var(--lon-subtle); font-size: 10.5px; font-weight: 750; letter-spacing: 1px; text-transform: uppercase; }
-      .lon-folders { display: flex; flex-direction: column; gap: 6px; max-height: min(230px, 48vh); overflow: auto; overscroll-behavior-y: contain; padding: 2px; margin: -2px; }
-      .lon-folder-list { display: flex; flex-direction: column; gap: 6px; }
+      .lon-folders {
+        max-height: min(218px, 42dvh); overflow: auto; overscroll-behavior-y: contain;
+        padding: 3px; margin: -3px;
+      }
+      .lon-folder-list { display: flex; flex-direction: column; gap: 4px; }
       .lon-folder {
         display: flex; align-items: center; gap: 11px; width: 100%;
-        border: 1px solid var(--lon-line); border-radius: 13px; padding: 11px 13px;
-        background: var(--lon-field); color: var(--lon-ink);
+        border: 1px solid transparent; border-radius: 9px; padding: 8px 10px;
+        background: transparent; color: var(--lon-ink);
         font-family: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
-        transition: background-color .12s;
+        transition: background-color var(--motion-fast, 120ms);
       }
       .lon-folder:hover { background: var(--lon-soft); }
       .lon-folder:active { background: var(--lon-soft-hover); }
-      .lon-folder.is-selected { border-color: var(--lon-accent); background: var(--lon-accent-soft); box-shadow: 0 0 0 3px rgba(255,92,53,.1); }
-      .lon-folder-icon { display: block; flex: none; width: 30px; height: 30px; border-radius: 9px; overflow: hidden; background: transparent; }
+      .lon-folder.is-selected {
+        background: var(--lon-selected);
+        color: var(--lon-on-selected);
+        border-color: var(--lon-line);
+        box-shadow: var(--selected-shadow, inset 3px 0 var(--lon-accent));
+      }
+      .lon-folder-icon { display: block; flex: none; width: 30px; height: 30px; border-radius: 7px; overflow: hidden; }
       .lon-folder-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
-      .lon-folder-ph { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 9px; background: linear-gradient(140deg, #ffd9cc, #ffb39a); color: #fff; font-size: 13px; font-weight: 800; }
+      .lon-folder-ph {
+        width: 100%; height: 100%; display: grid; place-items: center;
+        background: var(--lon-soft); color: var(--lon-ink); font-size: 13px; font-weight: 660;
+      }
       .lon-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; }
-      .lon-folder-count { flex: none; color: var(--lon-subtle); font-size: 11.5px; font-weight: 700; }
-      .lon-folder-tick { flex: none; width: 14px; color: var(--lon-accent); font-size: 13px; font-weight: 800; opacity: 0; transition: opacity .15s; }
-      .lon-folder.is-selected .lon-folder-tick { opacity: 1; }
+      .lon-folder-count { flex: none; color: var(--lon-subtle); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .lon-folder.is-selected .lon-folder-count { color: var(--lon-muted); }
+      .lon-folder-tick { flex: none; width: 14px; color: inherit; font-size: 13px; font-weight: 800; opacity: 0; }
+      .lon-folder.is-selected .lon-folder-tick { color: var(--lon-focus); opacity: 1; }
 
       .lon-new-input {
-        width: 100%; border: 1px solid var(--lon-line); border-radius: 12px; padding: 11px 13px;
-        background: var(--lon-field); color: var(--lon-ink);
+        width: 100%; border: 1px solid var(--lon-line); border-radius: 9px; padding: 10px 12px;
+        background: var(--lon-soft); color: var(--lon-ink);
         font-family: inherit; font-size: 13px; outline: none;
-        transition: border-color .15s, box-shadow .15s;
       }
       .lon-new-input::placeholder { color: var(--lon-subtle); }
-      .lon-new-input:focus { border-color: var(--lon-accent); box-shadow: 0 0 0 3px rgba(255,92,53,.14); }
-      .lon-panel :is(button, summary):focus-visible { outline: 2px solid var(--lon-accent); outline-offset: 1px; }
+      .lon-new-input:focus { outline: 2px solid var(--lon-focus); outline-offset: -2px; background: var(--lon-field); }
+      .lon-panel :is(button, summary):focus-visible { outline: 2px solid var(--lon-focus); outline-offset: 1px; }
 
       .lon-hint { margin: 0; color: var(--lon-subtle); font-size: 11.5px; text-align: center; }
       .lon-foot, .lon-ai-options { display: flex; gap: 10px; }
+      .lon-foot { padding-top: 12px; border-top: 1px solid var(--lon-line); }
       .lon-ai-options[hidden] { display: none; }
       .lon-foot button, .lon-ai-options button {
-        border-radius: 14px; padding: 12px; font-family: inherit; font-size: 13.5px; cursor: pointer;
-        min-width: 0; overflow-wrap: anywhere;
-        transition: background-color .12s;
+        border-radius: 9px; padding: 10px; font-family: inherit; font-size: 13.5px; cursor: pointer;
+        min-width: 0; min-height: 42px; overflow-wrap: anywhere;
+        transition: background-color var(--motion-fast, 120ms);
       }
       .lon-ghost, .lon-writing { flex: 1; border: 1px solid var(--lon-line); background: transparent; color: var(--lon-ink); font-weight: 650; }
       .lon-ghost:hover, .lon-writing:hover { background: var(--lon-soft); }
       .lon-primary {
-        flex: 1.7; border: 0; background: linear-gradient(140deg, #ff7a52, #ff4f2e);
-        color: #fff; font-weight: 750; box-shadow: var(--lon-btn-shadow);
+        flex: 1.7; border: 0; background: var(--lon-primary);
+        color: var(--lon-on-primary); font-weight: 750;
       }
-      .lon-primary:hover:not(:disabled) { filter: brightness(1.05); }
-      .lon-primary:active:not(:disabled) { filter: brightness(.94); }
+      .lon-primary:is(:hover, :active):not(:disabled) { background: var(--lon-primary-hover); }
       .lon-primary:disabled { opacity: .62; cursor: default; box-shadow: none; }
 
       .lon-folders::-webkit-scrollbar, .lon-page-list::-webkit-scrollbar { width: 8px; }
@@ -628,8 +653,11 @@
 
       @media (max-width: 460px) {
         .lon-root { padding: 12px; }
-        .lon-panel { gap: 12px; padding: 18px 16px 14px; border-radius: 18px; }
+        .lon-panel { gap: 12px; padding: 18px 16px 14px; border-radius: 14px; }
         .lon-title { font-size: 18px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lon-folder, .lon-foot button, .lon-ai-options button { transition: none; }
       }
     `;
   }

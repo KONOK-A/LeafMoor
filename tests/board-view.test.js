@@ -159,14 +159,16 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   await tick(30);
 
   console.log("── 全部项目默认就是图板视图 ──");
-  check("首次打开标签页显示品牌名和 slogan", document.title === "LeafMoor - 让有价值的网页，有处停泊。", document.title);
+  check("首次打开标签页显示品牌名和 slogan", document.title === "LeafMoor - 让灵感靠岸。", document.title);
   check("打开就是图板视图（全部项目 = 图板）", !boardGrid().hidden && cardGrid().hidden);
   check("不恢复上次停留的具体项目，默认打开“全部项目”首页", document.querySelector('.project-nav[data-project="all"]').classList.contains("active"));
   check("已经没有手动切换的视图按钮", !document.querySelector("#viewSwitch") && !document.querySelector(".view-btn"));
   check("排序下拉在图板视图下收起（顺序对图板没意义）", document.querySelector("#sortSelect").hidden);
   // 子项目已有明确的缩进层级，所以首页也常显，方便直接切换和接收拖拽。
   check("默认（全部项目）下也显示左侧项目列表", document.querySelector(".projects-section").classList.contains("is-visible"));
-  check("等待整理和全部项目使用新版矢量图标", !!document.querySelector('.inbox-icon svg.nav-art-icon mask') && !!document.querySelector('.all-icon svg.nav-art-icon mask'));
+  const art = [...document.querySelectorAll(".project-sidebar .nav-art-icon")];
+  check("两个入口使用不同的装饰性矢量图标", art.length === 2 && art.every(icon =>
+    icon.getAttribute("aria-hidden") === "true" && icon.querySelectorAll("path").length >= 3) && art[0].innerHTML !== art[1].innerHTML);
   check("侧栏不再出现项目标题与加号", !document.querySelector("#toggleProjects") && !document.querySelector("#showProjectForm"));
   check("项目总览工具栏提供新建入口", document.querySelector(".collection-bar .board-create")?.hidden === false);
   check("首页不再出现重复浏览器职责的“最近在看”", !document.querySelector("#recentSection"));
@@ -329,7 +331,7 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   click(brand);
   await tick(60);
   check("回到「全部项目」", store.leafMoorActiveProject === "all", String(store.leafMoorActiveProject));
-  check("点 Logo 回首页后标签页恢复品牌名和 slogan", document.title === "LeafMoor - 让有价值的网页，有处停泊。", document.title);
+  check("点 Logo 回首页后标签页恢复品牌名和 slogan", document.title === "LeafMoor - 让灵感靠岸。", document.title);
   check("视图跟着变回图板", !boardGrid().hidden && cardGrid().hidden);
   check("筛选复到默认的「未读」", store.leafMoorFilter === "unread", String(store.leafMoorFilter));
   check("搜索词被清空", searchBox.value === "");

@@ -45,7 +45,9 @@ async function readFolderCovers(folders) {
 
   const { payload } = response;
   document.documentElement.lang = payload.language;
-  document.documentElement.dataset.theme = payload.theme;
+  const dark = payload.theme === "dark" ||
+    (payload.theme === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
   status.hidden = true;
   const cancelBatch = async () => {
     try { await send("CANCEL_BATCH_SAVE"); } finally { close(); }

@@ -338,7 +338,7 @@ function partWiring() {
   check("收藏库卡片模板里有编辑按钮", /class="edit"/.test(libraryHtml));
   check("侧边栏卡片模板里有编辑按钮", /class="edit"/.test(sidepanelHtml));
   const panelCss = read("sidepanel.css");
-  check("全屏铅笔支持悬停和键盘焦点", /\.card:hover \.edit,\s*\.edit:focus-visible\s*\{[^}]*opacity:\s*1/.test(libraryCss));
+  check("全屏铅笔支持悬停和键盘焦点", /\.card:hover \.edit,\s*\.edit:focus-visible,[^{]*\.delete:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/.test(libraryCss));
   check("窄侧栏的编辑和删除按钮平时收起，悬停或键盘聚焦可操作，拖动时不抢落点",
     /\.item :is\(\.edit, \.delete\)\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/.test(panelCss) &&
     /\.item:not\(\.dragging\):hover :is\(\.edit, \.delete\),\s*\.item :is\(\.edit, \.delete\):focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/.test(panelCss));

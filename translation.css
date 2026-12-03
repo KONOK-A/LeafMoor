@@ -4,8 +4,8 @@
   padding: 0.08em 0.24em !important;
   border: 0 !important;
   border-radius: 0.2em !important;
-  background: rgba(79, 226, 181, 0.3) !important;
-  box-shadow: 0 0 0 0.14em rgba(79, 226, 181, 0.14) !important;
+  background: rgb(236 92 48 / 12%) !important;
+  box-shadow: inset 0 -1px rgb(236 92 48 / 42%) !important;
   -webkit-box-decoration-break: clone !important;
   box-decoration-break: clone !important;
 }
@@ -20,7 +20,7 @@
   padding: 11px 15px !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   border-radius: 12px !important;
-  background: rgba(27, 27, 25, 0.94) !important;
+  background: #292723 !important;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24) !important;
   color: #fff !important;
   font: 600 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
@@ -59,7 +59,7 @@
   padding: 9px 16px 9px 33px !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   border-radius: 999px !important;
-  background: rgba(27, 27, 25, 0.94) !important;
+  background: #292723 !important;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24) !important;
   color: #fff !important;
   font: 600 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
@@ -79,7 +79,7 @@
   left: 13px !important;
   top: 50% !important;
   transform: translateY(-50%) !important;
-  color: #4fe2b5 !important;
+  color: #a5d9bb !important;
   font-size: 12px !important;
   font-weight: 800 !important;
 }
@@ -91,22 +91,18 @@
 
 /* 次要提示（已收藏过 / 没抓到封面）：颜色收一档，图标换成 ↺，一眼能区分主次。 */
 .leafmoor-pill.is-skip {
-  background: rgba(66, 63, 58, 0.9) !important;
+  background: #3c3932 !important;
 }
 
 .leafmoor-pill.is-skip::before {
   content: "↺" !important;
-  color: #ffc978 !important;
+  color: #ddd8cf !important;
 }
 
-/* 已收藏过的链接这次被搬进了新项目：用品牌橙 + 搬移图标，和「新增」「跳过」都区分开。 */
-.leafmoor-pill.is-move {
-  background: rgba(61, 41, 34, 0.94) !important;
-}
-
+/* 搬移仍使用墨色表面，换成朱橙色的方向图标。 */
 .leafmoor-pill.is-move::before {
   content: "↪" !important;
-  color: #ff8a66 !important;
+  color: #ff9c73 !important;
 }
 
 .leafmoor-pill.is-out {
@@ -129,7 +125,7 @@
 
 .leafmoor-pill .leafmoor-pill-note {
   margin-top: 3px !important;
-  color: #dedbd2 !important;
+  color: #ddd8cf !important;
   font: 400 12px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
 }
 
@@ -143,7 +139,7 @@
   height: 36px !important;
   place-items: center !important;
   border-radius: 10px !important;
-  color: #dedbd2 !important;
+  color: #ddd8cf !important;
   font: 400 20px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
   cursor: pointer !important;
 }
@@ -160,6 +156,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #leafmoor-translation-status,
+  #leafmoor-translation-status.leafmoor-status-leaving,
   .leafmoor-pill {
     transform: none !important;
     transition: none !important;
