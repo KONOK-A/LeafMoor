@@ -134,7 +134,7 @@
 @media (hover: hover) and (pointer: fine) {
   .ai-quick-write { opacity: 0; pointer-events: none; }
   :is(.card, .item):hover .ai-quick-write,
-  .ai-quick-write:focus,
+  .ai-quick-write:focus-visible,
   .ai-quick-write[aria-busy="true"] { opacity: 1; pointer-events: auto; }
 }
 .ai-writing-batch h3 { margin: 0; font-size: .95em; }

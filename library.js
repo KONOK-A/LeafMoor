@@ -905,8 +905,7 @@ grid.addEventListener("click", (event) => {
     else if (event.target.closest(".restore-tab-pack")) restoreTabPacks([item]);
   } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
   else if (event.target.closest(".ai-quick-write")) {
-    const action = event.target.closest("button");
-    void window.LaterOnWritingUI?.runQuickAction(action, item, collectionGeneration, reportQuickWriting);
+    void window.LaterOnWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting);
   } else if (isPageCardSurface(event.target) && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
     showItemDetails(item, event);

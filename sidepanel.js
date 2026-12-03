@@ -839,8 +839,7 @@ list.addEventListener("click", (event) => {
     else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
   } else if (event.target.closest(".read-toggle")) updateItem(item.id, { status: nextStatus(item.status) });
   else if (event.target.closest(".ai-quick-write")) {
-    const action = event.target.closest("button");
-    void window.LaterOnWritingUI?.runQuickAction(action, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
+    void window.LaterOnWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
   }
   else if (event.target.closest(".open-item")) {
     // 这是一个真实链接：⌘/Ctrl/Shift 点击交还给浏览器，保留标准的新标签页/新窗口行为。

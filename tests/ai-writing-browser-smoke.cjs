@@ -599,6 +599,15 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
     assert.match(await action.getAttribute("aria-label"), /draft|rewrite|拟写|重写|拟标题/i);
     await action.click();
     await waitFields(key, { ...expected, projectId });
+    if (await action.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
+      await page.mouse.move(0, 0);
+      await eventually("the writing shortcut hides when the mouse leaves", () =>
+        action.evaluate((element) => getComputedStyle(element).opacity === "0" && getComputedStyle(element).pointerEvents === "none"));
+      if (page === panel) {
+        await eventually("the side panel date returns", () =>
+          card.locator(".meta time").evaluate((element) => getComputedStyle(element).opacity === "1"));
+      }
+    }
     assert.equal(await editor(page).isVisible(), false);
     assert.equal(await page.locator("dialog[open]").count(), 0);
     assert.equal(seen(key).length, before + 1);
@@ -614,7 +623,8 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   assert.equal(await firstAction.evaluate((element) => getComputedStyle(element).position), "absolute");
   if (await firstAction.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
     assert.equal(await firstAction.evaluate((element) => getComputedStyle(element).opacity), "0");
-    await firstAction.focus();
+    await firstCard.locator(".edit").press("Tab");
+    assert.equal(await firstAction.evaluate((element) => element.matches(":focus-visible")), true);
     assert.equal(await firstAction.evaluate((element) => getComputedStyle(element).opacity), "1");
   }
   await quickWrite(library, firstCard, "defaultOff", engineeringId);

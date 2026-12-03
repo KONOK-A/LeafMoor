@@ -101,7 +101,10 @@
     return result?.ok && result.values.overwriteHandwritten === true;
   }
 
-  async function runQuickAction(control, item, generation, report, loadDialog) {
+  async function runQuickAction(event, item, generation, report, loadDialog) {
+    const control = event.target.closest(".ai-quick-write");
+    // 鼠标点击已被 Tab 聚焦的按钮时，浏览器可能继续保留键盘焦点样式。
+    if (event.detail > 0) control.blur();
     if (control.hidden || pendingCards.has(control)) return;
     pendingCards.add(control);
     control.setAttribute("aria-busy", "true");

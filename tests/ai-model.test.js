@@ -278,6 +278,8 @@ test("one completion handles writing and routing with consent; exact live grants
   assert.equal(answer.choice, project.id);
   let messages = h.calls.at(-1).payload.messages;
   assert.match(messages[0].content, /Simplified Chinese.*one or two short sentences.*page\.summary and page\.body.*versions/);
+  assert.match(messages[0].content, /Candidate metadata is for classification only/);
+  assert.match(messages[0].content, /避免复述标题/);
   assert.equal(JSON.parse(messages[1].content).page.body, sourceExcerpt);
   assert.equal(JSON.parse(messages[1].content).candidates[0].alias, "p1");
 
@@ -320,6 +322,7 @@ test("manual previews use meaningful metadata or exact live text with automatic 
   const metadata = await h.model.classify(config, { ...item, description: sourceExcerpt }, [], "", undefined, { write: true, manual: true });
   assert.deepEqual(plain(metadata.writing), validDraft);
   assert.match(h.calls.at(-1).payload.messages[0].content, /language of the source evidence/);
+  assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /24 字|40 到 90 字/);
   assert.equal(h.calls.at(-1).body.includes("private_query"), false);
   h.mockFetch(() => wrapped());
   const candidates = h.model.prepare(sample, [project]).candidates;
@@ -439,7 +442,9 @@ test("quick writing spends a request only when the unprotected fields have evide
   const summary = await write(["description"], sourceExcerpt);
   assert.deepEqual(plain(summary.writing), { title: null, description: validDraft.description });
   assert.match(h.calls.at(-1).payload.messages[0].content, /Write a bookmark summary/);
+  assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /标题用自然的中文短语/);
   const title = await write(["title"], sourceExcerpt);
+  assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /摘要直接写内容/);
   assert.deepEqual(plain(title.writing), { title: validDraft.title, description: null });
   assert.equal(title.needsSummaryEvidence, undefined);
 

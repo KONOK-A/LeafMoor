@@ -109,7 +109,7 @@ main { padding:14px 13px 30px; }
 .edit { right:35px; }
 .item .ai-quick-write:not([hidden]) { top:7px; right:64px; width:25px; height:25px; }
 .item .ai-quick-write svg { width:14px; }
-.item:has(.ai-quick-write:focus, .ai-quick-write[aria-busy="true"]) .meta :is(time, .dot) { opacity:0; }
+.item:has(.ai-quick-write:focus-visible, .ai-quick-write[aria-busy="true"]) .meta :is(time, .dot) { opacity:0; }
 /* Touch screens keep the shortcut beside the text and clear of the date. */
 @media (hover: none), (pointer: coarse) {
   .item .ai-quick-write:not([hidden]) { top:auto; bottom:6px; right:6px; }
