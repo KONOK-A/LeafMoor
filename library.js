@@ -90,6 +90,9 @@ const boardTemplate = document.querySelector("#boardTemplate");
 const searchInput = document.querySelector("#searchInput");
 const sortSelect = document.querySelector("#sortSelect");
 const toast = document.querySelector("#toast");
+const itemDetails = document.querySelector("#itemDetails");
+let detailItemId = null;
+let openingClick = null;
 const aiReview = window.LaterOnAIReview;
 const aiReviewEntry = document.querySelector("#openAIReview");
 const aiReviewDialog = document.querySelector("#aiReviewDialog");
@@ -372,6 +375,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
     if (changes[PROJECTS_KEY]) projects = sortPinnedFirst(changes[PROJECTS_KEY].newValue || []);
     render();
+    if (itemDetails.open) {
+      const current = items.find((item) => item.id === detailItemId);
+      if (current && !isTabPack(current)) renderItemDetails(current);
+      else itemDetails.close();
+    }
     if (changes[STORAGE_KEY] || changes[PROJECTS_KEY]) renderProjects();
   }
   if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
@@ -876,7 +884,7 @@ document.querySelector("#homeBrand")?.addEventListener("click", (event) => {
   goHome();
 });
 
-// 事件委托：整页只挂一个监听器，避免给每张卡片单独绑监听。
+// 在网格上委托卡片事件，避免给每张卡片单独绑监听。
 grid.addEventListener("click", (event) => {
   const card = event.target.closest(".card");
   if (!card) return;
@@ -899,12 +907,10 @@ grid.addEventListener("click", (event) => {
   else if (event.target.closest(".ai-quick-write")) {
     const action = event.target.closest("button");
     void window.LaterOnWritingUI?.runQuickAction(action, item, collectionGeneration, reportQuickWriting);
+  } else if (isPageCardSurface(event.target) && !event.metaKey && !event.ctrlKey) {
+    event.preventDefault();
+    showItemDetails(item, event);
   }
-  else if (event.target.closest(".title-link, .cover-link")) openItem(event, item);
-  // 来源、摘要和卡片留白也是用户自然会点的区域。卡片本身又能拖拽，
-  // 如果这些位置只显示操作光标却没有反应，就会形成误导性死区。
-  // 排除所有真正的交互控件后，其余卡片区域统一按“打开文章”处理。
-  else if (!event.target.closest("button, select, input, label, a")) openItem(event, item);
 });
 grid.addEventListener("change", async (event) => {
   if (selectMode) {
@@ -1294,7 +1300,7 @@ async function saveSortSetting() {
   if (!response?.ok) showToast(tr("operationFailed"));
 }
 document.addEventListener("keydown", (event) => {
-  if (aiReviewDialog?.open || document.querySelector(".tab-pack-preview[open]")) return;
+  if (itemDetails.open || aiReviewDialog?.open || document.querySelector(".tab-pack-preview[open]")) return;
   if (event.key === "Escape") {
     if (folderMenu) { closeFolderMenu(); return; }
     if (renamingId) { stopRename(); return; }
@@ -2005,9 +2011,7 @@ function updateCard(card, item) {
   // 标题和摘要也能同步跟上：卡片是复用的 DOM（只在第一次出现时新建），
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
   setText(card.querySelector(".title-link h2"), item.title || (pack ? tr("tabPack") : ""));
-  const description = pack ? "" : window.LaterOnWritingUI?.xPostPreview(item) ||
-    (IS_EMPTY_SUMMARY.test(item.description) ? tr("noDescription") : item.description);
-  setText(card.querySelector(".description"), description);
+  setText(card.querySelector(".description"), pack ? "" : itemSummary(item));
   window.LaterOnWritingUI?.updateQuickActions(card, item, aiState?.ready && safeTarget(item.url));
   setText(card.querySelector(".source-name"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
   if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
@@ -2016,9 +2020,13 @@ function updateCard(card, item) {
   }
   // 修饰键直接走 href，因此链接本身也只能放 http/https。
   const target = pack ? "" : safeTarget(item.url) || "#";
+  const hint = pack ? "" : tr("itemCardClickHint");
   for (const link of card.querySelectorAll(".title-link, .cover-link")) {
     if (!target) link.removeAttribute("href");
     else if (link.getAttribute("href") !== target) link.href = target;
+    if (pack) link.removeAttribute("aria-haspopup");
+    else if (!link.hasAttribute("aria-haspopup")) link.setAttribute("aria-haspopup", "dialog");
+    if (link.title !== hint) link.title = hint;
   }
   if (!pack) applyCover(card, item);
   const projectSelect = card.querySelector(".project-select");
@@ -2035,10 +2043,77 @@ function setText(element, value) {
   if (element.textContent !== next) element.textContent = next;
 }
 
+// ── 查看收藏详情 ──────────────────────────────────────────
+function isPageCardSurface(target) {
+  const control = target.closest("button, select, input, label, a");
+  return !control || control.matches(".title-link, .cover-link");
+}
+
+function setDetailImage(selector, src) {
+  const image = itemDetails.querySelector(selector);
+  if (!src) {
+    image.hidden = true;
+    image.removeAttribute("src");
+  } else if (image.getAttribute("src") !== src) {
+    image.hidden = false;
+    image.onerror = () => { image.hidden = true; };
+    image.src = src;
+  }
+}
+
+function renderItemDetails(item) {
+  const url = safeTarget(item.url);
+  const source = item.source || (url ? new URL(url).hostname : "");
+  setText(itemDetails.querySelector(".detail-source"), source);
+  setText(itemDetails.querySelector("h2"), item.title || source || tr("itemFallback"));
+  setText(itemDetails.querySelector(".detail-summary"), itemSummary(item));
+  setText(itemDetails.querySelector(".detail-project span"), projectFor(item.projectId)?.name || tr("inbox"));
+  const saved = new Date(item.savedAt);
+  const date = item.savedAt && Number.isFinite(saved.getTime())
+    ? saved.toLocaleDateString(document.documentElement.lang || "zh-CN", { dateStyle: "medium" }) : "";
+  setText(itemDetails.querySelector("time"), date ? tr("itemSavedDate", { date }) : "");
+  setDetailImage(".detail-favicon", item.favicon);
+  const cover = cardMap.get(item.id)?.querySelector(".cover-img");
+  setDetailImage(".detail-cover", cover?.src || resolveImage(item));
+  itemDetails.querySelector(".detail-open").disabled = !url;
+}
+
+function showItemDetails(item, event) {
+  detailItemId = item.id;
+  openingClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
+  renderItemDetails(item);
+  itemDetails.showModal();
+  itemDetails.querySelector(".detail-reading").scrollTop = 0;
+}
+
+itemDetails.addEventListener("click", (event) => {
+  // 首击同步打开弹窗，第二击会落在弹窗或遮罩上。只有紧接着的同位置点击
+  // 才属于原卡片。浏览器切换目标后可能重新计数，此时用两次事件的时间差判断。
+  const first = openingClick;
+  openingClick = null;
+  const doubleClick = first && event.detail > 0 &&
+    Math.abs(event.clientX - first.x) <= 6 && Math.abs(event.clientY - first.y) <= 6 &&
+    (event.detail === 2 || event.timeStamp - first.time <= 350);
+  if (doubleClick || event.target.closest(".detail-open")) {
+    event.preventDefault();
+    const item = items.find((entry) => entry.id === detailItemId);
+    itemDetails.close();
+    if (item && !isTabPack(item)) void openItem(item);
+  } else if (event.target === itemDetails || event.target.closest(".detail-close")) {
+    itemDetails.close();
+  }
+});
+
 // ── 编辑收藏的标题 / 摘要 ──────────────────────────────────
 // 没抓到摘要时存的就是「暂无摘要」这几个字，编辑时要把占位当成「空」显示给用户。
 const NO_SUMMARY = "暂无摘要";
 const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
+
+function itemSummary(item) {
+  return window.LaterOnWritingUI?.xPostPreview(item) ||
+    (IS_EMPTY_SUMMARY.test(item.description ?? "") ? tr("noDescription") : item.description);
+}
+
 // 自动抓取难免有偏差（标题带站名、摘要抓成导航文字），所以允许用户自己改。
 // 改过的会被标记为 titleEdited / descriptionEdited，
 // 之后再次收藏同一网址时，后台不会再拿自动抓取的结果覆盖掉用户手写的版本。
@@ -2700,13 +2775,9 @@ window.addEventListener("blur", closeFolderMenu);
 window.addEventListener("resize", closeFolderMenu);
 document.addEventListener("scroll", closeFolderMenu, true);
 
-// 在全屏收藏库里点一篇收藏：把「全屏」切换成「原文 + 侧栏」的阅读状态——
+// 从全屏收藏库打开原网页：把「全屏」切换成「原文 + 侧栏」的阅读状态——
 // 先在这个窗口打开侧栏（侧栏不会随页面跳转消失），再把收藏库自己这个标签页导航到原文。
-// 想在新标签页里打开原文、让收藏库留着不动？按住 ⌘（Mac）/ Ctrl 再点即可。
-async function openItem(event, item) {
-  if (event.metaKey || event.ctrlKey) return;   // 修饰键 = 保留浏览器的默认行为
-  event.preventDefault();
-
+async function openItem(item) {
   const target = safeTarget(item.url);
   if (!target) { showToast(tr("invalidUrlShort")); return; }
 

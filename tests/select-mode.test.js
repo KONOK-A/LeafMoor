@@ -225,13 +225,19 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   pointerDown(document.body);
   check("空白处退出多选并清空选择", !grid.classList.contains("selecting") && !isSelected("item-c") && bulkCount() === "已选 0 篇");
 
-  console.log("\n── 退出多选后，点文章要能正常打开 ──");
+  console.log("\n── 退出多选后，双击文章要能正常打开 ──");
   check("退出了多选状态", !grid.classList.contains("selecting"));
   check("勾选圆点收起来了（网格上不再有 .selecting）", document.querySelector("#bulkBar").classList.contains("is-open") === false);
 
-  const openEvent = click(cardOf("item-c").querySelector(".title-link h2"));
+  const details = document.querySelector("#itemDetails");
+  details.showModal = () => { details.open = true; };
+  details.close = () => { details.open = false; };
+  cardOf("item-c").querySelector(".title-link h2")
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  check("退出多选后单击显示详情", details.open);
+  details.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }));
   await tick(120);
-  check("正常模式下点标题不会去勾选它", isSelected("item-c") === false);
+  check("正常模式下双击标题不会去勾选它", isSelected("item-c") === false);
   check("文章确实被打开了", navigations.length === beforeNavigations + 1, `${navigations.length - beforeNavigations} 次跳转`);
 
   console.log("\n── 批量删除：真实 pointerdown + click 不能清空待删除选择 ──");

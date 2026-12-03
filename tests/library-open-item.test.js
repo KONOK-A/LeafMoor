@@ -1,7 +1,6 @@
-// 全屏收藏库里点一篇收藏：应该切换成「原文 + 侧栏」的阅读状态，
-// 而不是单纯在新标签页里打开链接、把全屏收藏库留在原地。
+// 全屏收藏库单击查看详情，双击切换成「原文 + 侧栏」的阅读状态。
 // 覆盖：
-//  1) 点标题 / 封面 → 先开侧栏，再把收藏库自己这个标签页导航到原文；不新开标签页
+//  1) 单击显示完整摘要，双击标题 / 封面 / 摘要 → 先开侧栏，再导航到原文
 //  2) 「打开后自动标记为在读」打开时，未读条目会被标记为在读（而非直接已读）
 //  3) 按住 ⌘/Ctrl 点击 → 保留浏览器默认行为（新标签页打开），收藏库不动
 //  4) 侧栏打不开时兜底：在新标签页打开原文，不让这次点击落空
@@ -31,12 +30,14 @@ const dom = new JSDOM(html, {
 });
 const { window } = dom;
 const { document } = window;
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 
 // ── 假的 chrome API ─────────────────────────────────────────
 const now = Date.now();
 const store = {
   laterOnItems: [
-    { id: "i1", title: "文章一", description: "摘要一", image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, read: false },
+    { id: "i1", title: "文章一", description: "第一段摘要。\n\n第二段摘要。".repeat(40), image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, read: false },
     { id: "i2", title: "文章二", description: "摘要二", image: "", favicon: "", source: "b.com", projectId: "work", url: "https://b.com/2", savedAt: now - 1000, read: true },
     { id: "i3", title: "文章三", description: "摘要三", image: "", favicon: "", source: "c.com", projectId: "work", url: "https://c.com/3", savedAt: now - 2000, read: false },
     { id: "i4", title: "坏链接", description: "摘要四", image: "", favicon: "", source: "d.com", projectId: "work", url: "javascript:alert(1)", savedAt: now - 3000, read: false }
@@ -122,11 +123,18 @@ const clickCapture = (el, init = {}) => {
   el.dispatchEvent(event);
   return event;
 };
+const doubleClick = (el, secondTarget = "#itemDetails") => {
+  const point = { clientX: 360, clientY: 160 };
+  clickCapture(el, { detail: 1, ...point });
+  // 第二下落在刚刚显示的弹窗或遮罩上。
+  return clickCapture(document.querySelector(secondTarget), { detail: 2, ...point });
+};
 const linkOf = (id) => document.querySelector(`.card[data-id="${id}"] .title-link`);
 const coverOf = (id) => document.querySelector(`.card[data-id="${id}"] .cover-link`);
 const descriptionOf = (id) => document.querySelector(`.card[data-id="${id}"] .description`);
 const itemOf = (id) => store.laterOnItems.find((item) => item.id === id);
 const toastText = () => document.querySelector("#toast").textContent;
+const details = () => document.querySelector("#itemDetails[open]");
 const resetLogs = () => {
   openedPanels.length = 0;
   updatedTabs.length = 0;
@@ -145,9 +153,30 @@ window.eval(librarySource);
     .dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
   await tick(30);
 
-  console.log("── 第 1 步：点标题链接 → 切侧栏 + 当前标签页跳转 ──");
+  console.log("── 单击标题 → 显示完整摘要 ──");
   resetLogs();
-  const event1 = clickCapture(linkOf("i1"));
+  const beforePreview = JSON.stringify(itemOf("i1"));
+  const currentBeforePreview = store.laterOnCurrentItem;
+  const single = clickCapture(linkOf("i1"), { detail: 1, clientX: 360, clientY: 160 });
+  check("单击拦截默认链接跳转", single.defaultPrevented);
+  check("单击立即弹出详情，显示完整标题和摘要", details()?.querySelector("h2").textContent === itemOf("i1").title &&
+    details()?.querySelector(".detail-summary").textContent === itemOf("i1").description);
+  check("详情包含来源和项目", details()?.textContent.includes("a.com") && details()?.textContent.includes("工作"));
+  check("预览没有打开网页或改变阅读状态", openedPanels.length === 0 && updatedTabs.length === 0 && createdTabs.length === 0 &&
+    JSON.stringify(itemOf("i1")) === beforePreview && store.laterOnCurrentItem === currentBeforePreview);
+  clickCapture(details().querySelector(".detail-summary"), { detail: 1, clientX: 500, clientY: 380 });
+  clickCapture(details().querySelector(".detail-summary"), { detail: 2, clientX: 500, clientY: 380 });
+  check("在弹窗里双击文字可以选词", !!details() && !store.laterOnCurrentItem);
+  clickCapture(details().querySelector(".detail-close"));
+  check("关闭按钮收起详情", !details());
+  clickCapture(coverOf("i3"), { detail: 1, clientX: 100, clientY: 100 });
+  check("另一篇显示自己的标题", details().querySelector("h2").textContent === itemOf("i3").title);
+  clickCapture(details(), { detail: 1, clientX: 20, clientY: 20 });
+  check("单击遮罩关闭详情", !details());
+
+  console.log("\n── 第 1 步：双击标题 → 切侧栏 + 当前标签页跳转 ──");
+  resetLogs();
+  const event1 = doubleClick(linkOf("i1"));
   await tick(40);
   check("拦住了链接的默认跳转（改由我们接管）", event1.defaultPrevented === true);
   check("打开了侧栏", openedPanels.length === 1, `调用了 ${openedPanels.length} 次`);
@@ -157,19 +186,29 @@ window.eval(librarySource);
   check("未读的那篇被自动标记为在读", itemOf("i1").status === "reading", `status=${itemOf("i1").status}`);
   check("跳转前先和侧栏握了手（PING）", pingCalls.some((m) => m.type === "PING_SIDEPANEL" && m.windowId === 7), JSON.stringify(pingCalls));
 
-  console.log("\n── 第 2 步：点封面图 → 同样的行为 ──");
+  console.log("\n── 第 2 步：双击封面图 → 同样的行为 ──");
   resetLogs();
-  const event2 = clickCapture(coverOf("i3"));
+  const event2 = doubleClick(coverOf("i3"), "#itemDetails h2");
   await tick(40);
   check("封面点击也走同一套逻辑", event2.defaultPrevented === true && openedPanels.length === 1 && updatedTabs[0]?.url === "https://c.com/3", `update=${JSON.stringify(updatedTabs[0])}`);
   check("未读的那篇被自动标记为在读", itemOf("i3").status === "reading", `status=${itemOf("i3").status}`);
 
-  console.log("\n── 第 2.5 步：点卡片中部摘要 → 不再是无反应死区 ──");
+  console.log("\n── 第 2.5 步：双击卡片中部摘要 → 打开原网页 ──");
   resetLogs();
-  const event2b = clickCapture(descriptionOf("i1"));
+  const event2b = doubleClick(descriptionOf("i1"), "#itemDetails .detail-close");
   await tick(40);
-  check("卡片中部点击也由我们接管", event2b.defaultPrevented === true);
-  check("摘要区点击会打开对应文章", openedPanels.length === 1 && updatedTabs[0]?.url === "https://a.com/1", `update=${JSON.stringify(updatedTabs[0])}`);
+  check("卡片中部双击也由我们接管", event2b.defaultPrevented === true);
+  check("摘要区双击会打开对应文章一次", openedPanels.length === 1 && updatedTabs.length === 1 && updatedTabs[0]?.url === "https://a.com/1", `update=${JSON.stringify(updatedTabs[0])}`);
+  check("双击后关闭详情", !details());
+
+  console.log("\n── 从详情按钮打开原网页 ──");
+  resetLogs();
+  clickCapture(linkOf("i1"), { detail: 0 });
+  check("键盘激活立即显示详情", !!details());
+  const openButton = details()?.querySelector(".detail-open");
+  if (openButton) clickCapture(openButton);
+  await tick(40);
+  check("详情按钮打开对应文章", updatedTabs.length === 1 && updatedTabs[0].url === "https://a.com/1" && !details());
 
   console.log("\n── 第 3 步：按住 ⌘/Ctrl 点击 → 保留浏览器默认行为 ──");
   resetLogs();
@@ -185,7 +224,7 @@ window.eval(librarySource);
   console.log("\n── 第 4 步：侧栏打不开 → 兜底在新标签页打开 ──");
   resetLogs();
   panelFailuresLeft = 3;   // 首次 + 重试都失败
-  clickCapture(linkOf("i2"));
+  doubleClick(linkOf("i2"));
   await tick(40);
   check("尝试打开侧栏但被拒", openedPanels.length >= 1, `调用了 ${openedPanels.length} 次`);
   check("兜底在新标签页里打开了原文", createdTabs.length === 1 && createdTabs[0].url === "https://b.com/2", JSON.stringify(createdTabs[0]));
@@ -195,7 +234,7 @@ window.eval(librarySource);
   console.log("\n── 第 5 步：窗口 id 过期（收藏库被拖到别的窗口）→ 自动重试 ──");
   resetLogs();
   panelFailuresLeft = 1;   // 用缓存的窗口 id 失败一次，重试应当成功
-  clickCapture(linkOf("i2"));
+  doubleClick(linkOf("i2"));
   await tick(60);
   check("重试后成功打开了侧栏", openedPanels.length === 2, `调用了 ${openedPanels.length} 次`);
   check("确实走的是「失败一次 → 再试一次」", panelFailuresLeft === 0);
@@ -205,7 +244,7 @@ window.eval(librarySource);
   console.log("\n── 第 5.5 步：原文标签在激活前关闭 → 打开原文 ──");
   resetLogs();
   reusableTab = { id: 20, windowId: 21, url: "https://b.com/2" };
-  clickCapture(linkOf("i2"));
+  doubleClick(linkOf("i2"));
   await tick(60);
   reusableTab = null;
   check("标签失效时回到收藏库所在窗口打开侧栏", openedPanels[0]?.windowId === 21 && openedPanels[1]?.windowId === 7);
@@ -213,7 +252,7 @@ window.eval(librarySource);
 
   console.log("\n── 第 6 步：非 http/https 的网址 → 直接拒绝 ──");
   resetLogs();
-  clickCapture(linkOf("i4"));
+  doubleClick(linkOf("i4"));
   await tick(40);
   check("没有打开侧栏", openedPanels.length === 0);
   check("没有跳转，也没有开新标签页", updatedTabs.length === 0 && createdTabs.length === 0);

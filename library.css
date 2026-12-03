@@ -296,7 +296,7 @@ select:hover { border-color: var(--card-line); }
 }
 @keyframes cardIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
 .card:hover { transform: translateY(-6px); box-shadow: var(--shadow-md); border-color: var(--card-line); }
-/* 整张卡片的普通点击会打开文章，因此静止时用点击指针；
+/* 整张卡片的普通点击会显示详情，因此静止时用点击指针；
    只有真正进入拖拽后才变成抓取手势，避免“显示手掌却点了没反应”。 */
 .card[draggable="true"] { cursor: pointer; }
 .card.dragging { cursor: grabbing; }
@@ -397,6 +397,82 @@ select:hover { border-color: var(--card-line); }
 /* 已读：整卡明显变浅 + 标题、摘要都划线，一眼和没读完的区分开。 */
 .card.is-read { opacity: .45; }
 .card.is-read h2, .card.is-read .description { text-decoration: line-through; text-decoration-color: var(--subtle); }
+
+/* 居中阅读详情，长内容仅在正文区域滚动。 */
+.item-details {
+  --detail-pad: 30px;
+  width: min(640px, calc(100% - 32px)); max-width: none; max-height: none;
+  margin: auto; padding: 0; overflow: hidden;
+  border: 1px solid var(--card-line); border-radius: 22px;
+  background: var(--card); color: var(--ink);
+  box-shadow: 0 28px 84px -18px rgb(18 15 10 / 38%), 0 5px 18px rgb(18 15 10 / 9%);
+}
+.item-details::backdrop { background: rgb(25 22 19 / 38%); }
+[data-theme="dark"] .item-details::backdrop { background: rgb(0 0 0 / 58%); }
+.detail-sheet { display: flex; flex-direction: column; max-height: min(84dvh, 820px); }
+.item-details svg {
+  flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.item-details button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.detail-header { display: flex; align-items: center; gap: 9px; padding: 18px 18px 12px var(--detail-pad); }
+.detail-favicon { width: 19px; height: 19px; border-radius: 5px; object-fit: contain; }
+.detail-source {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--field-text); font-size: 13px; font-weight: 650;
+}
+.detail-close {
+  display: grid; place-items: center; flex: none; margin-left: auto;
+  width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--field-text);
+}
+.detail-close:hover { background: var(--btn-soft); color: var(--ink); }
+.detail-reading {
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  padding: 0 var(--detail-pad) 28px; outline: none;
+}
+.detail-heading { display: flex; align-items: flex-start; gap: 22px; }
+.detail-heading h2 {
+  flex: 1; min-width: 0; margin: 0; font-size: 24px; line-height: 1.4;
+  font-weight: 750; letter-spacing: -.35px; text-wrap: pretty;
+}
+.detail-cover { flex: none; width: 142px; aspect-ratio: 1.65; object-fit: cover; border-radius: 11px; }
+.detail-summary {
+  margin: 18px 0 0; color: var(--field-text); font-size: 15px; line-height: 1.85;
+  white-space: pre-wrap; user-select: text;
+}
+.detail-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px var(--detail-pad); border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--paper) 34%, var(--card));
+}
+.detail-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; min-width: 0;
+  font-size: 12px; line-height: 1.5; color: var(--field-text);
+}
+.detail-project { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.detail-project svg { width: 15px; height: 15px; }
+.detail-project span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-open {
+  display: inline-flex; align-items: center; gap: 8px; flex: none;
+  padding: 10px 17px; border: 0; border-radius: 10px;
+  background: #c43d19; color: #fff; font-size: 14px; font-weight: 650;
+}
+.detail-open:hover:not(:disabled) { background: #ad3212; }
+.detail-open:disabled { opacity: .5; cursor: default; }
+.detail-open svg { width: 16px; height: 16px; stroke-width: 2; }
+@media (max-width: 520px) {
+  .item-details { --detail-pad: 20px; border-radius: 17px; }
+  .detail-header { padding: 12px 10px 8px var(--detail-pad); }
+  .detail-heading { flex-direction: column; gap: 12px; }
+  .detail-heading h2 { flex: none; font-size: 20px; }
+  .detail-cover { width: 100%; max-height: 160px; }
+  .detail-summary { margin-top: 14px; font-size: 14px; }
+  .detail-meta { flex-direction: column; align-items: flex-start; }
+  .detail-project { max-width: 100%; }
+  .detail-open { padding: 9px 12px; }
+}
+
 /* 在读：已经点开过、但还没标完成。只用一圈淡淡的橙边提示「进行中」，
    和「未读」（无描边）区分开；标题不划线，因为还没读完。
    注意不要再给「标为已读」按钮单独上色——卡片描边已经是提示了，

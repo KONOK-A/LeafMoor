@@ -209,6 +209,37 @@
         <button id="bulkDone" type="button" class="primary" data-i18n="done">完成</button>
       </div>
     </div>
+    <dialog id="itemDetails" class="item-details" aria-labelledby="detailTitle">
+      <div class="detail-sheet">
+        <div class="detail-header">
+          <img class="detail-favicon" alt="" referrerpolicy="no-referrer" hidden />
+          <span class="detail-source"></span>
+          <button class="detail-close" type="button" aria-label="关闭" data-i18n-aria-label="previewClose" data-i18n-title="previewClose">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="detail-reading" tabindex="0" autofocus>
+          <div class="detail-heading">
+            <h2 id="detailTitle"></h2>
+            <img class="detail-cover" alt="" referrerpolicy="no-referrer" hidden />
+          </div>
+          <p class="detail-summary"></p>
+        </div>
+        <div class="detail-footer">
+          <div class="detail-meta">
+            <span class="detail-project">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span></span>
+            </span>
+            <time></time>
+          </div>
+          <button class="detail-open" type="button">
+            <span data-i18n="itemOpenPage">打开网页</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+          </button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="aiReviewDialog" class="ai-review-dialog" aria-labelledby="aiReviewTitle">
       <div class="ai-review-header">
         <div class="ai-review-heading">
