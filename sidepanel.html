@@ -75,6 +75,10 @@
       .skel-item + .skel-item { border-top: 1px solid var(--hairline, var(--boot-line)); }
       .sk-thumb { min-height: 64px; margin-block: 8px; }
       .skel-copy { display: grid; gap: 6px; align-content: center; padding: 11px 10px 11px 11px; }
+      .skel-copy::after {
+        content: ""; width: 62px; height: 10px; margin-top: 8px; border-radius: 5px;
+        background: var(--cover-bg, var(--boot-placeholder));
+      }
       .sk-line { height: 11px; border-radius: 5px; }
       .sk-line.xs { height: 8px; }
       .sk-line.w90 { width: 90%; } .sk-line.w88 { width: 88%; } .sk-line.w85 { width: 85%; } .sk-line.w82 { width: 82%; }
@@ -149,6 +153,7 @@
     <script src="ai-writing.js" defer></script>
     <script src="x-post.js" defer></script>
     <script src="ai-writing-ui.js" defer></script>
+    <script src="picker-ui.js" defer></script>
     <script src="sidepanel.js" defer></script>
   </head>
   <body class="booting">
@@ -262,9 +267,10 @@
           </p>
           <h1 id="currentTitle" data-i18n="currentLoading">正在读取当前网页…</h1>
         </div>
-        <button id="saveCurrent" type="button" aria-label="添加" disabled><span aria-hidden="true">＋</span><span class="save-label" data-i18n="saveCurrent">添加</span></button>
+        <button id="saveCurrent" type="button" aria-label="添加" disabled><span aria-hidden="true">＋</span><span class="save-label" data-i18n="saveCurrent">添加</span><svg class="save-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
       </section>
       <p id="status" role="status"></p>
+      <p id="moveNotice" role="status"></p>
       <section id="aiCurrentReview" class="ai-current-review" aria-labelledby="aiCurrentReviewTitle" hidden>
         <h2 id="aiCurrentReviewTitle" data-i18n="aiReview">AI 整理</h2>
         <div id="aiCurrentReviewContent"></div>
@@ -319,6 +325,11 @@
           </div>
         </a>
         <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5c.5 4.7 2.8 7 7.5 7.5-4.7.5-7 2.8-7.5 7.5C9.5 12.8 7.2 10.5 2.5 10 7.2 9.5 9.5 7.2 10 2.5Zm8.5 11.2c.27 2.15 1.65 3.53 3.8 3.8-2.15.27-3.53 1.65-3.8 3.8-.27-2.15-1.65-3.53-3.8-3.8 2.15-.27 3.53-1.65 3.8-3.8Z"/></svg></button>
+        <button class="item-project" type="button" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5V6a1.5 1.5 0 0 1 1.5-1.5H9l2.4 2.7H19a1.5 1.5 0 0 1 1.5 1.5V11M3 18.5l2.3-7a1.3 1.3 0 0 1 1.2-.9h14.2a.9.9 0 0 1 .8 1.2L19.5 19H4a1 1 0 0 1-1-.5Z"/></svg>
+          <span></span>
+          <svg class="project-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
+        </button>
         <div class="tab-pack-actions" hidden>
           <button class="restore-tab-pack" type="button"></button>
           <button class="view-tab-pack" type="button" aria-haspopup="dialog"></button>

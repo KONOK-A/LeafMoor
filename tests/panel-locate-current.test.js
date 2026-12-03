@@ -302,7 +302,7 @@ function bigStore(currentIndex, overrides = {}) {
     !envG.document.querySelector('.item[data-id="work-1"]') && envG.isHighlighted("read-1"));
   check("目标文章定位在可视区域", envG.inView("read-1") === true, String(envG.inView("read-1")));
   const saveButton = envG.document.querySelector("#saveCurrent");
-  check("已添加页面顶部明确显示“已添加”", saveButton.disabled && saveButton.classList.contains("saved")
+  check("已添加页面顶部可打开项目选择器", !saveButton.disabled && saveButton.getAttribute("aria-haspopup") === "dialog" && saveButton.classList.contains("saved")
     && saveButton.querySelector(".save-label").textContent === "已添加", saveButton.textContent.trim());
   envG.switchTab({ id: 3, url: "https://example.com/new", title: "还没收藏的文章" });
   await tick(300);
@@ -372,7 +372,7 @@ function bigStore(currentIndex, overrides = {}) {
   await tick(350);
   check("YouTube 短链接与播放列表网址能定位同一已添加视频", envVideo.store.leafMoorActiveProject === "video-project" && envVideo.isHighlighted("video"));
   const videoSave = envVideo.document.querySelector("#saveCurrent");
-  check("已打开的同一 YouTube 视频显示已添加而不是添加", videoSave.disabled && videoSave.classList.contains("saved"));
+  check("已打开的同一 YouTube 视频显示已添加而不是添加", !videoSave.disabled && videoSave.getAttribute("aria-haspopup") === "dialog" && videoSave.classList.contains("saved"));
 
   const previews = [];
   const previewTab = { id: 30, windowId: 7, active: true, url: "https://example.com/loading", status: "loading" };

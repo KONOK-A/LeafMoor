@@ -154,7 +154,7 @@
       .filter((project) => project && !project.archived && project.aiEligible !== false);
   }
 
-  function renderJob(job, { item, projectFor, onAction, onProjectChange, selectedProjectId, compact = false, disabled = false, onEdit, writingReady = false }) {
+  function renderJob(job, { item, projectFor, onAction, onProjectChange, selectedProjectId, compact = false, disabled = false, onEdit, onManualMove, writingReady = false }) {
     const row = element("article", "ai-job");
     row.dataset.aiJob = job.id;
     const heading = element("div", "ai-job-heading");
@@ -252,6 +252,11 @@
       });
       if (targets.length > 1 || !hasPrimary) actions.append(select);
       actions.append(apply);
+    }
+    if (onManualMove && job.status === "no_match") {
+      actions.append(button("manualMove", onManualMove, {
+        primary: true, disabled, focusKey: `${job.id}-manual-move`
+      }));
     }
     if (job.canDismiss) addAction("aiDismiss", "AI_DISMISS");
     if (job.canRetry) addAction("aiRetry", "AI_RETRY");

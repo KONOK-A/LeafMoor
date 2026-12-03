@@ -7,11 +7,109 @@ const os = require("node:os");
 const path = require("node:path");
 const { launchBrowser, eventually } = require("./ai-browser-smoke.cjs");
 
+async function exerciseSidebarProjects({ context, worker }, panel, site, language, projectCount) {
+  // 用普通网页作为当前标签，侧栏则在独立扩展页面中运行。
+  const target = await context.newPage();
+  const url = site + "/organize/" + language;
+  await target.goto(url);
+  await target.bringToFront();
+  await panel.reload();
+  const add = panel.locator("#saveCurrent");
+  await panel.locator("#saveCurrent:enabled:not(.saved)").click();
+  await panel.locator("#saveCurrent.saved:enabled").waitFor();
+  const saved = () => worker.evaluate(async url =>
+    (await chrome.storage.local.get("leafMoorItems")).leafMoorItems.filter(item => item.url === url), url);
+  const [initial] = await saved();
+  const row = panel.locator('.item[data-id="' + initial.id + '"]');
+  const picker = panel.locator("#leafmoor-folder-picker");
+  const search = picker.locator('input[type="search"]');
+  const option = id => picker.locator('.lon-folder[data-project="' + id + '"]');
+  await add.click();
+  await search.fill("nonexistent project");
+  await search.press("Enter");
+  assert.equal(await picker.locator(".lon-folder:visible").count(), 0);
+  assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get("leafMoorProjects")).leafMoorProjects.length), projectCount);
+  await search.fill("Project 11");
+  await search.press("Enter");
+  await picker.waitFor({ state: "detached" });
+  await panel.locator('.project-filter.active[data-project="p11"]').waitFor();
+  const moved = await saved();
+  assert.equal(moved.length, 1, "organizing does not save a duplicate");
+  assert.equal(moved[0].projectId, "p11");
+  assert.equal(moved[0].savedAt, initial.savedAt);
+  assert.equal(moved[0].status, initial.status);
+  assert.equal(await row.locator(".item-project").innerText(), "Project 11");
+
+  await row.locator(".item-project").click();
+  assert.equal(await option("p11").getAttribute("aria-checked"), "true");
+  await option("").click();
+  await panel.locator('.project-filter.active[data-project="unfiled"]').waitFor();
+  assert.equal((await saved())[0].projectId, null);
+  await row.locator(".open-item").click({ button: "right" });
+  await panel.locator("#projectFilters").evaluate(el => el.dispatchEvent(new Event("scroll")));
+  await panel.getByRole("menuitem", { name: language === "en" ? "Move to…" : "移动到…" }).click();
+  await option("p1").waitFor();
+  await panel.keyboard.press("Escape");
+  assert.equal((await saved())[0].projectId, null, "cancel leaves the bookmark in Inbox");
+
+  await add.click();
+  await option("p1").waitFor();
+  await target.goto(site + "/next/" + language);
+  await picker.waitFor({ state: "detached" });
+  await panel.locator("#saveCurrent:enabled:not(.saved)").waitFor();
+  assert.equal((await saved())[0].projectId, null);
+}
+
+async function checkEditorFocus(page, card) {
+  const panel = page.locator(".lod-root:not([hidden]) .lod-panel");
+  const title = panel.locator('[data-field="title"]');
+  for (let pass = 0; pass < 2; pass++) {
+    await card.hover();
+    await card.locator(".edit").click();
+    await panel.waitFor();
+    assert.ok(await panel.evaluate(el => document.activeElement === el && el.scrollTop === 0),
+      "opening the editor starts at the top without focusing an input");
+    const original = await title.inputValue();
+    assert.ok(original && await title.evaluate(el => el.selectionStart === el.selectionEnd));
+    await page.keyboard.type("x");
+    assert.equal(await title.inputValue(), original, "typing before choosing a field leaves the title alone");
+    await page.keyboard.press("Tab");
+    assert.ok(await title.evaluate(el => document.activeElement === el));
+    await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  }
+}
+
+async function exerciseSingleInboxItem(page, worker, items) {
+  const inbox = { ...items[0], id: "inbox-only", projectId: null, url: items[0].url + "/inbox" };
+  await page.locator('.project-nav[data-project="unfiled"]').click();
+  await page.locator('.nav-item[data-filter="unread"]').click();
+  await worker.evaluate(data => chrome.storage.local.set(data), {
+    leafMoorItems: [inbox, ...items], leafMoorCurrentItem: inbox.id
+  });
+  await page.locator('#readingSpot[data-id="inbox-only"]').waitFor();
+  const cards = page.locator("#cardGrid .card:visible");
+  assert.equal(await cards.count(), 1, "the only inbox bookmark stays in the list under the reading banner");
+  assert.equal(await cards.first().getAttribute("data-id"), inbox.id);
+  await cards.locator("h2").click();
+  assert.equal(await page.locator("#itemDetails[open] #detailTitle").innerText(), inbox.title);
+  await page.keyboard.press("Escape");
+  await page.locator('.nav-item[data-filter="done"]').click();
+  assert.equal(await cards.count(), 0);
+  assert.ok(await page.locator("#readingSpot").isHidden());
+  await page.locator('.nav-item[data-filter="all"]').click();
+  assert.equal(await cards.count(), 1);
+  await worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems, leafMoorCurrentItem: null }), items);
+  await page.locator("#readingSpot").waitFor({ state: "hidden" });
+  await page.locator('.project-nav[data-project="all"]').click();
+}
+
 async function exerciseReadingSpot(page, worker, items, language) {
   const setCurrent = id => worker.evaluate(id => chrome.storage.local.set({ leafMoorCurrentItem: id }), id);
   const spot = page.locator("#readingSpot");
   const title = page.locator("#readingTitle");
-  const promoted = page.locator('.card[data-id="s2"]');
+  const currentCard = page.locator('.card[data-id="s2"]');
   const project = page.locator('.project-nav[data-project="p0"]');
   assert.ok(await spot.isHidden());
   await setCurrent("s2");
@@ -21,7 +119,9 @@ async function exerciseReadingSpot(page, worker, items, language) {
   assert.equal(await spot.locator(".reading-open").innerText(), language === "en" ? "Continue reading" : "继续阅读");
   await project.click();
   await spot.locator(".reading-art").waitFor();
-  assert.ok(await promoted.isHidden(), "normal browsing shows the current page once");
+  assert.ok(await currentCard.isVisible(), "the banner never removes the original card");
+  const order = () => page.locator("#cardGrid .card:visible").evaluateAll(cards => cards.map(card => card.dataset.id));
+  assert.deepEqual(await order(), items.map(item => item.id), "the banner preserves the complete sorted list");
   await spot.locator(".reading-details").click();
   assert.equal(await page.locator("#detailTitle").innerText(), items[2].title);
   await page.keyboard.press("Escape");
@@ -40,21 +140,21 @@ async function exerciseReadingSpot(page, worker, items, language) {
   }
 
   await page.locator("#selectMode").click();
-  assert.ok(await promoted.isVisible());
+  assert.ok(await currentCard.isVisible());
   await page.locator("#bulkSelectAll").click();
   assert.equal(await page.locator(".card .select-check:checked").count(), items.length);
-  assert.ok(await promoted.locator(".select-check").isChecked());
+  assert.ok(await currentCard.locator(".select-check").isChecked());
   await page.locator("#bulkDone").click();
-  assert.ok(await promoted.isHidden());
+  assert.ok(await currentCard.isVisible());
   await spot.locator(".reading-more").click();
   await page.getByRole("menuitem", { name: language === "en" ? "Collapse reading preview" : "收起正在读" }).click();
-  assert.ok(await spot.isHidden() && await promoted.isVisible());
+  assert.ok(await spot.isHidden() && await currentCard.isVisible());
   await page.locator("#restoreReading").click();
-  assert.ok(await spot.isVisible() && await promoted.isHidden());
+  assert.ok(await spot.isVisible() && await currentCard.isVisible());
 
   await page.locator("#searchInput").fill(items[2].title);
   await spot.waitFor({ state: "hidden" });
-  assert.ok(await promoted.isVisible(), "search keeps the matching card in its normal position");
+  assert.ok(await currentCard.isVisible(), "search keeps the matching card in its normal position");
   await page.locator("#searchInput").fill("");
   await spot.waitFor();
   await page.locator('.nav-item[data-filter="done"]').click();
@@ -66,7 +166,7 @@ async function exerciseReadingSpot(page, worker, items, language) {
   await project.click();
   // 从横幅拖向左栏，原条目要移动到目标项目，当前范围随即收起横幅。
   await title.dragTo(page.locator('.project-nav[data-project="p1"]'));
-  await eventually("move the promoted page", () => worker.evaluate(async () =>
+  await eventually("move the current page", () => worker.evaluate(async () =>
     (await chrome.storage.local.get("leafMoorItems")).leafMoorItems.find(item => item.id === "s2")?.projectId === "p1"));
   await spot.waitFor({ state: "hidden" });
   await page.locator('.project-nav[data-project="p1"]').click();
@@ -77,7 +177,7 @@ async function exerciseReadingSpot(page, worker, items, language) {
 
   await setCurrent("s4");
   await eventually("switch the current page", async () => await title.innerText() === items[4].title);
-  assert.ok(await promoted.isVisible() && await spot.locator(".reading-art").isHidden());
+  assert.ok(await currentCard.isVisible() && await spot.locator(".reading-art").isHidden());
   await setCurrent(null);
   await spot.waitFor({ state: "hidden" });
   assert.equal(await page.locator(".card:visible").count(), items.length);
@@ -122,6 +222,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
     return top === cover.querySelector(".board-img");
   });
   assert.ok(front, "the first photo stays in front");
+  await exerciseSingleInboxItem(page, worker, items);
   await exerciseReadingSpot(page, worker, items, language);
   await board.locator(".board-open").click();
   assert.ok(await create.isHidden());
@@ -204,6 +305,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
   await page.locator('.project-nav[data-project="p0"]').click();
 
   const card = page.locator('.card[data-id="s0"]');
+  await checkEditorFocus(page, card);
   await page.locator("#selectMode").click();
   await card.locator(".select-check").press("Space");
   assert.ok(await card.locator(".select-check").isChecked());
@@ -341,8 +443,10 @@ async function exercise({ context, worker, id }, site, language, theme) {
   assert.deepEqual(await editState(), ["1", "auto"]);
   await panel.mouse.move(5, 5);
   assert.deepEqual(await editState(), ["0", "none"]);
+  await checkEditorFocus(panel, row);
   await row.locator(".open-item").click();
   await opened(items[1].url);
+  await exerciseSidebarProjects({ context, worker }, panel, site, language, projects.length);
   assert.deepEqual(errors, []);
   context.off("weberror", onError);
   for (const tab of context.pages()) if (!existing.has(tab)) await tab.close();

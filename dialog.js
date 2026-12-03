@@ -587,8 +587,9 @@
     hintEl.hidden = !hintEl.textContent;
 
     host.hidden = false;
-    // 有输入框时把光标放进第一个框并全选，方便直接改写；没有输入框才聚焦面板本体。
-    const firstField = fieldInputs[0]?.el;
+    // 编辑网页时先聚焦面板，按 Tab 再进入标题。重命名等短表单仍可直接改写。
+    panel.scrollTop = 0;
+    const firstField = config.focusFirstField ? fieldInputs[0]?.el : null;
     if (firstField) {
       firstField.focus();
       if (typeof firstField.select === "function") firstField.select();
@@ -643,6 +644,7 @@
       cancelable: true,
       hint: "",
       fields: null,
+      focusFirstField: true,
       cover: null,
       ...defaults,
       ...base

@@ -47,6 +47,10 @@ let items = [];
 let collectionRevision = 0;
 let collectionGeneration = 0;
 let projects = [];
+let projectNames = new Map();
+let currentSavedItem = null;
+let currentProjectPicker = null;
+let moveNoticeTimer = 0;
 let archivedProjectIds = new Set();
 let currentItem = null;
 let filter = DEFAULT_FILTER;
@@ -324,7 +328,7 @@ async function init() {
     window.LeafMoorI18n?.applyStatic();
     const refreshActivity = document.querySelector("#refreshActivity");
     if (refreshActivity && window.LeafMoorRefreshUI) nextIdle(() => window.LeafMoorRefreshUI.attach(refreshActivity, () => items));
-    if (currentItem) syncSaveButtonState(!!currentItemId);
+    if (currentItem) syncSaveButtonState(currentSavedItem);
     if (sidePanelReady || cacheHit) {
       render();
       renderProjectFilters();
@@ -385,8 +389,7 @@ async function init() {
   try { seg.bytes = JSON.stringify(stored[STORAGE_KEY] || []).length; } catch { /* 量不出来就不量 */ }
   collectionGeneration = stored[COLLECTION_GENERATION_KEY] ?? 0;
   items = normalizeItems(migrated || stored[STORAGE_KEY]);
-  archivedProjectIds = new Set((stored[PROJECTS_KEY] || []).filter((project) => project.archived).map((project) => project.id));
-  projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
+  setPanelProjects(stored[PROJECTS_KEY] || []);
   activeProject = normalizeProject(stored[ACTIVE_PROJECT_KEY]);
   const scrollLeft = stored[PROJECT_SCROLL_KEY];
   savedProjectScrollLeft = Number.isFinite(scrollLeft) && scrollLeft >= 0 ? scrollLeft : null;
@@ -426,9 +429,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
     let projectRemoved = false;
     if (changes[PROJECTS_KEY]) {
-      const next = changes[PROJECTS_KEY].newValue || [];
-      archivedProjectIds = new Set(next.filter(project => project.archived).map(project => project.id));
-      projects = next.filter(project => !project.archived);
+      setPanelProjects(changes[PROJECTS_KEY].newValue || []);
       projectRemoved = activeProject !== "unfiled" && !projects.some(project => project.id === activeProject);
       if (projectRemoved) activeProject = "unfiled";
     }
@@ -556,6 +557,9 @@ function renderCurrentAI() {
   const nodes = job ? [aiReview.renderJob(job, {
     projectFor: (id) => projects.find((project) => project.id === id),
     onAction: runCurrentAIAction,
+    onManualMove: event => {
+      if (currentSavedItem?.id === job.itemId) openProjectPicker(currentSavedItem, event.currentTarget);
+    },
     selectedProjectId,
     compact: true,
     disabled: Boolean(aiCurrentAction)
@@ -711,25 +715,98 @@ function resetCurrentPage() {
   if (currentItem) status.textContent = "";
   currentItem = null;
   setCurrentAIItem(null);
-  saveButton.disabled = true;
-  saveButton.classList.remove("done", "saved");
-  saveButton.querySelector("span").textContent = "＋";
-  saveButton.querySelector(".save-label").textContent = tr("saveCurrent");
-  saveButton.title = tr("saveCurrent");
-  saveButton.setAttribute("aria-label", tr("saveCurrent"));
+  syncSaveButtonState(null);
   document.querySelector("#currentTitle").textContent = tr("currentLoading");
   document.querySelector("#currentSource").textContent = "";
   resetCurrentThumb();
 }
 
-function syncSaveButtonState(isSaved) {
+// 当前页按钮始终绑定实际网址匹配的收藏。全屏同步过来的高亮 ID 可能属于另一篇。
+function syncSaveButtonState(saved, awaitingStorage = false) {
+  if (currentSavedItem?.id !== saved?.id) currentProjectPicker?.close();
+  currentSavedItem = saved || null;
+  const isSaved = !!saved || awaitingStorage;
+  const canMove = !!saved && !archivedProjectIds.has(saved.projectId);
   saveButton.classList.remove("done");
   saveButton.classList.toggle("saved", isSaved);
-  saveButton.disabled = isSaved || !currentItem;
+  saveButton.disabled = !currentItem || (isSaved && !canMove);
   saveButton.querySelector("span").textContent = isSaved ? "✓" : "＋";
-  saveButton.querySelector(".save-label").textContent = tr(isSaved ? "currentAdded" : "saveCurrent");
-  saveButton.title = tr(isSaved ? "currentAdded" : "saveCurrent");
-  saveButton.setAttribute("aria-label", tr(isSaved ? "currentAdded" : "saveCurrent"));
+  if (isSaved && status.textContent === tr("pickerOpened")) status.textContent = "";
+  const label = tr(isSaved ? "currentAdded" : "saveCurrent");
+  saveButton.querySelector(".save-label").textContent = label;
+  saveButton.title = canMove ? tr("organizeSavedPage", { name: projectName(saved.projectId) }) : label;
+  saveButton.setAttribute("aria-label", saveButton.title);
+  if (canMove) saveButton.setAttribute("aria-haspopup", "dialog");
+  else saveButton.removeAttribute("aria-haspopup");
+}
+
+function setPanelProjects(all) {
+  archivedProjectIds = new Set(all.filter(project => project.archived).map(project => project.id));
+  projects = all.filter(project => !project.archived);
+  projectNames = new Map(projects.map(project => [project.id, project.name]));
+}
+
+function projectName(id) {
+  return projectNames.get(id) || tr("inbox");
+}
+
+// 只在打开选择器时汇总数量和封面，不为每张卡片复制整份项目列表。
+function projectChoices() {
+  const inbox = { id: "", name: tr("inbox"), count: 0 };
+  const choices = new Map([["", inbox]]);
+  for (const project of projects) {
+    choices.set(project.id, { id: project.id, name: project.name, count: 0, cover: project.cover });
+  }
+  for (const entry of items) {
+    const choice = choices.get(entry.projectId || "");
+    if (!choice) continue;
+    choice.count++;
+    if (!choice.cover && !isTabPack(entry)) choice.cover = resolveImage(entry);
+  }
+  return [...choices.values()];
+}
+
+function openProjectPicker(item, anchor) {
+  const generation = collectionGeneration;
+  const forCurrentPage = !anchor.closest(".item");
+  const picker = window.openFolderPicker({
+    anchor,
+    onClose: () => { if (forCurrentPage) currentProjectPicker = null; },
+    theme: document.documentElement.dataset.theme || "light",
+    folders: projectChoices(),
+    selected: item.projectId || "",
+    quickMove: true,
+    onPick: async (projectId, name) => {
+      const latest = items.find(entry => entry.id === item.id);
+      if (generation !== collectionGeneration || !latest || latest.url !== item.url ||
+          (forCurrentPage && currentSavedItem?.id !== item.id)) {
+        return { ok: false, error: tr("operationFailed") };
+      }
+      if ((latest.projectId || null) === projectId) return;
+      if (!await updateItem(item.id, { projectId })) return { ok: false, error: tr("operationFailed") };
+      const notice = document.querySelector("#moveNotice");
+      notice.textContent = projectId ? tr("movedTo", { name }) : tr("movedToInbox");
+      clearTimeout(moveNoticeTimer);
+      moveNoticeTimer = setTimeout(() => { notice.textContent = ""; }, 2200);
+      // 正在看的网页跟随新项目；整理列表里的其他网页时，留在原项目便于继续整理。
+      if (currentSavedItem?.id === item.id && !query) {
+        followCurrentProject(projectId);
+        applyCurrentAndLocate();
+      }
+    }
+  });
+  if (forCurrentPage) currentProjectPicker = picker;
+}
+
+function followCurrentProject(projectId) {
+  const target = normalizeProject(projectId || "unfiled");
+  if (target !== activeProject) {
+    activeProject = target;
+    renderProjectFilters();
+    render();
+    panelStore.set({ [ACTIVE_PROJECT_KEY]: target }).catch(() => {});
+  }
+  nextFrame(ensureActiveProjectVisible);
 }
 
 function fallbackMetadata(tab) {
@@ -754,24 +831,12 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   const nextId = matched?.id || null;
   const previousId = currentItemId;
   currentItemId = nextId;
-  syncSaveButtonState(!!matched);
+  syncSaveButtonState(matched);
   setCurrentAIItem(matched && !archivedProjectIds.has(matched.projectId) ? nextId : null);
 
   if (matched) {
     if (previousId !== nextId) panelStore.set({ [CURRENT_ITEM_KEY]: nextId }).catch(() => {});
-    // 切换到另一个已收藏标签页时，目标文章可能属于另一个项目。
-    // 必须先切换项目再定位，否则它会被旧项目的筛选挡住，卡片根本不在 DOM 里。
-    const targetProject = normalizeProject(matched.projectId || "unfiled");
-    if (followProject) {
-      if (targetProject !== activeProject) {
-        activeProject = targetProject;
-        renderProjectFilters();
-        render();
-        panelStore.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
-      }
-      // 即使项目没变，恢复的横向位置或上一次手动拖动也可能把它留在屏幕外。
-      nextFrame(ensureActiveProjectVisible);
-    }
+    if (followProject) followCurrentProject(matched.projectId);
     // render() 之后由 applyCurrentAndLocate 负责高亮与定位；
     // 项目没变时则直接复用已经画好的卡片。
     if (followProject) applyCurrentAndLocate();
@@ -787,7 +852,8 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
 
 saveButton.addEventListener("click", async () => {
   const preview = currentPreview;
-  if (!currentItem || currentItemId || !preview) return;
+  if (!currentItem || !preview) return;
+  if (currentSavedItem) { openProjectPicker(currentSavedItem, saveButton); return; }
   saveButton.disabled = true;
   const response = await chrome.runtime.sendMessage({
     type: "QUICK_SAVE_TAB", source: "panel", tabId: preview.tabId, url: preview.url, windowId: preview.windowId
@@ -799,7 +865,7 @@ saveButton.addEventListener("click", async () => {
     return;
   }
   if (response?.ok) {
-    syncSaveButtonState(true);
+    syncSaveButtonState(currentSavedItem, true);
     status.textContent = "";
   } else {
     saveButton.disabled = false;
@@ -848,7 +914,9 @@ list.addEventListener("click", (event) => {
   }
   const item = items.find((entry) => entry.id === article.dataset.id);
   if (!item) return;
-  if (event.target.closest(".delete")) deleteItem(item.id);
+  const projectButton = event.target.closest(".item-project");
+  if (projectButton) openProjectPicker(item, projectButton);
+  else if (event.target.closest(".delete")) deleteItem(item.id);
   else if (event.target.closest(".edit")) editItem(item);
   else if (isTabPack(item)) {
     const preview = event.target.closest(".view-tab-pack");
@@ -1103,7 +1171,7 @@ async function commitSidepanelCardOrder(dropIndex) {
 }
 
 list.addEventListener("contextmenu", (event) => {
-  const link = event.target.closest(".open-item, .restore-tab-pack");
+  const link = event.target.closest(".open-item, .item-project, .restore-tab-pack");
   const article = link?.closest(".item");
   if (!article) return;
   const item = items.find((entry) => entry.id === article.dataset.id);
@@ -1137,6 +1205,7 @@ function showItemContextMenu(item, trigger, event) {
       : sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
     pack ? sidepanelMenuItem(tr("renameTabPack"), "pencil", () => editItem(item))
       : sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
+    ...(!pack ? [sidepanelMenuItem(tr("moveTo"), "folder", () => openProjectPicker(item, trigger.closest(".item").querySelector(".item-project")))] : []),
     ...(!pack && safeTarget(item.url) && window.LeafMoorRefreshUI
       ? [sidepanelMenuItem(tr("refreshBookmarks"), "refresh", async () => {
         try {
@@ -1175,6 +1244,7 @@ function sidepanelMenuItem(label, icon, onPick, danger = false) {
   const paths = {
     open: "M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14",
     pencil: "m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20",
+    folder: "M3 5h7l2 3h9v11H3z",
     refresh: "M20.5 9a9 9 0 0 0-15.4-3L3 9m0-5v5h5m-4.5 6a9 9 0 0 0 15.4 3l2.1-3m0 5v-5h-5",
     trash: "M3.5 6.5h17M9 6V4.4Q9 3 10.4 3h3.2Q15 3 15 4.4V6M5.5 7l.9 12a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-12M10 10.5v6.8m4-6.8v6.8"
   };
@@ -1225,6 +1295,8 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 document.addEventListener("scroll", (event) => {
+  // 项目栏自动横向定位不会移动下方的卡片，也不应关闭刚打开的卡片菜单。
+  if (event.target === projectFilters) return;
   if (itemContextMenu && !itemContextMenu.contains(event.target)) closeItemContextMenu({ restoreFocus: true });
 }, true);
 window.addEventListener("blur", closeItemContextMenu);
@@ -1750,6 +1822,14 @@ function showTabPackProject(select, projectId, expanded) {
 function updateItemCard(article, item) {
   itemCardContent.set(article, { item, projects, covers, language: document.documentElement.lang });
   const pack = isTabPack(item);
+  const projectButton = article.querySelector(".item-project");
+  projectButton.hidden = pack;
+  if (!pack) {
+    const name = projectName(item.projectId);
+    setText(projectButton.querySelector("span"), name);
+    projectButton.title = tr("changePageProject", { name });
+    projectButton.setAttribute("aria-label", projectButton.title);
+  }
   const wasPack = article.classList.contains("is-tab-pack");
   article.classList.toggle("is-read", !pack && item.status === "done");
   article.classList.toggle("is-reading", !pack && item.status === "reading");
@@ -1838,6 +1918,7 @@ async function editItem(item) {
   });
   const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
+    focusFirstField: pack,
     message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
@@ -1950,6 +2031,7 @@ async function commitItemMutation(operation, ids, patch = {}, cover) {
       }
       render();
       renderProjectFilters();
+      if (currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
     }
     return response;
   } catch {

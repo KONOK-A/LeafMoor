@@ -41,11 +41,20 @@
             </div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong id="themeLabel" data-i18n="theme">主题</strong><span data-i18n="themeHint">浅色 / 深色 / 跟随系统</span></div>
+            <div class="setting-label"><strong id="themeLabel" data-i18n="theme">主题</strong><span data-i18n="themeHint">选择「跟随系统」时，外观会随设备自动切换</span></div>
             <div class="segmented" data-setting="theme" role="group" aria-labelledby="themeLabel">
-              <button type="button" data-value="light" data-i18n="light">浅色</button>
-              <button type="button" data-value="dark" data-i18n="dark">深色</button>
-              <button type="button" data-value="system" data-i18n="system">跟随系统</button>
+              <button type="button" data-value="light">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+                <span data-i18n="light">浅色</span>
+              </button>
+              <button type="button" data-value="dark">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 14.3A9 9 0 0 1 9.7 3.3a9 9 0 1 0 11 11Z"/></svg>
+                <span data-i18n="dark">深色</span>
+              </button>
+              <button type="button" data-value="system">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></svg>
+                <span data-i18n="system">跟随系统</span>
+              </button>
             </div>
           </div>
         </section>

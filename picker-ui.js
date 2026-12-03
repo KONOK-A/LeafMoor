@@ -32,6 +32,7 @@
   function openFolderPicker(options) {
     const data = options || {};
     const isPopover = !!data.anchor;
+    const quickMove = isPopover && data.quickMove === true;
     const language = data.language === "en" || (!data.language && document.documentElement.lang === "en") ? "en" : "zh-CN";
     const copy = language === "en" ? {
       projects: "Choose a project", newProject: "New project name", cancel: "Cancel", moveTitle: "Move this save to which project?",
@@ -185,10 +186,25 @@
       pageList.append(li);
     });
 
-    newInput.placeholder = isPopover ? copy.newMove : copy.newSave;
+    // 侧栏只选已有项目。长列表复用输入框搜索，搜索词不能进入新建项目流程。
+    if (quickMove) {
+      root.classList.add("lon-quick-move");
+      confirmBtn.hidden = true;
+      newInput.type = "search";
+      newInput.removeAttribute("maxlength");
+      newInput.placeholder = language === "en" ? "Search projects" : "搜索项目";
+      newInput.setAttribute("aria-label", newInput.placeholder);
+      newInput.hidden = folders.length <= 6;
+      $(".lon-box").prepend(newInput);
+      if (folders.length === 1) {
+        summaryEl.textContent = language === "en" ? "Create your first project in the library." : "还没有项目，可到收藏库新建。";
+      }
+    } else {
+      newInput.placeholder = isPopover ? copy.newMove : copy.newSave;
+    }
 
     // 输入框里写下的新项目名（空 = 用上面选中的那个项目）。
-    const pendingNewName = () => newInput.value.trim();
+    const pendingNewName = () => quickMove ? "" : newInput.value.trim();
     const selectedName = () => {
       if (!selected) return copy.inbox;
       return folders.find((folder) => folder.id === selected)?.name || copy.inbox;
@@ -252,19 +268,20 @@
     }
 
     const applySelection = () => {
-      const selectedIndex = Math.max(0, folders.findIndex((folder) => folder.id === selected));
+      const visible = [...folderList.children].filter(button => !button.hidden);
+      const tabStop = visible.find(button => button.dataset.project === selected) || visible[0];
       [...folderList.children].forEach((button, index) => {
         const checked = folders[index].id === selected;
         button.classList.toggle("is-selected", checked);
         button.setAttribute("aria-checked", String(checked));
-        button.tabIndex = index === selectedIndex ? 0 : -1;
+        button.tabIndex = button === tabStop ? 0 : -1;
       });
       applyLabel();
     };
 
     const selectFolder = (id) => {
       if (busy || closed) return;
-      newInput.value = "";
+      if (!quickMove) newInput.value = "";
       selected = id;
       applySelection();
     };
@@ -275,6 +292,7 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = "lon-folder";
+        button.dataset.project = folder.id;
         button.setAttribute("role", "radio");
 
         const icon = document.createElement("span");
@@ -291,8 +309,11 @@
         tick.textContent = "✓";
         button.append(icon, name, count, tick);
 
-        button.addEventListener("click", () => selectFolder(folder.id));
-        button.addEventListener("dblclick", () => {
+        button.addEventListener("click", () => {
+          selectFolder(folder.id);
+          if (quickMove) void submitSelection();
+        });
+        if (!quickMove) button.addEventListener("dblclick", () => {
           selectFolder(folder.id);
           submitSelection();
         });
@@ -335,6 +356,7 @@
       if (positionFrame) window.cancelAnimationFrame(positionFrame);
       const focusIsInside = document.activeElement === host;
       host.remove();
+      data.onClose?.();
       if (focusIsInside && previousFocus?.isConnected && !previousFocus.closest("[hidden], [inert]")) {
         previousFocus.focus({ preventScroll: true });
       }
@@ -431,21 +453,36 @@
       }
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const radio = active?.matches(".lon-folder");
-      if (radio && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      const searching = quickMove && active === newInput;
+      if ((radio && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) ||
+          (searching && ["ArrowUp", "ArrowDown", "Enter"].includes(event.key))) {
         event.preventDefault();
-        if (busy) return;
-        const index = [...folderList.children].indexOf(active);
+        const choices = [...folderList.children].filter(button => !button.hidden);
+        if (busy || !choices.length) return;
+        const index = choices.indexOf(active);
         const step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
-        const next = event.key === "Home" ? 0 : event.key === "End" ? folders.length - 1 : (index + step + folders.length) % folders.length;
-        selectFolder(folders[next].id);
-        folderList.children[next].focus();
+        const next = searching ? (step < 0 ? choices.length - 1 : 0)
+          : event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
+          : (index + step + choices.length) % choices.length;
+        selectFolder(choices[next].dataset.project);
+        choices[next].focus();
+        if (event.key === "Enter" && choices.length === 1) submitSelection();
       } else if (event.key === "Enter" && (active === newInput || active === panel || radio)) {
         event.preventDefault();
         submitSelection();
       }
     }
 
-    newInput.addEventListener("input", () => { if (!busy) applyLabel(); });
+    newInput.addEventListener("input", () => {
+      if (busy) return;
+      if (!quickMove) { applyLabel(); return; }
+      const query = newInput.value.trim().toLowerCase();
+      const choices = [...folderList.children];
+      choices.forEach((button, index) => { button.hidden = !folders[index].name.toLowerCase().includes(query); });
+      summaryEl.textContent = choices.some(button => !button.hidden) ? ""
+        : language === "en" ? "No matching projects" : "没有匹配的项目";
+      applySelection();
+    });
     confirmBtn.addEventListener("click", submitSelection);
     cancelBtn.addEventListener("click", cancel);
     alternative.addEventListener("click", () => {
@@ -470,7 +507,10 @@
     root.classList.toggle("is-immediate", Boolean(immediate));
     closeActivePicker = close;
     if (isPopover) positionPanel();
-    if (!closed) panel.focus({ preventScroll: true });
+    if (!closed) {
+      panel.focus({ preventScroll: true });
+      if (quickMove) folderList.querySelector(".is-selected")?.scrollIntoView?.({ block: "nearest" });
+    }
 
     return { close, setFolderCovers };
   }
@@ -643,6 +683,11 @@
       /* 浮层没有品牌标识那一行了，标题的上边距是当初用来跟它拉开距离的，一起收掉，
          否则顶部会白留 12px。 */
       .lon-root.lon-popover .lon-title { margin-top: 0; }
+      .lon-root.lon-quick-move .lon-panel { padding: 16px; gap: 12px; }
+      .lon-quick-move [hidden] { display: none !important; }
+      .lon-quick-move .lon-folders { max-height: min(360px, 60dvh); }
+      .lon-quick-move .lon-foot { padding-top: 0; border: 0; }
+      .lon-quick-move .lon-foot button { min-height: 32px; padding: 6px; }
       @media (prefers-reduced-motion: no-preference) {
         .lon-root:not(.is-immediate) .lon-panel {
           transition: opacity 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1);

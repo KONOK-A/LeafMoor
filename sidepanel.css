@@ -76,13 +76,24 @@ main { padding:14px var(--panel-gutter) 30px; }
   font-weight: 700;
   transition: background var(--motion-fast), color var(--motion-fast);
 }
-#saveCurrent:hover:not(:disabled) { background:var(--primary-hover); }
+#saveCurrent:not(.saved):hover:not(:disabled) { background:var(--primary-hover); }
 #saveCurrent > span[aria-hidden] { font-size:14px; line-height:1; }
 #saveCurrent:disabled { background:var(--field-soft); color:var(--muted); cursor:default; }
 #saveCurrent.saved { border-color:transparent; background:var(--accent-soft); color:var(--accent-ink); }
-#saveCurrent.saved > span[aria-hidden] { color:var(--accent-ink); }
+#saveCurrent.saved:hover:not(:disabled) { border-color:var(--accent-ink); }
+.save-chevron, .item-project svg {
+  flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;
+}
+.save-chevron { display:none; width:11px; height:11px; }
+#saveCurrent.saved:enabled .save-chevron { display:block; }
 #status { margin:6px 3px 0; color:var(--field-text); font-size:11px; line-height:1.5; }
-#status:empty { display:none; }
+#status:empty, #moveNotice:empty { display:none; }
+#moveNotice {
+  position:fixed; z-index:70; bottom:18px; left:50%; transform:translateX(-50%);
+  width:max-content; max-width:calc(100% - 32px); margin:0; padding:9px 14px;
+  border-radius:11px; background:var(--toast-bg); color:#fff;
+  box-shadow:var(--shadow-md); font-size:12px; overflow-wrap:anywhere; pointer-events:none;
+}
 .search { display:flex; align-items:center; min-height:36px; margin-top:16px; padding:0 10px; border:1px solid var(--line); border-radius:9px; background:var(--field); }
 .search svg { flex:0 0 15px; fill:none; stroke:var(--muted); stroke-linecap:round; stroke-linejoin:round; stroke-width:1.75; }
 .search:focus-within { border-color:var(--accent-ink); box-shadow:0 0 0 2px var(--accent-soft); }
@@ -208,14 +219,32 @@ main { padding:14px var(--panel-gutter) 30px; }
   }
 }
 @media (width < 620px) and ((hover: none) or (pointer: coarse)) {
-  .item:not(.is-tab-pack) .copy { padding-bottom:40px; }
   .tab-pack-actions:not([hidden]) { padding-bottom:40px; }
   .item :is(.edit, .delete, .ai-quick-write:not([hidden])) { top:auto; bottom:5px; width:30px; height:30px; }
   .item .delete { right:6px; }
   .item .edit { right:40px; }
   .item .ai-quick-write:not([hidden]) { right:74px; }
 }
-/* 与全屏页面共用同一套右键菜单视觉；侧栏只保留打开、编辑、删除三项。 */
+/* 项目按钮独立于原文链接，窄栏放在摘要下方，给触屏操作单独留出一行。 */
+.item-project:not([hidden]) {
+  position:absolute; left:calc(var(--panel-thumb) + 15px); bottom:6px;
+  max-width:calc(100% - var(--panel-thumb) - 24px);
+  display:inline-flex; align-items:center; gap:5px; min-height:26px;
+  padding:3px 5px; border:0; border-radius:6px; background:transparent;
+  color:var(--muted); font-size:11px; font-weight:550;
+}
+.item-project span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item-project svg { width:15px; height:15px; color:var(--folder-ink); }
+.item-project .project-chevron { width:10px; height:10px; color:inherit; }
+.item-project:hover, .item-project:focus-visible { color:var(--accent-ink); background:var(--accent-soft); }
+.item-project:focus-visible, #saveCurrent:focus-visible { outline:2px solid var(--accent-ink); outline-offset:1px; }
+@media (width < 620px) and (hover: hover) and (pointer: fine) {
+  .item:not(.is-tab-pack) .copy { padding-bottom:36px; }
+}
+@media (width < 620px) and ((hover: none) or (pointer: coarse)) {
+  .item:not(.is-tab-pack) .copy { padding-bottom:72px; }
+  .item-project:not([hidden]) { bottom:38px; min-height:32px; }
+}
 .folder-menu {
   position:fixed; z-index:80; min-width:172px; padding:6px;
   max-height:calc(100dvh - 16px); overflow:auto;
@@ -318,7 +347,8 @@ main { padding:14px var(--panel-gutter) 30px; }
   .items > .item { border:1px solid var(--line); border-radius:11px; box-shadow:var(--shadow-sm); }
   .open-item { display:block; padding:0; }
   .thumb { margin:0; border-radius:0; aspect-ratio:1.62; }
-  .copy { min-height:145px; padding:14px 15px 34px; }
+  .copy { min-height:145px; padding:14px 15px 72px; }
+  .item-project:not([hidden]) { left:10px; bottom:40px; max-width:calc(100% - 20px); }
   .item.is-tab-pack .open-item { padding-left:0; }
   .item.is-tab-pack .thumb { position:relative; inset:auto; width:100%; }
   .item.is-tab-pack .copy { min-height:0; padding-bottom:6px; }

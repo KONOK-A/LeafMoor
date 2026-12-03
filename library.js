@@ -1054,8 +1054,6 @@ function enableReorder({ container, selector, idAttr, commit, dragImageHotspotX 
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", id);
     }
-    // 从阅读横幅拖动时，原卡片回到实际排序位置作为占位。
-    el.hidden = false;
     const bounds = el.getBoundingClientRect();
     dragPreview = el.cloneNode(true);
     dragPreview.removeAttribute("draggable");
@@ -1136,7 +1134,7 @@ enableReorder({ container: boardGrid, selector: ".board-card", idAttr: "project"
 // 拖动开始时拍一张布局快照：记下每个元素当时占的是第几个格子、格子在哪。
 // 坐标存成文档坐标（加上滚动量），这样拖动中页面万一滚动了也不会算歪。
 function snapshotLayout(container, selector) {
-  const elements = [...container.querySelectorAll(selector)].filter(element => !element.hidden);
+  const elements = [...container.querySelectorAll(selector)];
   return {
     elements,
     rects: elements.map((el) => {
@@ -1223,7 +1221,6 @@ function finishReorder() {
   for (const el of drag.moved) el.style.transform = "";
   drag.container.classList.remove("is-reordering");
   drag = null;
-  syncPromotedCard();
   dragPreview?.remove();
   dragPreview = null;
   clearDragHomeFrame();
@@ -1898,7 +1895,6 @@ function applyCurrentHighlight() {
   const candidate = cardMap.get(currentItemId);
   const card = candidate?.classList.contains("is-tab-pack") ? null : candidate || null;
   if (card === highlightedCard) return;
-  if (highlightedCard) highlightedCard.hidden = false;
   highlightedCard?.classList.remove("is-current");
   highlightedCard?.querySelector(".title-link").removeAttribute("aria-current");
   if (card) {
@@ -1907,15 +1903,13 @@ function applyCurrentHighlight() {
     card.querySelector(".title-link").setAttribute("aria-current", "page");
   }
   highlightedCard = card;
-  syncPromotedCard();
 }
 
 // 把「正在读」的卡片滚进可视区域（只在该页面还活着时调用，比如从侧栏点开、
 // 全屏标签页还没跳走时；标签页一旦导航走就别滚了）。
 function locateCard(id) {
   if (!id) return;
-  const original = cardMap.get(id);
-  const card = original?.hidden && readingItem?.id === id ? readingSpot : original;
+  const card = cardMap.get(id);
   // jsdom / 极端环境下没有 scrollIntoView，包一层避免报错（真实浏览器里才有用）。
   if (card && typeof card.scrollIntoView === "function") {
     const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
@@ -2142,14 +2136,6 @@ function syncReadingSpot() {
     summary.hidden = !text || text === tr("noDescription");
     window.LeafMoorWritingUI?.updateQuickActions(readingSpot, item, aiState?.ready);
   }
-  syncPromotedCard();
-}
-
-// 保留原卡片及其事件和顺序。多选和自定义排序必须能操作完整列表。
-function syncPromotedCard() {
-  if (highlightedCard) {
-    highlightedCard.hidden = readingItem?.id === highlightedCard.dataset.id && !selectMode && sort !== "custom";
-  }
 }
 
 readingSpot.querySelector(".reading-actions").insertBefore(
@@ -2272,6 +2258,7 @@ async function editItem(item, { openWriting = false } = {}) {
   });
   const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
+    focusFirstField: pack,
     message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 移除封面后，收藏库只在卡片上展示本地插画。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
@@ -3262,7 +3249,6 @@ function setSelectMode(on) {
   // 内部数据和可视状态，包括“完成”、点页面空白处和批量操作完成。
   if (!next || !selectMode) clearSelection();
   selectMode = next;
-  syncPromotedCard();
   grid.classList.toggle("selecting", next);
   const button = document.querySelector("#selectMode");
   button?.classList.toggle("active", next);

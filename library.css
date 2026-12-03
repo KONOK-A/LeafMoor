@@ -88,7 +88,7 @@ main > .collection-heading::after {
 #readingTitle { color: inherit; text-decoration: none; }
 #readingSpot h2:has(:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .reading-summary { max-width: 42%; margin: 0; font-size: 14px; line-height: 1.72; color: var(--muted); }
-.reading-summary[hidden], .card[hidden] { display: none; }
+.reading-summary[hidden] { display: none; }
 .reading-actions { flex-wrap: wrap; gap: 6px; margin-top: 22px; }
 .reading-actions button {
   gap: 5px; padding: 10px; border: 0; border-radius: 10px;
