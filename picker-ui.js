@@ -530,8 +530,8 @@
 
       .lon-brand { display: flex; align-items: center; gap: 10px; color: var(--lon-muted); font-size: 13.5px; font-weight: 700; letter-spacing: .2px; }
       .lon-logo {
-        display: block; width: 34px; height: 34px; border-radius: 9px;
-        box-shadow: 0 6px 16px -6px rgba(255,80,50,.6);
+        display: block; width: 34px; height: 34px; border-radius: 23%;
+        box-shadow: 0 3px 9px -4px rgba(48,35,22,.3);
       }
       .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -.4px; line-height: 1.3; color: var(--lon-ink); }
       .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 12.5px; line-height: 1.6; }

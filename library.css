@@ -24,7 +24,7 @@ button, select { cursor: pointer; }
   backdrop-filter: blur(22px) saturate(160%);
 }
 .brand { display: flex; gap: 10px; align-items: center; color: var(--ink); font-size: 22px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
-.brand-icon { display: block; width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 7px 16px -6px rgba(255,80,50,.6); }
+.brand-icon { display: block; width: 40px; height: 40px; border-radius: 23%; box-shadow: var(--shadow-sm); }
 nav { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--chip); border: 1px solid var(--hairline-2); box-shadow: var(--shadow-sm); }
 .nav-item { border: 0; border-radius: 99px; padding: 8px 18px; background: transparent; color: var(--chip-text); font-size: 13px; font-weight: 650; transition: color .15s, background .15s; }
 .nav-item:hover { color: var(--ink); }
@@ -321,9 +321,7 @@ select:hover { border-color: var(--card-line); }
 .cover { aspect-ratio: 1.62; overflow: hidden; background: var(--cover-bg); }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover-placeholder { display: grid; height: 100%; place-items: center; background: var(--cover-ph); }
-.cover-logo { width: 54px; height: 54px; border-radius: 0; opacity: .92; box-shadow: var(--cover-ph-shadow); }
-/* 箭头版封面源图自带一圈圆角；放大到卡片边缘外，由 .cover 的裁切只留下卡片这一层圆角。 */
-.cover-placeholder .cover-logo { width: 100%; height: 100%; transform: scale(1.12); opacity: .62; box-shadow: none; }
+.cover-placeholder .cover-logo { width: min(30%, 72px); height: auto; aspect-ratio: 1; border-radius: 23%; box-shadow: var(--cover-ph-shadow); }
 .tab-pack-cover { position: relative; aspect-ratio: 1.62; background: var(--accent-soft); color: var(--accent); }
 .tab-pack-cover::before, .tab-pack-cover::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 42px; height: 31px;
@@ -573,7 +571,7 @@ select:hover { border-color: var(--card-line); }
 @media (hover: none) { .board-edit { opacity: 1; transform: none; pointer-events: auto; } }
 
 .empty { max-width: 440px; margin: 90px auto; text-align: center; }
-.empty-icon { display: block; width: 76px; height: 76px; margin: auto; padding: 0; border-radius: 24px; object-fit: cover; background: transparent; box-shadow: var(--shadow-sm); }
+.empty-icon { display: block; width: 76px; height: 76px; margin: auto; padding: 0; border-radius: 23%; object-fit: contain; background: transparent; box-shadow: var(--shadow-sm); }
 .empty h2 { margin: 20px 0 8px; font-family: Georgia, "Songti SC", serif; font-size: 28px; font-weight: 500; }
 .empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .toast { position: fixed; right: 25px; bottom: 25px; transform: translateY(8px); border-radius: 14px; padding: 12px 16px; background: var(--toast-bg); color: #fff; font-size: 12px; box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--motion-panel) var(--ease-out), transform var(--motion-panel) var(--ease-out); }

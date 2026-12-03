@@ -30,8 +30,8 @@
   --hairline-2: rgba(23,22,20,.06);
   --card-line: rgba(23,22,20,.08);
   --cover-bg: #e4e0d7;
-  --cover-ph: linear-gradient(140deg, #fff5f0 0%, #ffe8dd 100%);
-  --cover-ph-shadow: 0 12px 26px -14px rgba(255,92,53,.75);
+  --cover-ph: linear-gradient(140deg, #f6f0e6, #e9ddca);
+  --cover-ph-shadow: 0 4px 12px -4px rgba(64,44,25,.24);
   --code-bg: #2b2a27;
   --code-text: #f3f1ec;
   --code-inline-bg: #eceae3;
@@ -76,7 +76,7 @@
   --hairline-2: rgba(255,255,255,.07);
   --card-line: rgba(255,255,255,.1);
   --cover-bg: #2a2725;
-  --cover-ph: linear-gradient(140deg, #2e2320 0%, #3b2a23 100%);
+  --cover-ph: linear-gradient(140deg, #34312d, #282522);
   --cover-ph-shadow: 0 12px 26px -14px rgba(0,0,0,.85);
   --code-bg: #100f0e;
   --code-text: #f3f1ec;

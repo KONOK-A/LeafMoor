@@ -26,8 +26,8 @@ body {
   text-decoration: none; cursor: pointer;
 }
 .settings-brand .logo {
-  display: block; width: 40px; height: 40px; border-radius: 11px;
-  box-shadow: 0 7px 16px -6px rgba(255,80,50,.6);
+  display: block; width: 40px; height: 40px; border-radius: 23%;
+  box-shadow: var(--shadow-sm);
 }
 /* 返回按钮：挪到顶栏右侧，与品牌标识左右呼应；用和全屏页搜索框同款的玻璃胶囊。 */
 .settings-back {

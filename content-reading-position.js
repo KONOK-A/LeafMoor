@@ -148,7 +148,7 @@
       <style>
         :host{all:initial;position:fixed;right:28px;top:50%;transform:translateY(-50%);z-index:2147483647;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
         .box{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(24,23,21,.94);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;backdrop-filter:blur(18px);animation:leafmoor-in .28s cubic-bezier(.22,1,.36,1) both}
-        .mark{display:block;width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 4px 10px rgba(0,0,0,.22)}
+        .mark{display:block;width:36px;height:36px;border-radius:23%;object-fit:contain;box-shadow:0 4px 10px rgba(0,0,0,.22)}
         button{all:unset;box-sizing:border-box;cursor:pointer}
         button:focus-visible{outline:2px solid #fff;outline-offset:2px}
         .resume{padding:12px 20px;border-radius:999px;font:650 15px/1.2 inherit;letter-spacing:.01em;white-space:nowrap}

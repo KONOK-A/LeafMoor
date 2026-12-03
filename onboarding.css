@@ -5,7 +5,7 @@
 .lon-guide-card { position: relative; width: min(420px, 100%); border: 1px solid var(--card-line); border-radius: 24px; padding: 24px; background: var(--card); color: var(--ink); box-shadow: 0 30px 80px -24px rgba(0,0,0,.55); outline: none; transform: translateY(10px) scale(.98); transition: transform .22s cubic-bezier(.2,.8,.3,1); }
 .lon-guide.is-visible .lon-guide-card { transform: none; }
 .lon-guide-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
-.lon-guide-brand img { width: 28px; height: 28px; border-radius: 8px; }
+.lon-guide-brand img { width: 28px; height: 28px; border-radius: 23%; }
 .lon-guide-progress { display: flex; gap: 6px; margin: 22px 0 18px; }
 .lon-guide-progress span { width: 22px; height: 4px; border-radius: 9px; background: var(--line); }
 .lon-guide-progress span.active { width: 38px; background: var(--accent); }

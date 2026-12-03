@@ -44,7 +44,7 @@ const tick = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
   check("提示固定在网页右侧垂直居中并留出呼吸距离", /right:28px;top:50%;transform:translateY\(-50%\)/.test(host?.shadowRoot?.querySelector("style")?.textContent || ""));
   check("提示使用完整药丸轮廓", /border-radius:999px/.test(host?.shadowRoot?.querySelector("style")?.textContent || ""));
   check("提示使用当前 LeafMoor 图标", host?.shadowRoot?.querySelector(".mark")?.getAttribute("src") === "chrome-extension://leafmoor/icon128.png");
-  check("Logo 为圆形，文字热区留出 20px 横向内边距", /\.mark\{[^}]*border-radius:50%/.test(host?.shadowRoot?.querySelector("style")?.textContent || "")
+  check("完整显示圆角书签图标，文字热区留出 20px 横向内边距", /\.mark\{[^}]*border-radius:23%[^}]*object-fit:contain/.test(host?.shadowRoot?.querySelector("style")?.textContent || "")
     && /\.resume\{padding:12px 20px/.test(host?.shadowRoot?.querySelector("style")?.textContent || ""));
   check("关闭按钮使用居中的 SVG，而不是字体乘号", !!host?.shadowRoot?.querySelector(".close svg"));
   check("尚未选择时不会用页面顶部覆盖旧位置", messages.length === 0);

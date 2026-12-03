@@ -136,6 +136,8 @@ B 站视频刷新时按视频编号和分 P 核对页面，保留收藏中的原
 
 开发验证可运行 `node tests/ai-quality.cjs`，用 12 个中英文标注样例和模拟回答检查自动移动条件。需要单独衡量实际模型时，设置 `LEAFMOOR_EVAL_ENDPOINT`、`LEAFMOOR_EVAL_MODEL` 和服务所需的 `LEAFMOOR_EVAL_KEY`，显式运行 `node tests/ai-quality.cjs --live`。此模式使用合成网页，会发送 1 次连接测试和最多 12 次分类请求。
 
+扩展图标的矢量源稿保存在 [icon.svg](icon.svg)。修改源稿后，在已配置 Playwright 的环境中运行 `node scripts/build-icons.cjs msedge` 或 `node scripts/build-icons.cjs chrome`，即可重新生成工具栏和界面使用的四种尺寸。
+
 ## 核心体验
 
 - **等待整理**：没想好放在哪里时先添加，之后再统一归类。

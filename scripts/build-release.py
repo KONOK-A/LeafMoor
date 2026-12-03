@@ -32,7 +32,6 @@ RUNTIME_FILES = (
     "ai-settings.js",
     "ai-writing.js",
     "ai-writing-ui.js",
-    "article-cover-placeholder.png",
     "background.js",
     "batch-picker.html",
     "batch-picker.js",
