@@ -13,7 +13,7 @@
 
 ![LaterOn 全屏项目管理与浏览器侧栏](docs/lateron-overview.webp)
 
-这是面向长期个人收藏的维护分支，基于 [gaoyiiiii/LaterOn](https://github.com/gaoyiiiii/LaterOn)。个人版默认保留已读网页，并支持侧栏项目栏横向拖动和位置记忆。
+本项目基于 [gaoyiiiii/LaterOn](https://github.com/gaoyiiiii/LaterOn) 独立开发和维护，面向长期个人收藏。默认保留已读网页，支持批量刷新收藏、用 AI 拟写标题和摘要，以及根据视频字幕整理要点。
 
 ## LaterOn 能做什么
 
@@ -29,7 +29,7 @@ LaterOn 目前通过开发者模式安装，支持 Chrome / Edge 121 及以上�
 
 **从旧版升级**时，建议先在设置里导出备份。把新版解压到原扩展目录，保持 `manifest.json` 的路径不变，在扩展管理页点击“重新加载”，再重新打开侧栏和收藏库。已经直接加载仓库目录的用户，更新源码后重新加载即可。
 
-1. [下载个人版 kano-lateron 分支 ZIP](https://github.com/KONOK-A/LaterOn-KANO/archive/refs/heads/kano-lateron.zip) 并解压。如果已在本机克隆个人版，直接使用仓库目录。
+1. [下载 main 分支 ZIP](https://github.com/KONOK-A/LaterOn-KANO/archive/refs/heads/main.zip) 并解压。如果已在本机克隆仓库，直接使用仓库目录。
 2. 打开 `chrome://extensions/`；Edge 使用 `edge://extensions/`。
 3. 开启右上角的“开发者模式”。
 4. 点击“加载已解压的扩展程序”，选择解压后直接包含 `manifest.json` 的文件夹。
