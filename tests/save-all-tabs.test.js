@@ -117,7 +117,7 @@ const chrome = {
       const tabId = options.target?.tabId;
       if (Array.isArray(options.args)) {
         pills.push({ tabId, items: options.args[0], at: Date.now() - start });
-        return Promise.resolve([{ result: undefined }]);
+        return Promise.resolve([{ result: true }]);
       }
       if (!options.files?.includes("content-metadata.js")) return Promise.resolve([{ result: undefined }]);
       extractionLog.push(tabId);
@@ -195,6 +195,7 @@ vm.createContext(sandbox);
 const start = Date.now();
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "collection-storage.js"), "utf8"), sandbox);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "ai-save.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "page-pills.js"), "utf8"), sandbox);
 vm.runInContext(src, sandbox, { filename: "background.js" });
 
 let failures = 0;
@@ -265,6 +266,7 @@ const check = (label, ok, extra = "") => {
   check("休眠标签被跳过、没有白等", !extractionLog.includes(DISCARDED_ID));
   check("通知全部发到按键那一刻的活动标签页", pills.every((p) => p.tabId === 1));
   const notices = pills.flatMap((p) => p.items.map((item) => item.text));
+  check("旧收藏库的整窗收藏不重复提示侧栏", pills.every(({ items }) => items.every((item) => !item.guide)));
   check("开始、结束和缺少元数据提示仅包含状态与计数", notices.length === 3 && notices[0].includes("12 个标签页") && notices[1].includes("新增 11 篇") && notices[1].includes("移动 1 篇") && notices[2].includes("3 篇"), notices.join(" | "));
   check("网页通知不带项目名、其他标签页标题或网址", notices.every((notice) => !notice.includes("工作") && tabs.every((tab) => !notice.includes(tab.title) && !notice.includes(tab.url))), notices.join(" | "));
   check("收藏库新增 11 条、按标签页顺序排列", addedItems.length === 11 && items[0].title === "文章一", `最上面是「${items[0].title}」`);
@@ -311,9 +313,13 @@ const check = (label, ok, extra = "") => {
   store.leafMoorItems = [];
   store.leafMoorSettings = { askFolderOnBatch: false };
   const createdBefore = windowsCreated.length;
+  const pillsBefore5 = pills.length;
   const direct = await sandbox.saveAllTabsInWindow("shortcut");
   check("直接收藏、不再弹浮层、也不再开窗口", windowsCreated.length === createdBefore && direct.pending !== true, JSON.stringify(direct));
   check("仍然全部放进上次用过的项目", store.leafMoorItems.length === 12 && store.leafMoorItems.every((i) => i.projectId === FOLDER_ID), `${store.leafMoorItems.filter((i) => i.projectId === FOLDER_ID).length}/12`);
+  const batchGuides = pills.slice(pillsBefore5).flatMap(({ items }) => items.filter((item) => item.guide));
+  check("首次整窗收藏只在成功总结上提示一次", batchGuides.length === 1 && /新增 12 篇/.test(batchGuides[0].text) &&
+    /工具栏.*侧栏/.test(batchGuides[0].guide.text) && store.leafMoorTipSaved === true);
 
   // ── 第 6 步：无选择器的批量重复收藏只能补元数据 ──
   console.log("\n── 第 6 步：未明确选择项目时，已收藏的链接保留归属 ──");

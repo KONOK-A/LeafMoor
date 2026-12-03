@@ -1,0 +1,58 @@
+.context-tip-slot[hidden] { display: none; }
+
+.leafmoor-context-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--field-soft);
+  color: var(--field-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.leafmoor-context-tip p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+.leafmoor-context-tip button {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.leafmoor-context-tip button:hover { background: var(--btn-soft-hover); }
+.leafmoor-context-tip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#libraryContextTip { margin: 0 0 14px; }
+.video-context-tip { margin: 8px 0 0; }
+
+/* Preserve card positions while a detail dialog handles a second click. */
+body:has(dialog[open]) :is(#libraryContextTip, #bulkContextTip) { visibility: hidden; }
+
+.bulk-bar:has(#bulkContextTip:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: max-content;
+}
+#bulkContextTip { grid-column: 1 / -1; min-width: 0; }
+#bulkContextTip .leafmoor-context-tip {
+  border-color: rgba(255,255,255,.19);
+  border-inline-start-color: #ffc17b;
+  background: rgba(255,255,255,.08);
+  color: #f7f1e8;
+}
+#bulkContextTip button:hover { background: rgba(255,255,255,.15); }
+
+@media (max-width: 640px) {
+  .bulk-bar:has(#bulkContextTip:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+}

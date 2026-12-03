@@ -77,6 +77,7 @@ vm.runInContext(load("ai-writing.js"), context);
 if (fs.existsSync(path.join(root, "collection-storage.js"))) vm.runInContext(load("collection-storage.js"), context);
 vm.runInContext(load("ai-router.js"), context);
 vm.runInContext(load("ai-save.js"), context);
+vm.runInContext(load("page-pills.js"), context);
 vm.runInContext(load("background.js"), context);
 context.extractTabMetadata = async (tab) => ({
   ...tab, description: "Fixture summary", image: "https://fixture.test/image.png",

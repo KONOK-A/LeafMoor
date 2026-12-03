@@ -85,6 +85,9 @@ let folderDropLine = null;    // 列表里那条「会插到这里」的指示�
 let folderDragBlocked = false; // 这次按下是从「改名输入框 / ⋯ 按钮」上开始的，不能当拖拽
 
 const grid = document.querySelector("#cardGrid");
+const libraryContextTip = document.querySelector("#libraryContextTip");
+const bulkContextTip = document.querySelector("#bulkContextTip");
+const contextHints = window.LeafMoorContextHints;
 const boardGrid = document.querySelector("#boardGrid");
 const empty = document.querySelector("#emptyState");
 const countText = document.querySelector("#countText");
@@ -1471,6 +1474,7 @@ function syncViewUI() {
   const selectButton = document.querySelector("#selectMode");
   if (selectButton) selectButton.hidden = board;
   if (board && selectMode) setSelectMode(false);
+  if (board) contextHints?.clear("library");
   syncAIReviewControls();
 }
 
@@ -2130,6 +2134,7 @@ itemDetails.addEventListener("click", (event) => {
     (event.detail === 2 || event.timeStamp - first.time <= 350);
   if (doubleClick || event.target.closest(".detail-open")) {
     event.preventDefault();
+    if (doubleClick) contextHints?.complete("library");
     const item = items.find((entry) => entry.id === detailItemId);
     itemDetails.close();
     if (item && !isTabPack(item)) void openItem(item);
@@ -3108,6 +3113,18 @@ function updateSelectionUI() {
     setText(fillXPostsButton, tr(fillingXPosts ? "xPostFilling" : "xPostFill"));
   }
   syncAIReviewControls(selection);
+  if (contextHints) {
+    if (!grid.hidden && !selectMode && visibleItems.some(item => !isTabPack(item))) {
+      contextHints.show("library", libraryContextTip, () => document.querySelector("#selectMode"));
+    } else {
+      contextHints.clear("library");
+    }
+    if (selectMode && hasPages) {
+      contextHints.show("bulk", bulkContextTip, () => document.querySelector("#bulkDone"));
+    } else {
+      contextHints.clear("bulk");
+    }
+  }
 }
 
 async function bulkFillXPosts() {

@@ -48,12 +48,13 @@ function database(records) {
   };
 }
 
-function fixture({ initial = video, subtitles = track, complete, state, records, revision = 3 } = {}) {
+function fixture({ initial = video, subtitles = track, complete, state, records, revision = 3, cachedCaptions = false } = {}) {
   const store = state || { [itemKey]: [structuredClone(initial)], [generationKey]: generation };
   const db = records || new Map();
   const requests = [];
   const seeks = [];
   const reads = [];
+  const materials = [];
   const listeners = [[], []];
   const alarms = new Map();
   let tail = Promise.resolve();
@@ -92,6 +93,7 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
     LeafMoorAIModel: {
       getConfig: async () => config,
       blocked: item => Boolean(item.aiExcluded),
+      liveBodyAllowed: (item, settings) => settings.bodyMode !== "listed" || settings.bodyDomains.includes(new URL(item.url).hostname),
       sanitizeText: (value, limit) => value.trim().slice(0, limit),
       async deepCompletion(_, payload) {
         requests.push(payload);
@@ -105,12 +107,23 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
       identity(url) { return url?.startsWith("https://www.youtube.com/watch?v=") ? "youtube:" + url.split("=")[1] : ""; },
       async seek(item, seconds) { seeks.push({ itemId: item.id, seconds }); return { ok: true }; }
     },
-    LeafMoorMaterials: { collect: async () => ({ captions: subtitles }) }
+    LeafMoorMaterials: {
+      async collect() {
+        materials.push("collect");
+        return { captions: subtitles };
+      }
+    },
+    LeafMoorMaterialCache: {
+      async hasCaptions(item, currentGeneration) {
+        materials.push([item.id, currentGeneration]);
+        return cachedCaptions;
+      }
+    }
   });
   for (const script of ["ai-writing.js", "deep-summary.js"]) vm.runInContext(read(script), sandbox, { filename: script });
   const api = sandbox.LeafMoorDeep;
   const handle = (action, payload) => api.handle({ type: "AI_DEEP_" + action, itemId: initial.id, generation, ...payload });
-  return { api, handle, config, store, requests, seeks, reads, alarms, records: db, write: chrome.storage.local.set,
+  return { api, handle, config, store, requests, seeks, reads, alarms, materials, records: db, write: chrome.storage.local.set,
     async start(payload) {
       const prepared = await handle("PREPARE");
       assert.equal(prepared.success, true);
@@ -127,6 +140,24 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
     }
   };
 }
+
+test("checking for known subtitles only inspects cache availability when requested", async () => {
+  const h = fixture({ cachedCaptions: true });
+  assert.equal((await h.handle("GET")).captionsAvailable, undefined);
+  assert.equal(h.materials.length, 0);
+  const result = await h.handle("GET", { includeCaptionAvailability: true });
+  assert.equal(result.captionsAvailable, true);
+  assert.deepEqual(h.materials, [[video.id, generation]]);
+  assert.equal(h.requests.length, 0);
+  h.config.bodyMode = "listed";
+  h.config.bodyDomains = [];
+  assert.equal((await h.handle("GET", { includeCaptionAvailability: true })).captionsAvailable, false);
+  assert.equal(h.materials.length, 1, "excluded local material must not trigger a cache lookup");
+  h.config.bodyMode = "all";
+  h.config.enabled = false;
+  assert.equal((await h.handle("GET", { includeCaptionAvailability: true })).captionsAvailable, false);
+  assert.equal(h.materials.length, 1);
+});
 
 test("the cold worker checks only the current job and rejects empty captions without a provider call", async () => {
   const h = fixture({ subtitles: null });

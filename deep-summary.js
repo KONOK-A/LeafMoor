@@ -477,13 +477,17 @@
     identity: record.identity, coverage: record.coverage, highlights: record.highlights, createdAt: record.createdAt
   });
 
-  async function get({ itemId, generation, includeFields }) {
+  async function get({ itemId, generation, includeFields, includeCaptionAvailability }) {
     const { item, generation: current } = await readCollection(itemId);
     if (!validTarget(item) || current !== generation) return failure("STALE");
     const record = await getRecord(item.videoSummaryId);
     const status = await currentStatus();
     const job = status?.itemId === item.id && status.generation === generation ? status : null;
     const config = await model().getConfig().catch(() => null);
+    const ready = Boolean(configReady(config) && !model().blocked(item, config));
+    const canIntroduce = includeCaptionAvailability === true && ready && !record && !job &&
+      model().liveBodyAllowed(item, config);
+    const captionsAvailable = canIntroduce && await globalThis.LeafMoorMaterialCache?.hasCaptions(item, generation);
     const itemFields = includeFields === true ? {
       id: item.id, title: item.title, description: writing().description(item), titleEdited: item.titleEdited,
       descriptionEdited: item.descriptionEdited, aiWriting: item.aiWriting, originalMetadata: item.originalMetadata,
@@ -491,7 +495,8 @@
     } : null;
     return success({
       ...(itemFields && { item: itemFields }),
-      ready: Boolean(configReady(config) && !model().blocked(item, config)),
+      ready,
+      ...(includeCaptionAvailability === true && { captionsAvailable: captionsAvailable === true }),
       record: matchesRecord(record, item) ? publicRecord(record) : null, job,
       canUndo: matchesRecord(record, item) && record.undo?.generation === generation && matching(item, record.undo.ref)
     });

@@ -4,7 +4,7 @@ importScripts(
   "page-content.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
   "x-post.js", "x-post-save.js", "collection-backup.js", "tab-pack-background.js",
   "ai-model.js", "ai-body.js", "captions.js", "material-cache.js", "materials.js",
-  "ai-jobs.js", "deep-summary.js", "refresh.js", "ai-router.js", "ai-save.js"
+  "ai-jobs.js", "deep-summary.js", "refresh.js", "ai-router.js", "ai-save.js", "page-pills.js"
 );
 const workerStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 const normalizeUrl = LeafMoorUrl.normalize;
@@ -529,7 +529,7 @@ async function quickSave(tab, source = "shortcut") {
     : saved.duplicated
       ? (en ? "This page is already added" : "这个网页已经添加过了")
       : (en ? "Page added" : "已添加网页");
-  await notifyTab(tab, message);
+  await notifyTab(tab, message, "", saved.firstPage && source !== "panel" ? generation : undefined);
   // 把结果回传，好让侧边栏 / 工具栏小窗口的按钮显示正确的字样。
   return {
     ok: true, duplicated: !!saved.duplicated, refreshed: !!saved.refreshed, updated: !!saved.updated,
@@ -591,10 +591,10 @@ async function reportFailure(error) {
 }
 
 // 在页面上弹「药丸」通知：显示在右上角（工具栏图标正下方）。
-// messages 支持两种写法：纯文本，或 { text, kind }。
+// messages 支持纯文本和带类型或引导的通知。
 // kind="skip" 显示为灰色的次要提示；kind="move" 显示为橙色的「已搬家」提示。
 // 逐条收藏时会一次弹一条，这里限制同屏最多 6 条，超出就让最早的先退场。
-async function showPagePills(tabId, messages) {
+async function showPagePills(tabId, messages, expectedUrl) {
   const list = (messages || [])
     .map((item) => (typeof item === "string" ? { text: item, kind: "" } : item))
     .filter((item) => item && item.text);
@@ -606,39 +606,12 @@ async function showPagePills(tabId, messages) {
   const en = await usesEnglish();
 
   await ensureTranslationCss(tabId);
-  await chrome.scripting.executeScript({
+  const [injection] = await chrome.scripting.executeScript({
     target: { tabId },
-    func: (items, extra, overflowText) => {
-      const hostId = "leafmoor-pill-stack";
-      let host = document.getElementById(hostId);
-      if (!host) {
-        host = document.createElement("div");
-        host.id = hostId;
-        document.documentElement.appendChild(host);
-      }
-      const MAX_STACK = 6;
-      const all = extra > 0 ? [...items, { text: overflowText, kind: "" }] : [...items];
-      all.forEach((item, index) => {
-        const pill = document.createElement("div");
-        pill.className = "leafmoor-pill";
-        if (item.kind) pill.classList.add(`is-${item.kind}`);
-        pill.textContent = item.text;
-        host.appendChild(pill);
-        while (host.childElementCount > MAX_STACK) host.firstElementChild.remove();
-        const hide = () => {
-          pill.classList.add("is-out");
-          window.setTimeout(() => {
-            pill.remove();
-            if (!host.childElementCount) host.remove();
-          }, 260);
-        };
-        const delay = index * 90;
-        window.setTimeout(() => pill.classList.add("is-in"), 30 + delay);
-        window.setTimeout(hide, 2800 + delay);
-      });
-    },
-    args: [shown, overflow, en ? `${overflow} more added` : `还有 ${overflow} 篇已添加`]
+    func: globalThis.LeafMoorPagePills.render,
+    args: [shown, overflow, en ? `${overflow} more added` : `还有 ${overflow} 篇已添加`, expectedUrl || ""]
   });
+  return injection?.result === true;
 }
 
 // 判断一条已有收藏的文案是不是「没意义的占位值」——空、或者只是站点通用名
@@ -826,12 +799,13 @@ async function saveItem(item, options = {}) {
     if (incognito) normalized.aiExcluded = true;
     else globalThis.LeafMoorXSave?.remember(normalized, item.xPost);
     if (!incognito && item.githubText) normalized.githubText = item.githubText;
+    const firstPage = !items.length && !incognito;
     items.unshift(normalized);
     const aiEntries = entry && !normalized.aiExcluded ? [LeafMoorAISave.entry(normalized, entry.tab, entry.meta, "organize")] : [];
     const aiSkipped = await LeafMoorAISave.commit(items, aiEntries, generation);
     if (entry) globalThis.LeafMoorAISave?.warm?.(normalized, entry.tab, entry.meta, generation);
 
-    return { ok: true, item: normalized, updated: false, duplicated: false, aiSkipped };
+    return { ok: true, item: normalized, updated: false, duplicated: false, aiSkipped, firstPage };
   });
   if (!options.silent && !saved.duplicated) {
     const title = saved.aiSkipped ? LeafMoorAISave.skippedNotice(saved.aiSkipped, await usesEnglish()) : undefined;
@@ -1097,12 +1071,21 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
 }
 
 // 网页通知只包含状态和数量，并且只发给原来的标签页。
-async function notifyTab(source, text, kind = "") {
+async function notifyTab(source, text, kind = "", guideGeneration) {
   if (source?.id == null || !isWebUrl(source.url)) return;
   try {
     const tab = await chrome.tabs.get(source.id);
     if (tab?.url === source.url && tab.windowId === source.windowId) {
-      await showPagePills(tab.id, [{ text, kind }]);
+      const item = { text, kind };
+      if (guideGeneration !== undefined && !tab.incognito && tab.active && !tab.pendingUrl) {
+        try {
+          item.guide = await LeafMoorPagePills.firstSaveGuide(guideGeneration);
+          if (!item.guide) delete item.guide;
+        } catch {}
+      }
+      if (await showPagePills(tab.id, [item], source.url) && item.guide) {
+        await workerStore.set({ leafMoorTipSaved: true });
+      }
     }
   } catch {
     // 原标签页已关闭、已导航或不允许注入时，保留扩展角标反馈。
@@ -1113,9 +1096,10 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
   generation ??= await getCollectionGeneration();
   const en = await usesEnglish();
   const stage = (patch) => recordDiag({ lastTrigger: source, lastStageAt: Date.now(), ...patch }, generation);
-  const notify = (text, kind = "") => notifyTab(notifySource, text, kind);
+  const notify = (text, kind = "", guideGeneration) => notifyTab(notifySource, text, kind, guideGeneration);
   const single = tabs.length === 1;
   let added = 0;
+  let firstPage = false;
   let duplicated = 0;
   let movedCount = 0;
   let enriched = 0;
@@ -1136,6 +1120,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
         const stored = await workerStore.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
         if ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return null;
         const items = stored[STORAGE_KEY] || [];
+        const wasEmpty = items.length === 0;
         const targetProject = (stored[PROJECTS_KEY] || []).find((project) => project.id === projectId && !project.archived);
         const target = targetProject?.id || null;
         const shouldAssign = explicit && (!projectId || !!target);
@@ -1189,6 +1174,9 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
           committed.push({ duplicated: false, incomplete: isIncomplete(record), item: record, offset });
         }
         const skipped = changed ? await LeafMoorAISave.commit(items, aiEntries, generation, aiBatch) : 0;
+        if (wasEmpty && committed.some(({ duplicated, offset }) => !duplicated && !slice[offset].incognito)) {
+          firstPage = true;
+        }
         for (const { item, offset } of committed) {
           if (item) globalThis.LeafMoorAISave?.warm?.(item, slice[offset], metadata[offset], generation);
         }
@@ -1226,7 +1214,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
     if (movedCount) parts.push(en ? `${movedCount} moved` : `移动 ${movedCount} 篇`);
     if (stayed) parts.push(en ? `${stayed} already added` : `${stayed} 篇已添加过`);
     if (enriched) parts.push(en ? `${enriched} updated` : `更新 ${enriched} 篇信息`);
-    await notify(parts.join(en ? " · " : "，"));
+    await notify(parts.join(en ? " · " : "，"), "", firstPage && source !== "panel" ? generation : undefined);
     if (!single && degraded > 0) await notify(en ? `${degraded} saves have no cover or summary` : `有 ${degraded} 篇没有封面或摘要`, "skip");
 
     await stage({

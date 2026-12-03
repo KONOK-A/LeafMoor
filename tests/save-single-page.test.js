@@ -90,7 +90,7 @@ const chrome = {
       const tabId = options.target?.tabId;
       if (Array.isArray(options.args)) {
         pills.push({ tabId, items: options.args[0] });
-        return Promise.resolve([{ result: undefined }]);
+        return Promise.resolve([{ result: true }]);
       }
       if (!options.files?.includes("content-metadata.js")) return Promise.resolve([{ result: undefined }]);
       const target = tabId === 2 ? { ...tab, url: DUP_URL, title: "早就收藏过的一篇" } : tab;
@@ -156,6 +156,7 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "collection-storage.js"), "utf8"), sandbox);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "ai-save.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "page-pills.js"), "utf8"), sandbox);
 vm.runInContext(src, sandbox, { filename: "background.js" });
 
 let failures = 0;
@@ -170,6 +171,7 @@ const check = (label, ok, extra = "") => {
   const defaultResult = await sandbox.quickSave(tab, "shortcut");
   check("没有设置记录时不弹项目选择", !defaultResult?.pending && windowsCreated.length === 0, JSON.stringify(defaultResult));
   check("默认直接收藏进等待整理", store.leafMoorItems.some((i) => i.url === PAGE_URL && !i.projectId));
+  check("旧收藏库不重复提示侧栏", pills.every(({ items }) => items.every((item) => !item.guide)) && !store.leafMoorTipSaved);
   store.leafMoorItems = store.leafMoorItems.filter((i) => i.url !== PAGE_URL);
   pills.length = 0;
 
@@ -314,6 +316,47 @@ const check = (label, ok, extra = "") => {
   const pillRule = /\.toast\.pill-toast\s*\{[\s\S]*?\}/.exec(libraryCss)?.[0] || "";
   check("药丸复用右上角位置与圆角样式", /top:\s*18px/.test(pillRule) && /right:\s*18px/.test(pillRule) && /border-radius:\s*999px/.test(pillRule), pillRule.replace(/\s+/g, " ").slice(0, 180));
   check("药丸复用成功通知的绿色对勾", /\.toast\.pill-toast::before[\s\S]*content:\s*"✓"[\s\S]*#4fe2b5/.test(libraryCss));
+
+  console.log("\n── 第 10 步：首次保存后的侧栏指引 ──");
+  store.leafMoorSettings = { language: "en" };
+  store.leafMoorItems = [];
+  delete store.leafMoorTipSaved;
+  await sandbox.quickSave(tab, "menu");
+  const firstNotice = pills.at(-1).items[0];
+  check("首次保存保留成功反馈，并用当前语言说明工具栏入口",
+    firstNotice.text === "Page added" && /browser toolbar/.test(firstNotice.guide?.text) && firstNotice.guide.dismiss === "Dismiss tip");
+  check("提示只携带通用文字，看到后记为已提示",
+    !JSON.stringify(firstNotice).includes(PAGE_URL) && !JSON.stringify(firstNotice).includes(tab.title) && store.leafMoorTipSaved === true);
+  store.leafMoorItems = [];
+  await sandbox.quickSave(tab, "shortcut");
+  check("已有已提示标记时，即使再次从空库保存也不重复", !pills.at(-1).items[0].guide);
+  delete store.leafMoorTipSaved;
+  await sandbox.quickSave(tab, "shortcut");
+  check("重复收藏不消耗说明机会", !pills.at(-1).items[0].guide && !store.leafMoorTipSaved);
+
+  for (const [label, settings, source, incognito] of [
+    ["设置关闭情境提示", { contextualTips: false }, "shortcut", false],
+    ["在侧栏点击收藏", {}, "panel", false],
+    ["在隐身标签收藏", {}, "shortcut", true]
+  ]) {
+    store.leafMoorSettings = settings;
+    store.leafMoorItems = [];
+    tab.incognito = incognito;
+    await sandbox.quickSave(tab, source);
+    check(label, pills.at(-1).items[0].text === "已添加网页" && !pills.at(-1).items[0].guide && !store.leafMoorTipSaved);
+  }
+  delete tab.incognito;
+
+  store.leafMoorSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
+  store.leafMoorItems = [];
+  store.leafMoorDiag = {};
+  const guidedPicker = await sandbox.quickSave(tab, "shortcut");
+  check("首次单篇使用选择器时确认前不提示侧栏", guidedPicker.pending && !store.leafMoorTipSaved);
+  await sendFromPage({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
+  await waitForDone();
+  const guidedResult = pills.at(-1).items[0];
+  check("项目选择器确认并成功保存后才提示侧栏", guidedResult.text === "新增 1 篇" &&
+    /工具栏.*侧栏/.test(guidedResult.guide?.text) && store.leafMoorTipSaved === true);
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);
   if (failures) process.exitCode = 1;

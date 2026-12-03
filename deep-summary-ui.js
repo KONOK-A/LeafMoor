@@ -67,6 +67,7 @@
     const state = mounts.get(host);
     if (!state) return;
     clearTimeout(state.timer);
+    if (state.tips) state.tips.clear("video");
     mounts.delete(host);
     host.replaceChildren();
   }
@@ -82,6 +83,7 @@
       return;
     }
     const state = { itemId: item.id, generation, url: item.url, summaryId: item.videoSummaryId };
+    if (!editor && host.id === "detailVideoNotes") state.tips = window.LeafMoorContextHints;
     const target = { itemId: item.id, generation };
     mounts.set(host, state);
     const section = make("section", "lod-deep");
@@ -90,6 +92,11 @@
     const status = make("p", "lod-deep-status");
     status.setAttribute("role", "status");
     section.append(notesArea, controls, status);
+    const tipHost = state.tips && make("div", "context-tip-slot video-context-tip");
+    if (tipHost) {
+      tipHost.hidden = true;
+      section.append(tipHost);
+    }
     host.hidden = true;
     host.replaceChildren(section);
     let details;
@@ -168,13 +175,22 @@
         const next = controls.querySelector('[data-deep-action="' + focusedAction + '"]') || controls.querySelector("button");
         next?.focus({ preventScroll: true });
       }
+      if (state.tips && current?.captionsAvailable && current.ready && !current.record && !job) {
+        state.tips.show("video", tipHost, () => controls.querySelector('[data-deep-action="prepare"]'));
+      } else {
+        state.tips?.clear("video");
+      }
     }
 
     async function load() {
-      const result = await send("AI_DEEP_GET", { ...target, ...(editor && { includeFields: true }) });
+      const includeCaptionAvailability = state.tips && await state.tips.wants("video");
+      if (!mounted()) return;
+      const result = await send("AI_DEEP_GET", { ...target, ...(editor && { includeFields: true }),
+        ...(includeCaptionAvailability && { includeCaptionAvailability: true }) });
       if (!mounted()) return;
       if (result?.success) {
         current = result;
+        if (current.record || current.job) state.tips?.complete("video");
         if (editor && result.item && result.item.videoSummaryId !== state.summaryId) {
           state.summaryId = result.item.videoSummaryId;
           onFieldsChanged?.(result.item);
@@ -212,6 +228,7 @@
     async function prepare() {
       if (busy) return;
       if (editor && canStart && !canStart()) { report(t("saveFirst")); return; }
+      window.LeafMoorContextHints?.complete("video");
       busy = true;
       report(t("inspect"));
       try {

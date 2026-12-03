@@ -35,12 +35,12 @@
     return opening;
   }
 
-  async function transact(action, fallback) {
+  async function transact(action, fallback, mode = "readwrite") {
     if (typeof indexedDB === "undefined") return fallback;
     try {
       if (globalThis.LeafMoorStorage) await globalThis.LeafMoorStorage.ready();
       const db = await open();
-      const tx = db.transaction(["entries", "contents", "meta"], "readwrite");
+      const tx = db.transaction(["entries", "contents", "meta"], mode);
       const settled = new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
         tx.onabort = () => reject(tx.error || new Error("Cache transaction aborted"));
@@ -104,6 +104,16 @@
   // Keep separately acquired text, captions and images independent. A late response
   // must not replace a newer refresh or erase material collected by another task.
   const parts = ["text", "captions", "images"];
+
+  function hasCaptions(item, generation) {
+    if (!item?.id) return Promise.resolve(false);
+    return transact(async stores => {
+      const entry = await result(stores.entries.get(key(item, generation) + ":captions"));
+      // Read cache metadata and the key only. Subtitle text and images can be large.
+      return Boolean(entry?.usedAt > Date.now() - TTL &&
+        await result(stores.contents.getKey(entry.fingerprint)) !== undefined);
+    }, false, "readonly");
+  }
 
   function get(item, generation) {
     if (!item?.id) return Promise.resolve(null);
@@ -194,5 +204,5 @@
     });
   }
 
-  globalThis.LeafMoorMaterialCache = { get, put, invalidate, clear, prune };
+  globalThis.LeafMoorMaterialCache = { get, put, invalidate, clear, prune, hasCaptions };
 })();

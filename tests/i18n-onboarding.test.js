@@ -24,9 +24,10 @@ assert.deepStrictEqual(
   Object.keys(dictionaries["zh-CN"]).sort(),
   "中英文词典必须包含完全相同的词条"
 );
-assert.strictEqual(dictionaries["zh-CN"].guideStepSaveTitle, "一键添加，随时继续浏览");
-assert.strictEqual(dictionaries["zh-CN"].guideStepReadTitle, "全屏管理，侧栏继续浏览");
-assert.match(dictionaries["zh-CN"].guideStepReadHint, /30 天后自动清除/);
+assert.match(dictionaries["zh-CN"].guideWelcomeHint, /默认保留/);
+assert.match(dictionaries["zh-CN"].guideReadHint, /单击.*详情.*双击.*打开.*侧栏.*单击/);
+assert.match(dictionaries.en.guideWelcomeHint, /kept by default/);
+assert.match(dictionaries.en.guideReadHint, /click.*details.*double-click.*side panel/i);
 
 const libraryHtml = read("library.html");
 const sidepanelHtml = read("sidepanel.html");
@@ -41,6 +42,7 @@ assert.match(libraryHtml, /data-i18n="allProjectsOverview"/);
 assert.strictEqual(dictionaries["zh-CN"].allProjectsOverview, "全部项目");
 assert.strictEqual(dictionaries.en.allProjectsOverview, "All projects");
 assert.match(settingsHtml, /id="replayOnboarding"/);
+assert.match(settingsHtml, /data-setting="contextualTips"/);
 assert.match(read("settings.js"), /getURL\("library\.html"\)[^\n]*\?guide=1/);
 
 const manifest = JSON.parse(read("manifest.json"));
