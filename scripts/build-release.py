@@ -36,6 +36,7 @@ RUNTIME_FILES = (
     "background.js",
     "batch-picker.html",
     "batch-picker.js",
+    "bilibili.js",
     "boot.js",
     "collection-backup.js",
     "collection-storage.js",

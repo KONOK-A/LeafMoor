@@ -6,6 +6,7 @@ const vm = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "ai-model.js"), "utf8");
+const biliSource = fs.readFileSync(path.join(__dirname, "..", "bilibili.js"), "utf8");
 const xPostSource = fs.readFileSync(path.join(__dirname, "..", "x-post.js"), "utf8");
 const plain = value => JSON.parse(JSON.stringify(value));
 const sample = { url: "https://news.example.com/article?private_query=secret#anchor", title: "Banana bread", description: "Recipe" };
@@ -42,6 +43,7 @@ function harness({ indexedDB = fakeIndexedDB(), failStorage = false, shortTimeou
       return fixtureFetch();
     }
   });
+  vm.runInContext(biliSource, context);
   vm.runInContext(xPostSource, context);
   vm.runInContext(source, context);
   const model = context.LaterOnAIModel;
@@ -452,6 +454,26 @@ test("quick writing spends a request only when the unprotected fields have evide
   const partial = await write(["title", "description"]);
   assert.equal(partial.writing.title, "Rollup 指南");
   assert.equal(partial.needsSummaryEvidence, true);
+});
+
+test("Bilibili writing uses one copy of the video intro and keeps distinct notes", async () => {
+  const h = harness();
+  const config = await activate(h);
+  const item = { url: "https://www.bilibili.com/video/BV1example/", title: "整理笔记", description: "用 Git 管理笔记。" };
+  const body = item.description + "先按主题建目录，再逐次记录修改。";
+  h.mockFetch(() => writingResponse({ title: "用 Git 管理笔记", description: body }));
+  const write = page => h.model.classify(config, page, [], body, undefined, { write: true, manual: true, bodySource: "live" });
+  assert.equal((await write(item)).writing.description, body);
+  const [instructions, input] = h.calls.at(-1).payload.messages;
+  assert.match(instructions.content, /Bilibili video/);
+  assert.match(instructions.content, /Base the summary only on page\.body/);
+  assert.equal(JSON.parse(input.content).page.summary, "");
+  assert.equal(JSON.parse(input.content).page.body, body.normalize("NFKC"));
+  const notes = "个人笔记里还记录了分支整理步骤。";
+  await write({ ...item, description: notes });
+  assert.equal(JSON.parse(h.calls.at(-1).payload.messages[1].content).page.summary, notes);
+  await write({ ...item, url: sample.url });
+  assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /Bilibili video/);
 });
 
 test("X drafts can summarize a short post even if the saved title or summary repeats it", async () => {

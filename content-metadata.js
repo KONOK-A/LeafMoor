@@ -418,8 +418,11 @@ function extractPageMetadataForShortcut() {
   // 抖音例外：它的「正文文案」其实就是标题（h1），页面上并不存在独立的简介；
   // 而通用的 `.desc` 选择器实测会命中**合集里下一集**的文案（抓回来是错的），
   // 所以抖音不做正文扫描，宁可如实显示「暂无摘要」，也不填一段别的视频的文案。
-  const allowBodyDescription = !isDouyin;
-  let description = metaDescriptions.find(usableSummary) || "";
+  const biliVideo = globalThis.LaterOnBili?.videoId(location.href);
+  const allowBodyDescription = !isDouyin && !biliVideo;
+  let description = biliVideo
+    ? globalThis.LaterOnBili.descriptionFromDocument(document, location.href)
+    : metaDescriptions.find(usableSummary) || "";
   if (!description && allowBodyDescription) {
     const nodes = document.querySelectorAll("article p, main p, p");
     const count = Math.min(nodes.length, PARAGRAPH_LIMIT);

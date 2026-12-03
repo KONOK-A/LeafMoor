@@ -17,6 +17,7 @@ const { JSDOM } = require("jsdom");
 const ROOT = path.join(__dirname, "..");
 const BACKGROUND = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
 const PAGE_SCRIPT = fs.readFileSync(path.join(ROOT, "content-metadata.js"), "utf8");
+const BILI_SCRIPT = fs.readFileSync(path.join(ROOT, "bilibili.js"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -72,6 +73,7 @@ function runExtractor(html, url) {
   const dom = new JSDOM(html, { url, runScripts: "outside-only" });
   installFakeSizes(dom);
   const context = dom.getInternalVMContext ? dom.getInternalVMContext() : vm.createContext(dom.window);
+  vm.runInContext(BILI_SCRIPT, context);
   vm.runInContext(EXTRACTOR_SOURCE, context);
   const result = vm.runInContext("extractPageMetadataForShortcut()", context);
   return { result, dom };
@@ -235,8 +237,13 @@ console.log("\n=== 九、重复收藏时会不会修好坏掉的旧记录 ===");
     .map((name) => extractFunctionSource(BACKGROUND, name))
     .join("\n");
   const { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise } = new Function(
-    `${constFree}\nreturn { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise };`
+    `${BILI_SCRIPT}\n${constFree}\nreturn { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise };`
   )();
+
+  const video = { url: "https://www.bilibili.com/video/BV1test/", description: "旧分享文案" };
+  check("重复收藏 B 站视频会更新旧简介", mergeDuplicateMetadata(video, { description: "真实简介" }) && video.description === "真实简介");
+  video.descriptionEdited = true;
+  check("重复收藏保留手写简介", !mergeDuplicateMetadata(video, { description: "另一段" }) && video.description === "真实简介");
 
   const staleYouTube = {
     title: "YouTube",
@@ -584,6 +591,17 @@ console.log("\n=== 十七、标题抓取（og 缺失 / 陈旧 / 写成平台名�
 <meta property="og:site_name" content="哔哩哔哩">
 </head><body><h1 class="video-title">为什么 AI 写的东西一眼就能看出来？我做了个去AI味技能</h1></body></html>`;
   const m = runExtractor(BILI_HTML, "https://www.bilibili.com/video/BV1").result;
+  const noise = ", 视频播放量 159848、弹幕量 96、点赞数 11083、投硬币枚数 5273、收藏人数 7383、转发人数 255, 视频作者 示例, 作者简介 示例，相关视频：无关教程";
+  const meta = `<meta property="og:description" content="分享摘要${noise}">`;
+  const videoUrl = "https://www.bilibili.com/video/BV1example/?p=2";
+  const intro = '<div id="v_desc"><div class="basic-desc-info"><span class="desc-info-text">课程简介<br>练习</span><a>素材</a><button>展开</button></div><span>字幕制作者</span></div>';
+  check("B 站优先使用完整视频简介并保留换行和链接文字",
+    runExtractor(meta + intro, videoUrl).result.description === "课程简介\n练习素材");
+  check("B 站仅有分享标签时去掉整段平台尾注", runExtractor(meta, videoUrl).result.description === "分享摘要");
+  check("没有视频简介时跳过推荐和评论", runExtractor(
+    `<meta name="description" content="-${noise}"><p>${"推荐和评论".repeat(30)}</p>`, videoUrl
+  ).result.description === "");
+  check("B 站专栏沿用一般网页规则", runExtractor(meta, "https://www.bilibili.com/read/cv123").result.description === "分享摘要" + noise);
   check(
     "B 站型页面：用 h1.video-title 拿到干净标题",
     m.title === "为什么 AI 写的东西一眼就能看出来？我做了个去AI味技能",

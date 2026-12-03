@@ -54,6 +54,7 @@ function grabConst(source, name) {
 
 const PAGE_SOURCE = grabFunction(PAGE_SCRIPT, "extractPageMetadataForShortcut");
 const BACKGROUND_SOURCE = [
+  fs.readFileSync(path.join(ROOT, "bilibili.js"), "utf8"),
   grabConst(BACKGROUND, "EXTRACT_TIMEOUT_MS"),
   grabConst(BACKGROUND, "DOUYIN_SETTLE_MS"),
   grabConst(BACKGROUND, "DOUYIN_POLL_MS"),
@@ -181,6 +182,12 @@ async function extractWith(setup) {
 }
 
 (async () => {
+  {
+    const tab = { ...baseTab, url: "https://www.bilibili.com/video/BV1example/", discarded: true };
+    const serverHtml = `<meta content="Git's basic workflow, 视频播放量 123、弹幕量 4、点赞数 5，相关视频：无关内容" property="og:description">`;
+    const { result } = await extractWith({ tab, serverHtml });
+    check("休眠的 B 站标签只保留简介并保留英文撇号", result.description === "Git's basic workflow", result.description);
+  }
   console.log("\n侧栏预览合并同页请求，不访问服务器");
   {
     const { sandbox, state } = makeSandbox({ injected: pageMeta, serverHtml: SERVER_HTML, tab: baseTab });

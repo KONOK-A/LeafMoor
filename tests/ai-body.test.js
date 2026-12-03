@@ -24,6 +24,13 @@ const publicArticle = `<title>Field notes</title><main><article id="reading"><p>
   <p hidden>HIDDEN-CONTENT</p><p style="display:none">HIDDEN-CONTENT</p><span aria-hidden="true">HIDDEN-CONTENT</span>
   <form><label>HIDDEN-CONTENT<textarea>HIDDEN-CONTENT</textarea></label></form><script>HIDDEN-CONTENT</script>
   <iframe src="https://images.example.com/resource">HIDDEN-CONTENT</iframe></article></main>`;
+const biliUrl = "https://www.bilibili.com/video/BV1uQ8E6LE6G/";
+const biliItem = { ...item, url: biliUrl };
+const biliDescription = "用实例演示怎样辨认写作中的重复表达，并通过调整句式让正文更自然。";
+const biliDescriptionLimit = "图".repeat(5999);
+const longBiliDescription = biliDescriptionLimit + "🐦与更多内容";
+const biliRecommendations = `<main><article><p>相关推荐 ${firstParagraph.repeat(15)}</p>
+  <p>评论区 ${secondParagraph.repeat(15)}</p></article></main>`;
 
 function response(body = publicArticle, options = {}) {
   const reply = new Response(body, { status: options.status || 200, headers: { "Content-Type": "text/html; charset=utf-8", ...options.headers } });
@@ -31,14 +38,14 @@ function response(body = publicArticle, options = {}) {
   return reply;
 }
 
-function browser(t, markup = article) {
-  const dom = new JSDOM(`<!doctype html><title>Observations</title>${markup}`, { url, runScripts: "outside-only" });
+function browser(t, markup = article, pageUrl = url) {
+  const dom = new JSDOM(`<!doctype html><title>Observations</title>${markup}`, { url: pageUrl, runScripts: "outside-only" });
   const { window } = dom;
   t.after(() => window.close());
   window.navigation = { currentEntry: { id: tabRef.navigationEntryId }, transition: null };
   window.fetch = () => assert.fail("Extraction must avoid network requests");
   const state = {
-    tab: { ...sourceTab }, documentId: tabRef.documentId, frameId: 0, injections: [], reads: [], queries: 0,
+    tab: { ...sourceTab, url: pageUrl }, documentId: tabRef.documentId, frameId: 0, injections: [], reads: [], queries: 0,
     fetches: [], creates: 0, closes: 0, messages: 0, hasOffscreen: false, supportsAddressSpace: true,
     brands: [{ brand: "Chromium", version: "158" }],
     respond: () => response()
@@ -67,7 +74,7 @@ function browser(t, markup = article) {
       this.cssRules = style.sheet.cssRules;
       style.remove();
     };
-    for (const file of ["vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
+    for (const file of ["bilibili.js", "vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
     return {
       url: getURL("ai-body-offscreen.html"),
       postMessage(data, ports) {
@@ -145,6 +152,7 @@ function browser(t, markup = article) {
       }
     }
   });
+  vm.runInContext(read("bilibili.js"), context, { filename: "bilibili.js" });
   vm.runInContext(read("x-post.js"), context, { filename: "x-post.js" });
   vm.runInContext(read("x-post-save.js"), context, { filename: "x-post-save.js" });
   vm.runInContext(read("ai-model.js"), context, { filename: "ai-model.js" });
@@ -291,6 +299,48 @@ test("short public articles reach the writing model's evidence check", async t =
   const result = await forWriting(item, null, defaults);
   assert.equal(result.source, "public");
   assert.match(result.text, /批量烘焙贴图/);
+});
+
+test("writing reads only the live Bilibili description and rechecks the video document", async t => {
+  const markup = `<link rel="canonical" href="${biliUrl}">
+    <div id="v_desc"><span class="basic-desc-info">${biliDescription}</span></div>${biliRecommendations}`;
+  const { window, state, forWriting } = browser(t, markup, biliUrl);
+  const live = { ...defaults, autoWrite: false, bodyDomains: ["www.bilibili.com"] };
+  const ref = { ...tabRef, url: biliUrl };
+  assert.deepEqual({ ...await forWriting(biliItem, ref, live) }, { text: biliDescription, source: "live" });
+  assert.deepEqual(Array.from(state.injections[0].files), ["bilibili.js", "content-ai-body.js"]);
+  const before = state.injections.length;
+  assert.deepEqual({ ...await forWriting(biliItem, ref, { ...live, excludedDomains: ["bilibili.com"] }) }, metadata);
+  assert.deepEqual({ ...await forWriting(biliItem, ref, { ...live, bodyDomains: [] }) }, metadata);
+  assert.equal(state.injections.length, before);
+
+  window.document.querySelector("#v_desc .basic-desc-info").textContent = longBiliDescription;
+  assert.equal((await forWriting(biliItem, ref, live)).text, biliDescriptionLimit);
+  window.history.pushState({}, "", "/video/BV1xx411c7mD/");
+  assert.deepEqual({ ...await forWriting(biliItem, ref, live) }, metadata);
+  window.history.replaceState({}, "", biliUrl);
+  window.document.querySelector("#v_desc").remove();
+  assert.deepEqual({ ...await forWriting(biliItem, ref, live) }, metadata);
+  assert.deepEqual(state.fetches, []);
+});
+
+test("anonymous Bilibili HTML supplies the current video's description and skips recommendations or access pages", async t => {
+  const { state, forWriting } = browser(t);
+  const video = (url, description) => `<title>写作练习_哔哩哔哩_bilibili</title>
+    <script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "VideoObject", url, description })}</script>`;
+  state.respond = () => response(video(biliUrl, biliDescription) + biliRecommendations, { url: biliUrl });
+  assert.deepEqual({ ...await forWriting(biliItem, null, defaults) }, { text: biliDescription, source: "public" });
+  assert.equal(state.fetches[0].options.credentials, "omit");
+  assert.equal(state.fetches[0].options.targetAddressSpace, "public");
+
+  state.respond = () => response(video(biliUrl, longBiliDescription), { url: biliUrl });
+  assert.equal((await forWriting(biliItem, null, defaults)).text, biliDescriptionLimit);
+
+  for (const html of [biliRecommendations, video("https://www.bilibili.com/video/BV1xx411c7mD/", biliDescription),
+    '<title>Sign in</title>' + video(biliUrl, biliDescription)]) {
+    state.respond = () => response(html, { url: biliUrl });
+    assert.deepEqual({ ...await forWriting(biliItem, null, defaults) }, metadata);
+  }
 });
 
 test("X writing reads short public posts by ID, rejects mismatches and never parses replies as articles", async t => {

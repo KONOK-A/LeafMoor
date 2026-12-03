@@ -44,16 +44,28 @@
     return node => !hidesContent(node.style) && !node.matches(hidden);
   }
 
+  function isAccessPage(source) {
+    return Boolean(source.querySelector(SHELL_ELEMENTS)) || SHELL_TITLE.test(source.title.trim())
+      || Array.from(source.querySelectorAll("h1")).some(heading => SHELL_TITLE.test(heading.textContent.trim()));
+  }
+
   function readArticle(html, fragment, deadline) {
     // This document has no browsing context. Readability reads a second, sanitized copy.
     const source = new DOMParser().parseFromString(html, "text/html");
-    if (source.querySelector(SHELL_ELEMENTS) || SHELL_TITLE.test(source.title.trim())
-      || Array.from(source.querySelectorAll("h1")).some(heading => SHELL_TITLE.test(heading.textContent.trim()))) return "";
+    if (isAccessPage(source)) return "";
     if (fragment && !source.getElementById(fragment)
       && !Array.from(source.getElementsByName(fragment)).some(node => node.localName === "a")) return "";
 
     const text = globalThis.__laterOnReadArticle(source, MAX_ARTICLE_CHARS, deadline, visibilityCheck(source, deadline));
     return !SHELL_TEXT.test(text) && Date.now() < deadline ? text : "";
+  }
+
+  function readVideoDescription(html, url, deadline) {
+    if (!globalThis.LaterOnBili?.videoId(url)) return "";
+    const source = new DOMParser().parseFromString(html, "text/html");
+    if (isAccessPage(source)) return "";
+    const description = globalThis.LaterOnBili.descriptionFromDocument(source, url);
+    return Date.now() < deadline ? description.slice(0, MAX_ARTICLE_CHARS).replace(/[\uD800-\uDBFF]$/, "").trimEnd() : "";
   }
 
   navigator.serviceWorker.addEventListener("message", (event) => {
@@ -65,9 +77,12 @@
       if (type === "lateron-x-embed" && Number.isFinite(deadline) && Date.now() < deadline) {
         const { data, url } = event.data;
         result = globalThis.LaterOnX.fromEmbed(data, url);
-      } else if (type === "lateron-anonymous-article" && typeof html === "string" && html.length <= MAX_HTML_CHARS
-        && typeof fragment === "string" && fragment.length <= 192 && Number.isFinite(deadline) && Date.now() < deadline) {
-        result = readArticle(html, fragment, deadline);
+      } else if (typeof html === "string" && html.length <= MAX_HTML_CHARS && Number.isFinite(deadline) && Date.now() < deadline) {
+        if (type === "lateron-anonymous-article" && typeof fragment === "string" && fragment.length <= 192) {
+          result = readArticle(html, fragment, deadline);
+        } else if (type === "lateron-bilibili-video") {
+          result = readVideoDescription(html, event.data.url, deadline);
+        }
       }
     } catch {
       // Malformed or non-article responses fall back to saved metadata in the worker.

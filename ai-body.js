@@ -65,11 +65,12 @@
 
     const { tabId, documentId, url, navigationEntryId } = tabRef;
     const target = { tabId, documentIds: [documentId] };
+    const isBiliVideo = globalThis.LaterOnBili?.videoId(url);
     // Mozilla Readability 0.6.0, commit 04fd32f72b448c12b02ba6c40928b67e510bac49.
     // https://github.com/mozilla/readability/tree/0.6.0
     const [setup] = await chrome.scripting.executeScript({
       target, world: "ISOLATED", injectImmediately: true,
-      files: ["vendor/Readability.js", "content-ai-body.js"]
+      files: [isBiliVideo ? "bilibili.js" : "vendor/Readability.js", "content-ai-body.js"]
     });
     if (!isSourceDocument(setup, documentId) || signal.aborted
       || !await isCurrentTab(tabRef) || signal.aborted) return "";
@@ -280,9 +281,10 @@
         const post = await parseOffscreen({ type: "lateron-x-embed", data: payload, url: postUrl }, deadline, signal);
         return globalThis.LaterOnX.normalize(post, postUrl);
       }
-      const text = await parseOffscreen({
-        type: "lateron-anonymous-article", html: payload, fragment: target.fragment
-      }, deadline, signal);
+      const message = globalThis.LaterOnBili?.videoId(target.url)
+        ? { type: "lateron-bilibili-video", html: payload, url: target.url }
+        : { type: "lateron-anonymous-article", html: payload, fragment: target.fragment };
+      const text = await parseOffscreen(message, deadline, signal);
       return typeof text === "string" && text.length <= MAX_BODY_CHARS ? text : "";
     } finally {
       if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => {});

@@ -1,5 +1,5 @@
 importScripts(
-  "url-utils.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
+  "url-utils.js", "bilibili.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
   "x-post.js", "x-post-save.js", "collection-backup.js", "tab-pack-background.js",
   "ai-model.js", "ai-body.js", "ai-jobs.js", "ai-router.js", "ai-save.js"
 );
@@ -100,7 +100,8 @@ function omniboxMatches(items, projects, text) {
       const title = String(item.title || item.url || "");
       const project = projectNames.get(item.projectId) || "";
       const originalTitle = item.aiWriting?.title ? globalThis.LaterOnWriting?.original(item, "title") || "" : "";
-      const haystack = `${title} ${originalTitle} ${item.description || ""} ${item.source || ""} ${item.url || ""} ${project}`.toLocaleLowerCase();
+      const description = globalThis.LaterOnWriting?.description?.(item) ?? item.description ?? "";
+      const haystack = `${title} ${originalTitle} ${description} ${item.source || ""} ${item.url || ""} ${project}`.toLocaleLowerCase();
       if (words.some((word) => !haystack.includes(word))) return null;
       const loweredTitle = title.toLocaleLowerCase();
       const phrase = words.join(" ");
@@ -666,6 +667,7 @@ function titleHasSiteNoise(title, source) {
 // · 用户亲手改过的字段（titleEdited / descriptionEdited / imageEdited）一律不碰，优先级最高。
 // · YouTube：元数据按视频 id 唯一确定，而且历史上很容易抓到「上一个页面」的错误信息
 //   （详见提取函数里的说明），所以一律刷新，这样重新收藏一次就能把旧的错误信息修好。
+// · B 站视频：用本次读到的视频简介替换旧分享文案。
 // · 其它网站：只补「缺的」，不无谓改动你已经看到的内容。
 // 返回值表示是否真的改动了内容。
 function mergeDuplicateMetadata(existing, meta) {
@@ -707,7 +709,8 @@ function mergeDuplicateMetadata(existing, meta) {
   }
   const hasNewDescription = hasSummary(meta.description);
   const descriptionIsMissing = !hasSummary(existing.description);
-  if (!descriptionLocked && hasNewDescription && meta.description !== existing.description && (isYouTube || descriptionIsMissing)) {
+  const isBiliVideo = globalThis.LaterOnBili?.videoId(url);
+  if (!descriptionLocked && hasNewDescription && meta.description !== existing.description && (isYouTube || isBiliVideo || descriptionIsMissing)) {
     existing.description = meta.description;
     changed = true;
   }
@@ -1408,14 +1411,14 @@ async function refetchMetaFromServer(url) {
     // og 标签的属性顺序不固定（content 可能写在 property 前面），两种写法都试。
     const metaTag = (name) => {
       const forward = new RegExp(
-        `<meta[^>]+(?:property|name)=["']${name}["'][^>]*?content=["']([^"']*)["']`,
+        `<meta[^>]+(?:property|name)=["']${name}["'][^>]*?content=(?:"([^"]*)"|'([^']*)')`,
         "i"
       ).exec(head);
       const reversed = new RegExp(
-        `<meta[^>]+content=["']([^"']*)["'][^>]*?(?:property|name)=["']${name}["']`,
+        `<meta[^>]+content=(?:"([^"]*)"|'([^']*)')[^>]*?(?:property|name)=["']${name}["']`,
         "i"
       ).exec(head);
-      return decode(forward?.[1] || reversed?.[1]);
+      return decode(forward?.[1] || forward?.[2] || reversed?.[1] || reversed?.[2]);
     };
     const pageTitle = decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]);
 
@@ -1429,9 +1432,12 @@ async function refetchMetaFromServer(url) {
       }
     };
 
+    const biliVideo = globalThis.LaterOnBili?.videoId(url);
+    if (biliVideo && globalThis.LaterOnBili.differentVideo(url, metaTag("og:url"))) return null;
+    const summary = name => biliVideo ? globalThis.LaterOnBili.cleanDescription(metaTag(name)) : metaTag(name);
     return {
       title: metaTag("og:title") || metaTag("twitter:title") || pageTitle,
-      description: metaTag("og:description") || metaTag("twitter:description") || metaTag("description"),
+      description: summary("og:description") || summary("twitter:description") || summary("description"),
       image: absolute(
         metaTag("og:image") || metaTag("og:image:url") || metaTag("og:image:secure_url") || metaTag("twitter:image")
       )
@@ -1453,7 +1459,8 @@ async function applyServerMetaRescue(result) {
     ["tab", "page-title", "none", "page", "meta-title"].includes(result.titleFrom) ||
     (result.titleFrom !== "dom-headline" && titleHasSiteNoise(result.title, result.source));
   const imageIsWeak = !result.image || isIconLikeImage(result.image);
-  if (!titleIsWeak && !imageIsWeak) return result;
+  const missingVideoDescription = globalThis.LaterOnBili?.videoId(result.url) && !hasSummary(result.description);
+  if (!titleIsWeak && !imageIsWeak && !missingVideoDescription) return result;
 
   const server = await refetchMetaFromServer(result.url);
   if (server) {
@@ -1537,7 +1544,7 @@ async function readTabMetadata(tab) {
     const injection = await withTimeout(
       chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ["content-metadata.js"]
+        files: globalThis.LaterOnBili?.videoId(tab.url) ? ["bilibili.js", "content-metadata.js"] : ["content-metadata.js"]
       }),
       EXTRACT_TIMEOUT_MS,
       null

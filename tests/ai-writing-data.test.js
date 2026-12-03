@@ -1,7 +1,31 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+require("../bilibili.js");
 require("../ai-writing.js");
 const writer = globalThis.LaterOnWriting;
+
+test("Bilibili cleans legacy page summaries for display, rewriting and restore without changing manual text or undo identity", () => {
+  const url = "https://m.bilibili.com/video/av12345?p=2";
+  const clean = "用 Git 管理笔记，比较两种工作流。";
+  const noisy = clean + "，视频播放量 2.3万、弹幕量 10、点赞数 300, 视频作者 示例，作者简介 示例，相关视频：无关内容";
+  for (const page of [{ url, description: noisy }, { url, summary: noisy }]) {
+    assert.equal(writer.description(page), clean);
+    assert.equal(writer.snapshot(page).description, clean);
+    assert.equal(writer.evidence(page).description, clean);
+  }
+  assert.equal(writer.description({ url, description: noisy, descriptionEdited: true }), noisy);
+  assert.equal(writer.description({ url: "https://example.org/video/av12345", description: noisy }), noisy);
+  const discussion = "如何分析播放量、弹幕量和点赞数？这里还会讨论相关推荐算法。";
+  assert.equal(writer.description({ url, description: discussion }), discussion);
+  const saved = { url, description: "先前拟写的摘要", aiWriting: {
+    description: { source: "ai", origin: "page", original: noisy, revision: 1 }
+  } };
+  assert.equal(writer.description(saved), saved.description);
+  assert.equal(writer.evidence(saved).description, clean);
+  assert.equal(writer.original(saved, "description"), noisy);
+  assert.equal(writer.restoreValue(saved, "description"), clean);
+  assert.equal(writer.restore(saved, ["description"], { quickWrite: true }).description, clean);
+});
 
 test("writing keeps per-field sources and detects manual edit-and-revert", () => {
   const page = { title: "Original", description: "Site description" };

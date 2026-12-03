@@ -18,7 +18,7 @@ assert.ok(!background.includes("function showFolderPickerOverlay"), "批量选�
 
 assert.ok(metadata.includes("function extractPageMetadataForShortcut"));
 assert.ok(translation.includes("function togglePageTranslation"));
-assert.match(background, /files:\s*\["content-metadata\.js"\]/);
+assert.match(background, /files:\s*[^\n]*\["bilibili\.js", "content-metadata\.js"\]\s*:\s*\["content-metadata\.js"\]/);
 assert.match(background, /files:\s*\["content-translation\.js"\]/);
 assert.doesNotMatch(background, /lateron-picker-payload-ready|content-folder-picker\.js/);
 assert.match(picker, /GET_BATCH_PICKER/);

@@ -244,7 +244,7 @@
         const value = original(item, field);
         if (value !== null) row(comparison, field,
           item.aiWriting[field].origin === "previous" ? "aiWritingPrevious" : "aiWritingOriginal",
-          value, "restore", field === "title" ? "aiWritingRestoreTitle" : "aiWritingRestoreSummary");
+          window.LaterOnWriting.restoreValue(item, field), "restore", field === "title" ? "aiWritingRestoreTitle" : "aiWritingRestoreSummary");
         const proposed = draft?.values?.[field];
         if (typeof proposed === "string" && proposed.trim() && display(field, proposed).trim() !== baselines.get(field).value.trim()) row(drafts, field,
           "aiWritingProposed", proposed, "adopt", field === "title" ? "aiWritingAdoptTitle" : "aiWritingAdoptSummary");

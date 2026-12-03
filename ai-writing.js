@@ -5,7 +5,7 @@
   const emptySummary = /^\s*(?:(?:暂无摘要|No summary)[.!。！]?)?\s*$/i;
   const stringValue = value => typeof value === "string" ? value : "";
 
-  function description(item) {
+  function storedDescription(item) {
     const current = item?.description;
     const legacy = item?.summary;
     const state = item?.aiWriting?.description;
@@ -16,6 +16,19 @@
     return stringValue(current ?? legacy);
   }
 
+  function pageDescription(item, value) {
+    const bili = globalThis.LaterOnBili;
+    return bili?.videoId(item?.url) ? bili.cleanDescription(value) : value;
+  }
+
+  function description(item) {
+    const value = storedDescription(item);
+    const state = item?.aiWriting?.description;
+    const restoredPage = state?.source === "restored" && state.origin === "page" && !item.descriptionEdited;
+    if (protects(item, "description") && !restoredPage) return value;
+    return pageDescription(item, value);
+  }
+
   function text(item, field) {
     return field === "description" ? description(item) : stringValue(item?.[field]);
   }
@@ -24,6 +37,12 @@
 
   function original(item, field) {
     return item?.aiWriting?.[field]?.original ?? text(item, field);
+  }
+
+  function restoreValue(item, field) {
+    const value = original(item, field);
+    return field === "description" && item.aiWriting?.[field]?.origin === "page"
+      ? pageDescription(item, value) : value;
   }
 
   function protects(item, field) {
@@ -68,11 +87,13 @@
 
   function evidence(item) {
     const summary = description(item);
-    let result = item.summary != null && summary !== item.description ? { ...item, description: summary } : item;
+    let result = summary === item.description ? item : { ...item, description: summary };
     for (const field of fields) {
       if (item.aiWriting?.[field]?.source !== "ai") continue;
       if (result === item) result = { ...item };
-      result[field] = sourceText(item, field);
+      // 旧拟写记录的原文也可能带平台尾注。只清理模型输入，保留撤销凭据。
+      const source = sourceText(item, field);
+      result[field] = field === "description" ? pageDescription(item, source) : source;
     }
     return result;
   }
@@ -150,7 +171,7 @@
           state.source === "restored" || state.source === "page") continue;
       if (result === item) result = { ...item };
       const previous = quickWrite ? quickWriteReceipt(item, field)?.previous : undefined;
-      result[field] = previous?.value ?? state.original;
+      result[field] = previous?.value ?? restoreValue(item, field);
       if (quickWrite && !previous) {
         result.aiWriting = { ...result.aiWriting, [field]: { source: "page", revision: fieldRevision(item, field) + 1 } };
       } else {
@@ -187,7 +208,7 @@
   }
 
   globalThis.LaterOnWriting = {
-    description, original, protects, evidence, snapshot, apply, restore, recordManualEdits, portable,
+    description, original, restoreValue, protects, evidence, snapshot, apply, restore, recordManualEdits, portable,
     handwritten, quickWritable, quickWritePrevious, quickWriteReceipt, quickWriteId
   };
 })();

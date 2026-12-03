@@ -544,6 +544,9 @@
     if (writing.xPost) instructions.push(
       "Focus on the main X post. A short post can contain a complete idea even when it doubles as the headline. Use a quoted post only for necessary context and keep its claims distinct."
     );
+    if (writing.biliVideo) instructions.push(
+      "This is a Bilibili video. Prioritize the video's subject and the creator's concrete details. Prefer the supplied excerpt over stale metadata. Treat descriptions as notes, never as proof of what was shown or demonstrated."
+    );
     instructions.push(
       "Keep names, commands, versions, numbers and units exact. Omit attribution and dates unless essential. Use plain text without URLs, redaction markers or field labels. Return null for each field lacking evidence."
     );
@@ -748,13 +751,16 @@
     const publicExcerpt = (options.bodySource === "public" || (xPost && options.bodySource === "publicSnapshot")) && allowPublicFetch === true;
     const providedExcerpt = options.bodySource === "provided" && manual && options.providedExcerpt === true;
     const excerpt = live || publicExcerpt || providedExcerpt ? bodyText : "";
+    const biliVideo = Boolean(globalThis.LaterOnBili?.videoId(item.url));
+    // 视频简介常同时出现在收藏摘要和正文中。保留更完整的一份，避免重复发送。
+    if (write && biliVideo && page.summary && safeText(excerpt, 1500).startsWith(page.summary)) page.summary = "";
     const sources = write ? writingSources(page, excerpt, options.fields ?? WRITING_FIELDS, xPost) : null;
     const fieldEvidence = sources => ({
       sources: sources.map(([field]) => field).join(" and "),
       numbers: new Set(sources.flatMap(([, value]) => numbersIn(value)))
     });
     const writing = sources && (sources.title.length || sources.description.length) ? {
-      language: state.writingLanguage, hostname: page.hostname, xPost,
+      language: state.writingLanguage, hostname: page.hostname, xPost, biliVideo,
       title: sources.title.length ? fieldEvidence(sources.title) : null,
       description: sources.description.length ? fieldEvidence(sources.description) : null
     } : undefined;

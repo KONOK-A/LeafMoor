@@ -1,4 +1,4 @@
-// Loaded with Readability in the extension's isolated world; exposes no data to the page.
+// Loaded in the extension's isolated world; exposes no data to the page.
 (function () {
   "use strict";
 
@@ -82,6 +82,10 @@
   globalThis.__laterOnExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
     if (window !== window.top || document.prerendering || location.href !== expectedUrl || Date.now() >= expiresAt
       || globalThis.navigation?.transition || (globalThis.navigation?.currentEntry?.id || "") !== entryId) return "";
+    if (globalThis.LaterOnBili?.videoId(expectedUrl)) {
+      const description = globalThis.LaterOnBili.descriptionFromDocument(document, expectedUrl);
+      return Date.now() < expiresAt ? description.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd() : "";
+    }
     return globalThis.__laterOnReadArticle(document, limit, expiresAt, node => isDisplayed(getComputedStyle(node)));
   };
 })();
