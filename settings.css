@@ -80,8 +80,13 @@ body {
 .settings-title {
   position: relative;
   isolation: isolate;
-  margin: 25px 0 0;
-  padding: 10px var(--settings-inset) 24px;
+  overflow: hidden;
+  margin: 26px 0 22px;
+  padding: 23px var(--settings-inset) 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--shadow-md);
 }
 .settings-title h1 {
   display: flex;
@@ -103,16 +108,16 @@ body {
   background: var(--accent);
 }
 
-/* 页题与湖景共享水平分隔线。标题和说明保持独立的阅读区域。 */
+/* 湖景与全屏页使用同一张插画和主题，文字在留白的一侧。 */
 @media (width > 760px) {
   .settings-title {
-    min-height: 118px;
-    margin-top: 28px;
-    padding: 18px 45% 23px var(--settings-inset);
+    min-height: 144px;
+    margin-top: 30px;
+    padding: 29px 46% 28px var(--settings-inset);
   }
   .settings-title::after {
     content: ""; position: absolute; inset: 0 0 0 auto; width: 46%; z-index: -1;
-    background: var(--shore) right bottom / auto 92% no-repeat;
+    background: var(--shore) right bottom / auto 100% no-repeat;
     mask-image: linear-gradient(to right, transparent, black 38%);
     pointer-events: none;
   }
@@ -125,14 +130,14 @@ body {
   grid-template-columns: minmax(120px, .25fr) minmax(0, 1fr);
   align-items: start;
   column-gap: clamp(18px, 4vw, 44px);
-  padding: 24px var(--settings-inset);
+  padding: 26px var(--settings-inset);
   border: 1px solid var(--line);
+  border-radius: 16px;
   background: var(--card);
+  box-shadow: var(--shadow-sm);
 }
 
-.settings-group + .settings-group { border-top: 0; }
-.settings-group:first-of-type { border-radius: 12px 12px 0 0; }
-.settings-group:last-of-type { border-radius: 0 0 12px 12px; }
+.settings-group + .settings-group { margin-top: 14px; }
 
 .settings-group > :is(h2, .ai-section-header) { grid-column: 1; grid-row: 1; }
 .settings-group > :not(h2, .ai-section-header) { grid-column: 2; }
@@ -140,7 +145,7 @@ body {
 .settings-group h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 720;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -279,8 +284,9 @@ body {
 .danger-row .setting-label strong { color: var(--accent-ink); }
 
 @media (max-width: 760px) {
-  .settings-group { display: block; }
-  .settings-group > h2 { margin-bottom: 12px; }
+  .settings-title { margin: 19px 0 16px; }
+  .settings-group { display: block; padding-block: 20px; }
+  .settings-group > h2 { margin-bottom: 13px; }
 }
 
 @media (max-width: 570px) {

@@ -57,20 +57,20 @@
       .sk { background: var(--cover-bg, var(--boot-placeholder)); border-radius: 6px; }
       .skel-save {
         display: grid; grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 54px; gap: 10px; align-items: center;
-        min-height: 64px; padding: 9px;
-        border: 1px solid var(--line, var(--boot-line)); border-radius: 10px;
+        min-height: 72px; padding: 11px 10px;
+        border: 1px solid var(--line, var(--boot-line)); border-radius: 14px;
         background: var(--card, var(--boot-surface));
       }
       .skel-lines { display: grid; gap: 6px; }
       .sk-btn { height: 32px; }
       .sk-thumb-sm { aspect-ratio: 1; }
-      .sk-search { height: 36px; margin-top: 12px; border-radius: 8px; }
-      .skel-filters { display: flex; align-items: center; gap: 7px; height: 35px; margin: 8px 0 9px; border-bottom: 1px solid var(--line, var(--boot-line)); }
+      .sk-search { height: 36px; margin-top: 16px; border-radius: 9px; }
+      .skel-filters { display: flex; align-items: center; gap: 7px; height: 35px; margin: 9px 0 10px; border-bottom: 1px solid var(--line, var(--boot-line)); }
       .sk-pill { width: 36px; height: 14px; }
       .sk-count { width: 30px; height: 10px; margin-left: auto; border-radius: 5px; }
       .skel-chips { display: flex; gap: 5px; margin: 0 0 12px; }
       .sk-chip { height: 31px; }
-      .skel-list { overflow: hidden; border: 1px solid var(--line, var(--boot-line)); border-radius: 11px; }
+      .skel-list { overflow: hidden; border: 1px solid var(--line, var(--boot-line)); border-radius: 13px; }
       .skel-item { display: grid; grid-template-columns: var(--panel-thumb) minmax(0, 1fr); padding-left: 9px; background: var(--card, var(--boot-surface)); }
       .skel-item + .skel-item { border-top: 1px solid var(--hairline, var(--boot-line)); }
       .sk-thumb { min-height: 64px; margin-block: 8px; }
@@ -89,7 +89,7 @@
       }
       @media (max-width: 260px) {
         :root { --panel-gutter: 10px; --panel-thumb: 60px; --panel-current-thumb: 36px; }
-        .skel-save { grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 32px; gap: 6px; }
+        .skel-save { grid-template-columns: var(--panel-current-thumb) minmax(0, 1fr) 32px; gap: 6px; padding-inline: 8px; }
       }
       @media (min-width: 620px) {
         :root { --panel-gutter: 22px; --panel-header: 60px; --panel-current-thumb: 56px; }

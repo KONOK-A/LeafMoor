@@ -535,8 +535,8 @@
       .lon-panel {
         position: relative; display: flex; flex-direction: column; gap: 15px;
         width: min(432px, 100%); max-height: min(648px, calc(100vh - 48px));
-        padding: 24px 24px 20px;
-        border: 1px solid var(--lon-line); border-radius: 18px;
+        padding: 24px 24px 21px;
+        border: 1px solid var(--lon-line); border-radius: 20px;
         background: var(--lon-card); box-shadow: var(--lon-panel-shadow);
         overflow-y: auto; overscroll-behavior-y: contain; outline: none;
       }
@@ -548,11 +548,11 @@
         display: block; width: 34px; height: 34px; border-radius: 23%;
         box-shadow: 0 3px 9px -4px rgb(43 34 24 / 22%);
       }
-      .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -.4px; line-height: 1.3; color: var(--lon-ink); }
-      .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 12.5px; line-height: 1.6; }
+      .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 740; letter-spacing: -.35px; line-height: 1.35; color: var(--lon-ink); }
+      .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 13px; line-height: 1.65; }
       .lon-summary:empty { display: none; }
 
-      .lon-pages { border: 1px solid var(--lon-line); border-radius: 10px; background: var(--lon-soft); padding: 10px 13px; }
+      .lon-pages { border: 1px solid var(--lon-line); border-radius: 10px; background: var(--lon-soft); padding: 11px 13px; }
       .lon-pages[hidden] { display: none; }
       .lon-pages > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--lon-muted); font-size: 12.5px; font-weight: 650; list-style: none; }
       .lon-pages > summary::-webkit-details-marker { display: none; }
@@ -571,7 +571,7 @@
       .lon-folder-list { display: flex; flex-direction: column; gap: 4px; }
       .lon-folder {
         display: flex; align-items: center; gap: 11px; width: 100%;
-        border: 1px solid transparent; border-radius: 9px; padding: 8px 10px;
+        border: 1px solid transparent; border-radius: 10px; padding: 8px 10px;
         background: transparent; color: var(--lon-ink);
         font-family: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
         transition: background-color var(--motion-fast, 120ms);
@@ -597,7 +597,7 @@
       .lon-folder.is-selected .lon-folder-tick { color: var(--lon-focus); opacity: 1; }
 
       .lon-new-input {
-        width: 100%; border: 1px solid var(--lon-line); border-radius: 9px; padding: 10px 12px;
+        width: 100%; border: 1px solid var(--lon-line); border-radius: 10px; padding: 10px 12px;
         background: var(--lon-soft); color: var(--lon-ink);
         font-family: inherit; font-size: 13px; outline: none;
       }
@@ -607,10 +607,10 @@
 
       .lon-hint { margin: 0; color: var(--lon-subtle); font-size: 11.5px; text-align: center; }
       .lon-foot, .lon-ai-options { display: flex; gap: 10px; }
-      .lon-foot { padding-top: 12px; border-top: 1px solid var(--lon-line); }
+      .lon-foot { padding-top: 14px; border-top: 1px solid var(--lon-line); }
       .lon-ai-options[hidden] { display: none; }
       .lon-foot button, .lon-ai-options button {
-        border-radius: 9px; padding: 10px; font-family: inherit; font-size: 13.5px; cursor: pointer;
+        border-radius: 10px; padding: 10px; font-family: inherit; font-size: 13.5px; cursor: pointer;
         min-width: 0; min-height: 42px; overflow-wrap: anywhere;
         transition: background-color var(--motion-fast, 120ms);
       }
@@ -618,7 +618,7 @@
       .lon-ghost:hover, .lon-writing:hover { background: var(--lon-soft); }
       .lon-primary {
         flex: 1.7; border: 0; background: var(--lon-primary);
-        color: var(--lon-on-primary); font-weight: 750;
+        color: var(--lon-on-primary); font-weight: 700;
       }
       .lon-primary:is(:hover, :active):not(:disabled) { background: var(--lon-primary-hover); }
       .lon-primary:disabled { opacity: .62; cursor: default; box-shadow: none; }
@@ -637,6 +637,7 @@
       .lon-root.lon-popover .lon-panel {
         position: absolute; pointer-events: auto;
         width: min(360px, calc(100vw - 16px));
+        border-radius: 15px;
         max-height: min(560px, calc(100vh - 16px));
       }
       /* 浮层没有品牌标识那一行了，标题的上边距是当初用来跟它拉开距离的，一起收掉，

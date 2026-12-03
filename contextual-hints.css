@@ -5,10 +5,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 5px 8px 5px 12px;
+  padding: 6px 9px 6px 13px;
   border: 1px solid var(--line);
   border-inline-start: 2px solid var(--accent);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--paper-raised);
   color: var(--field-text);
   font-size: 13px;
@@ -22,9 +22,9 @@
   min-height: 32px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--accent-ink);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
@@ -51,6 +51,7 @@ body:has(dialog[open]) :is(#libraryContextTip, #bulkContextTip) { visibility: hi
   background: rgba(255,255,255,.08);
   color: #faf8f2;
 }
+#bulkContextTip button { color: inherit; }
 #bulkContextTip button:hover { background: rgba(255,255,255,.15); }
 #bulkContextTip button:focus-visible { outline-color: #ff9c73; }
 

@@ -97,7 +97,7 @@ const PAGES = [
     /color:\s*var\(--lon-on-selected\)/.test(selectedRule) &&
     /box-shadow:\s*var\(--selected-shadow,\s*inset 3px 0 var\(--lon-accent\)\)/.test(selectedRule));
   check("弹窗仍有统一圆角、遮罩和独立的深色兜底主题",
-    /\.lon-panel\s*\{[^}]*border-radius:\s*18px/.test(css) &&
+    /\.lon-panel\s*\{[^}]*border-radius:\s*20px\b/.test(css) &&
     /\.lon-backdrop\s*\{[^}]*background:\s*rgb\(/.test(css) &&
     /\[data-dark="1"\]\s*\{[^}]*color-scheme:\s*dark/.test(css));
 

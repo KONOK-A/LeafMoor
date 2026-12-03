@@ -7,6 +7,83 @@ const os = require("node:os");
 const path = require("node:path");
 const { launchBrowser, eventually } = require("./ai-browser-smoke.cjs");
 
+async function exerciseReadingSpot(page, worker, items, language) {
+  const setCurrent = id => worker.evaluate(id => chrome.storage.local.set({ leafMoorCurrentItem: id }), id);
+  const spot = page.locator("#readingSpot");
+  const title = page.locator("#readingTitle");
+  const promoted = page.locator('.card[data-id="s2"]');
+  const project = page.locator('.project-nav[data-project="p0"]');
+  assert.ok(await spot.isHidden());
+  await setCurrent("s2");
+  await spot.waitFor();
+  assert.equal(await title.innerText(), items[2].title);
+  assert.ok(await spot.locator(".reading-art").isHidden(), "overview uses the lake illustration");
+  assert.equal(await spot.locator(".reading-open").innerText(), language === "en" ? "Continue reading" : "继续阅读");
+  await project.click();
+  await spot.locator(".reading-art").waitFor();
+  assert.ok(await promoted.isHidden(), "normal browsing shows the current page once");
+  await spot.locator(".reading-details").click();
+  assert.equal(await page.locator("#detailTitle").innerText(), items[2].title);
+  await page.keyboard.press("Escape");
+
+  for (const width of [320, 620, 760, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.evaluate(() => {
+      const root = document.documentElement;
+      const spot = document.querySelector("#readingSpot");
+      return root.scrollWidth <= innerWidth && spot.scrollWidth <= spot.clientWidth &&
+        [...spot.querySelectorAll("button:not([hidden])")].every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.right <= spot.getBoundingClientRect().right + 1;
+        });
+    }), "reading actions fit at " + width);
+  }
+
+  await page.locator("#selectMode").click();
+  assert.ok(await promoted.isVisible());
+  await page.locator("#bulkSelectAll").click();
+  assert.equal(await page.locator(".card .select-check:checked").count(), items.length);
+  assert.ok(await promoted.locator(".select-check").isChecked());
+  await page.locator("#bulkDone").click();
+  assert.ok(await promoted.isHidden());
+  await spot.locator(".reading-more").click();
+  await page.getByRole("menuitem", { name: language === "en" ? "Collapse reading preview" : "收起正在读" }).click();
+  assert.ok(await spot.isHidden() && await promoted.isVisible());
+  await page.locator("#restoreReading").click();
+  assert.ok(await spot.isVisible() && await promoted.isHidden());
+
+  await page.locator("#searchInput").fill(items[2].title);
+  await spot.waitFor({ state: "hidden" });
+  assert.ok(await promoted.isVisible(), "search keeps the matching card in its normal position");
+  await page.locator("#searchInput").fill("");
+  await spot.waitFor();
+  await page.locator('.nav-item[data-filter="done"]').click();
+  assert.ok(await spot.isHidden());
+  await page.locator('.nav-item[data-filter="all"]').click();
+  await spot.waitFor();
+  await page.locator('.project-nav[data-project="p1"]').click();
+  assert.ok(await spot.isHidden(), "another project never inherits the banner");
+  await project.click();
+  // 从横幅拖向左栏，原条目要移动到目标项目，当前范围随即收起横幅。
+  await title.dragTo(page.locator('.project-nav[data-project="p1"]'));
+  await eventually("move the promoted page", () => worker.evaluate(async () =>
+    (await chrome.storage.local.get("leafMoorItems")).leafMoorItems.find(item => item.id === "s2")?.projectId === "p1"));
+  await spot.waitFor({ state: "hidden" });
+  await page.locator('.project-nav[data-project="p1"]').click();
+  await title.dragTo(project);
+  await spot.waitFor({ state: "hidden" });
+  await project.click();
+  await spot.waitFor();
+
+  await setCurrent("s4");
+  await eventually("switch the current page", async () => await title.innerText() === items[4].title);
+  assert.ok(await promoted.isVisible() && await spot.locator(".reading-art").isHidden());
+  await setCurrent(null);
+  await spot.waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".card:visible").count(), items.length);
+  await page.locator('.project-nav[data-project="all"]').click();
+}
+
 async function exercise({ context, worker, id }, site, language, theme) {
   const errors = [];
   const onError = event => errors.push(event.error().stack || event.error().message);
@@ -24,7 +101,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
     await globalThis.LeafMoorStorage.ready();
     await chrome.storage.local.set(data);
   }, {
-    leafMoorProjects: projects, leafMoorItems: items, leafMoorOrder: {}, leafMoorActiveProject: "all",
+    leafMoorProjects: projects, leafMoorItems: items, leafMoorCurrentItem: null, leafMoorOrder: {}, leafMoorActiveProject: "all",
     leafMoorFilter: "all", leafMoorFilterChosen: true, leafMoorOnboardingSeen: true,
     leafMoorSettings: { language, theme, contextualTips: false, autoMarkRead: false }
   });
@@ -45,6 +122,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
     return top === cover.querySelector(".board-img");
   });
   assert.ok(front, "the first photo stays in front");
+  await exerciseReadingSpot(page, worker, items, language);
   await board.locator(".board-open").click();
   assert.ok(await create.isHidden());
   const heading = page.locator("#collectionTitle");
@@ -99,6 +177,17 @@ async function exercise({ context, worker, id }, site, language, theme) {
     assert.ok(layout.overflow <= 1 && layout.controlsFit, width + "px " + JSON.stringify(layout));
     if (width === 1920) assert.equal(layout.columns, 6);
   }
+  // 同一帧内切换位置再打开菜单，延后到达的旧 scroll 事件不能关闭新菜单。
+  const pendingScroll = await page.evaluate(async () => {
+    scrollTo(0, 180);
+    document.querySelector('.project-row[data-project="p1"] .project-more').click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return scrollY > 0 && !!document.querySelector(".folder-menu");
+  });
+  assert.ok(pendingScroll, "a queued scroll must not dismiss a newly opened menu");
+  await page.evaluate(() => scrollTo(0, 240));
+  await page.locator(".folder-menu").waitFor({ state: "detached" });
+
   // 长列表中切换项目不继承旧滚动位置。键盘打开菜单可以逐项移动并返回触发按钮。
   await page.evaluate(() => window.scrollTo(0, 800));
   assert.ok(await page.evaluate(() => scrollY > 0));
@@ -183,6 +272,38 @@ async function exercise({ context, worker, id }, site, language, theme) {
     return tab && await tab.title() === "Field notes";
   });
   await opened(items[0].url);
+
+  // 无论普通打开是否复用了收藏库标签，都从新开的总览验证两个入口。
+  const overview = await context.newPage();
+  await overview.goto(origin + "library.html");
+  const original = context.pages().find(tab => tab.url() === items[0].url);
+  for (const action of ["continue", "double-click"]) {
+    await overview.bringToFront();
+    if (action === "continue") await overview.locator(".reading-open").click();
+    else await overview.locator("#readingTitle").dblclick();
+    await eventually("activate existing page via " + action, () => worker.evaluate(async url =>
+      (await chrome.tabs.query({ active: true })).some(tab => tab.url === url), items[0].url));
+    assert.equal(context.pages().filter(tab => tab.url() === items[0].url).length, 1);
+    assert.ok(!original.isClosed() && overview.url().startsWith(origin));
+  }
+  // 窄窗口横排项目，滚轮浏览不切项目，拖拽按横向位置保存顺序。
+  await overview.bringToFront();
+  await overview.setViewportSize({ width: 600, height: 840 });
+  const projectsRail = overview.locator("#projectList");
+  await projectsRail.hover();
+  await overview.mouse.wheel(0, 180);
+  await eventually("scroll compact project navigation", () => projectsRail.evaluate(el => el.scrollLeft > 0));
+  assert.ok(await overview.locator('.project-nav[data-project="all"].active').isVisible());
+  await projectsRail.evaluate(el => { el.scrollLeft = 0; });
+  const first = overview.locator('.project-row[data-project="p0"]');
+  const secondProject = overview.locator('.project-row[data-project="p1"]');
+  const bounds = await secondProject.boundingBox();
+  await first.locator(".project-name").dragTo(secondProject, {
+    targetPosition: { x: bounds.width * .82, y: bounds.height / 2 }
+  });
+  await eventually("persist horizontal project order", () => worker.evaluate(async () =>
+    (await chrome.storage.local.get("leafMoorProjects")).leafMoorProjects[0].id === "p1"));
+  await overview.close();
 
   const panel = await context.newPage();
   await panel.goto(origin + "sidepanel.html");

@@ -214,8 +214,8 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   const workNote = boardOf("work").querySelector(".board-note");
   check("没写过简介时自动生成一句概览", /主要来自 少数派/.test(workNote.textContent), workNote.textContent);
   check("自动生成的简介标成 is-auto（显示更淡）", workNote.classList.contains("is-auto"));
-  check("篇数写在最下面", text(boardOf("work"), ".board-meta") === "4 篇 · 3 没看完", text(boardOf("work"), ".board-meta"));
-  check("未读类目写明还有几篇没看完", text(boardOf("read"), ".board-meta") === "1 篇 · 1 没看完", text(boardOf("read"), ".board-meta"));
+  check("篇数写在最下面", text(boardOf("work"), ".board-meta") === "4 篇 · 3 篇未读", text(boardOf("work"), ".board-meta"));
+  check("未读类目写明还有几篇没看完", text(boardOf("read"), ".board-meta") === "1 篇未读", text(boardOf("read"), ".board-meta"));
 
   console.log("\n── 自己写一句简介 ──");
   click(boardOf("work").querySelector(".board-edit"));
@@ -302,11 +302,11 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   console.log("\n── 顶部筛选照样生效 ──");
   click(document.querySelector('.nav-item[data-filter="done"]'));
   await tick(30);
-  check("项目图板统计仍显示项目全量，阅读筛选不改项目概况", text(boardOf("work"), ".board-meta") === "4 篇 · 3 没看完", text(boardOf("work"), ".board-meta"));
+  check("项目图板统计仍显示项目全量，阅读筛选不改项目概况", text(boardOf("work"), ".board-meta") === "4 篇 · 3 篇未读", text(boardOf("work"), ".board-meta"));
   check("当前筛选下没有内容的类目也不显示", !boardOf("read"));
   click(document.querySelector('.nav-item[data-filter="all"]'));
   await tick(30);
-  check("切回全部又恢复 4 篇", text(boardOf("work"), ".board-meta") === "4 篇 · 3 没看完");
+  check("切回全部又恢复 4 篇", text(boardOf("work"), ".board-meta") === "4 篇 · 3 篇未读");
 
   console.log("\n── 点左上角品牌标识 = 回全屏首页 ──");
   // 先把页面弄「脏」：钻进某个项目 + 筛选拨到「未读」+ 搜索框里留个字。

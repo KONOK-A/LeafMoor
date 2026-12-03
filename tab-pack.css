@@ -2,20 +2,20 @@
 body { margin: 0; background: var(--paper); color: var(--ink); font-size: 14px; line-height: 1.55; }
 main {
   width: min(34rem, calc(100% - 24px));
-  margin: 20px auto;
-  padding: 24px;
+  margin: clamp(20px, 5dvh, 48px) auto;
+  padding: 26px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--card);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
 }
-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 header img { flex: none; border-radius: 23%; }
-h1 { min-width: 0; margin: 0; line-height: 1.35; font-size: 20px; font-weight: 740; letter-spacing: -.35px; overflow-wrap: anywhere; }
+h1 { min-width: 0; margin: 0; line-height: 1.35; font-size: 21px; font-weight: 740; letter-spacing: -.35px; overflow-wrap: anywhere; }
 #status { color: var(--muted); overflow-wrap: anywhere; }
-details { border: 1px solid var(--line); border-radius: 9px; background: var(--field-soft); }
-summary { cursor: pointer; padding: 10px 13px; font-weight: 650; }
-ol { margin: 0; padding: 0 13px 8px 36px; max-height: 11rem; overflow: auto; overscroll-behavior-y: contain; background: var(--paper-raised); border-radius: 0 0 8px 8px; }
+details { border: 1px solid var(--line); border-radius: 11px; background: var(--paper-raised); }
+summary { cursor: pointer; padding: 11px 13px; font-weight: 650; }
+ol { margin: 0; padding: 0 13px 8px 36px; max-height: 11rem; overflow: auto; overscroll-behavior-y: contain; background: var(--card); border-radius: 0 0 10px 10px; }
 li { padding: 7px 3px; border-top: 1px solid var(--hairline); overflow-wrap: anywhere; }
 li::marker { color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
 li small { display: block; margin-top: 2px; color: var(--muted); }
@@ -25,7 +25,7 @@ input[type=text], select {
   min-height: 40px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--field);
   color: var(--ink);
   font: inherit;
@@ -56,7 +56,7 @@ button {
   min-height: 40px;
   padding: 8px 15px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--card);
   color: var(--ink);
   font: inherit;
@@ -69,5 +69,5 @@ button.primary { background: var(--primary); color: var(--on-primary); border-co
 button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 button:disabled { cursor: wait; opacity: .62; }
 @media (max-width: 36rem) {
-  main { margin-block: 12px; padding: 18px; }
+  main { margin-block: 12px; padding: 18px; border-radius: 16px; }
 }

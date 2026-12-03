@@ -15,15 +15,16 @@
   margin: auto;
   padding: 0;
   border: 1px solid var(--card-line);
-  border-radius: 18px;
+  border-radius: 20px;
   color: var(--ink);
   background: var(--card);
-  box-shadow: 0 22px 75px -20px #372e2255, 0 4px 14px #372e2212;
+  box-shadow: var(--shadow-pill);
   overflow: hidden;
   font: 15px/1.6 Inter, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   text-align: left;
 }
-.lon-guide::backdrop { background: rgb(22 24 26 / 42%); }
+.lon-guide::backdrop { background: rgb(37 30 24 / 42%); }
+[data-theme="dark"] .lon-guide::backdrop { background: rgb(0 0 0 / 56%); }
 html:has(.lon-guide[open]) { overflow: hidden; }
 [data-theme="dark"] .lon-guide {
   --lg-shadow: 0 3px 6px #0002, 0 14px 25px -9px #0007;
@@ -39,7 +40,7 @@ html:has(.lon-guide[open]) { overflow: hidden; }
 .lon-guide .lg-icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .lg-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); outline: none; }
 .lg-top, .lg-bottom { display: flex; align-items: center; gap: 8px; flex: none; }
-.lg-top { padding: 8px 14px 8px 18px; }
+.lg-top { padding: 8px 16px 8px 20px; }
 .lg-steps { display: flex; }
 .lg-steps button { width: 28px; padding: 0; }
 .lg-steps button::after { content: ""; width: 22px; height: 4px; border-radius: 4px; background: var(--line); }
@@ -51,7 +52,7 @@ html:has(.lon-guide[open]) { overflow: hidden; }
 .lg-page.is-current { visibility: visible; }
 .lg-scene {
   position: relative; isolation: isolate; display: grid; place-items: center; overflow: hidden;
-  margin: 0 14px; border-radius: 16px; min-height: var(--lg-scene-height);
+  margin: 0 14px; border-radius: 15px; min-height: var(--lg-scene-height);
   background: var(--lg-studio); color: var(--lg-ink);
 }
 .lg-scene-Welcome { background: var(--paper-raised) url("onboarding-landscape.svg") center / cover no-repeat; }
@@ -64,7 +65,7 @@ html:has(.lon-guide[open]) { overflow: hidden; }
 .lg-emblem svg { display: block; width: 100%; height: 100%; }
 .lg-paper { transform-origin: 33px 110px; }
 .lg-copy { grid-row: 2 / 5; display: grid; grid-template-rows: subgrid; padding: 22px var(--lg-pad) 0; }
-.lon-guide .lg-copy h2 { margin: 0; font-size: 26px; font-weight: 750; line-height: 1.32; letter-spacing: -.035em; text-wrap: balance; }
+.lon-guide .lg-copy h2 { margin: 0; font-size: 26px; font-weight: 750; line-height: 1.35; letter-spacing: -.028em; text-wrap: balance; }
 .lon-guide .lg-copy p { margin: 10px 0 0; color: var(--field-text); font-size: 15px; line-height: 1.72; text-wrap: pretty; }
 .lon-guide .lg-copy .lg-hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 .lg-scene-Save { align-content: center; gap: 18px; padding-block: 14px; }
@@ -75,7 +76,7 @@ html:has(.lon-guide[open]) { overflow: hidden; }
   background: var(--lg-surface); border: 1px solid var(--lg-line); border-bottom-width: 2px; border-radius: 6px;
   padding: 2px 7px; font: 600 12px/1.45 system-ui,sans-serif;
 }
-.lg-bottom { padding: 24px var(--lg-pad); }
+.lg-bottom { padding: 22px var(--lg-pad) 24px; }
 .lg-duration { display: inline-flex; align-items: center; gap: 6px; }
 .lg-duration .lg-icon { width: 15px; height: 15px; }
 .lon-guide .lg-back { margin-left: -9px; }
@@ -132,7 +133,7 @@ html:has(.lon-guide[open]) { overflow: hidden; }
 .lg-example { width: min(90%, 400px); }
 .lg-compare { display: flex; width: fit-content; margin: 0 auto 12px; border: 1px solid var(--lg-line); border-radius: 10px; padding: 3px; background: var(--lg-surface); }
 .lg-compare button { min-height: 32px; padding: 4px 12px; color: var(--lg-muted); font-size: 12px; }
-.lg-compare button[aria-pressed="true"] { background: var(--selected-paper); color: var(--selected-ink); }
+.lg-compare button[aria-pressed="true"] { background: var(--selected-paper); color: var(--selected-ink); box-shadow: inset 0 -2px var(--accent); }
 .lg-compare button:not([aria-pressed="true"]) .lg-spark { color: var(--accent-ink); }
 .lg-result { display: grid; grid-template-columns: 30% minmax(0,1fr); min-height: 125px; border-radius: 13px; }
 .lg-result .lg-photo { height: 100%; min-height: 0; object-position: 73% center; }

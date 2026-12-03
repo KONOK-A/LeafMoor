@@ -15,12 +15,12 @@
 @media (width > 620px) {
   #railResize.is-ready {
     --splitter-width: 16px;
-    --grip-top: max(var(--header-height), calc((100dvh + var(--header-height)) / 2 - 18px));
+    --grip-top: calc(50% - 18px);
     --splitter-ink: var(--accent-ink);
     position: absolute;
     z-index: 12;
     inset-block: 0;
-    inset-inline-start: calc(var(--rail) - var(--splitter-width) / 2 - .5px);
+    inset-inline-start: calc(100% - var(--splitter-width) / 2 - .5px);
     display: block;
     inline-size: var(--splitter-width);
     cursor: col-resize;
@@ -38,12 +38,12 @@
 
   #railResize::after {
     content: "";
-    position: sticky;
-    top: var(--grip-top);
+    position: absolute;
+    inset: var(--grip-top) 0 auto;
     display: block;
     inline-size: 4px;
     block-size: 36px;
-    margin: var(--grip-top) auto 0;
+    margin: auto;
     border-radius: 8px;
     background: color-mix(in srgb, var(--muted) 58%, var(--line));
   }

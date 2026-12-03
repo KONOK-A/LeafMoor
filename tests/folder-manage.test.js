@@ -330,7 +330,9 @@ const cardFolderOptions = () => {
   const nestedSection = ruleOf("\\.projects-section\\.is-visible");
   const nestedNav = ruleOf("\\.projects-section\\s+\\.project-nav");
   const nestedFirstCol = Number(/grid-template-columns:\s*(\d+)px/.exec(nestedNav)?.[1] || 0);
-  check("项目列表整体右缩，明确从属于全部项目", /margin:[^;]*0 0 (?:2[4-9]|[3-9]\d)px/.test(nestedSection), nestedSection);
+  check("子级列表用上方留白和分隔线区分层次，保留项目名宽度",
+    /margin-top:\s*13px/.test(nestedSection) && /border-top:\s*1px solid var\(--hairline\)/.test(nestedSection) &&
+      !/margin-left:\s*[1-9]/.test(nestedSection), nestedSection);
   check("子级列表不画树状竖线", !/\.projects-section\.is-visible::before/.test(libraryCss));
   check("子级项目缩略图小于顶层入口", nestedFirstCol > 0 && nestedFirstCol < firstCol, "顶层=" + firstCol + "px 子级=" + nestedFirstCol + "px");
 
