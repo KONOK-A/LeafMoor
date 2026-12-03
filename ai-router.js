@@ -1,4 +1,5 @@
 (() => {
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
   const settingsActions = new Set([
     "AI_CONFIG_GET", "AI_PROFILE_CONNECT", "AI_PROFILE_SAVE", "AI_PROFILE_TEST", "AI_PROFILE_TEST_VISION", "AI_PROFILE_DELETE", "AI_CONFIG_UPDATE"
   ]);
@@ -40,7 +41,7 @@
 
   async function status() {
     try {
-      const config = await globalThis.LaterOnAIModel.getConfig();
+      const config = await globalThis.LeafMoorAIModel.getConfig();
       if (config.unavailable) return { ok: false, error: "STORAGE_UNAVAILABLE" };
       const active = config.profiles.find(({ id, tested }) => id === config.activeId && tested);
       return {
@@ -59,10 +60,10 @@
   }
 
   async function settings(message) {
-    const result = await globalThis.LaterOnAIModel.handleSettings(message);
+    const result = await globalThis.LeafMoorAIModel.handleSettings(message);
     if (result.ok && result.changed) {
-      globalThis.LaterOnAIJobs?.configChanged?.();
-      await chrome.storage.local.set({ laterOnAIRevision: crypto.randomUUID() }).catch(() => {});
+      globalThis.LeafMoorAIJobs?.configChanged?.();
+      await localStore.set({ leafMoorAIRevision: crypto.randomUUID() }).catch(() => {});
     }
     return result;
   }
@@ -74,9 +75,9 @@
       result = status();
     } else if (message.type === "AI_DEEP_EXPORT") {
       if (!isTrustedPage(sender, "settings.html") || !Array.isArray(message.items) || message.items.length > 32) return;
-      result = globalThis.LaterOnDeep.exportRecords(message.items).then(records => ({ ok: true, records }));
+      result = globalThis.LeafMoorDeep.exportRecords(message.items).then(records => ({ ok: true, records }));
     } else if (message.type.startsWith("AI_DEEP_") || message.type.startsWith("REFRESH_")) {
-      const service = message.type.startsWith("REFRESH_") ? globalThis.LaterOnRefresh : globalThis.LaterOnDeep;
+      const service = message.type.startsWith("REFRESH_") ? globalThis.LeafMoorRefresh : globalThis.LeafMoorDeep;
       if (isTrustedPage(sender, "library.html")) result = service.handle(message);
       else if (matchesPage(sender, "sidepanel.html")) {
         result = isTrustedSidePanel(sender).then(allowed =>
@@ -87,7 +88,7 @@
       result = settings(message);
     } else if (singleReviewActions.has(message.type) || libraryActions.has(message.type)) {
       if (isTrustedPage(sender, "library.html")) {
-        result = globalThis.LaterOnAIJobs.handle(message);
+        result = globalThis.LeafMoorAIJobs.handle(message);
       } else if (singleReviewActions.has(message.type) && matchesPage(sender, "sidepanel.html")) {
         const oneItem = typeof message.itemId === "string" && Boolean(message.itemId);
         const summaryOnly = message.itemId === undefined && message.summaryOnly === true;
@@ -95,7 +96,7 @@
         if ((message.type === "AI_QUICK_WRITE" || message.type === "AI_UNDO_QUICK_WRITE") && !oneItem) return;
         if (message.type === "AI_CANCEL" && (message.batchId != null || !message.jobId)) return;
         result = isTrustedSidePanel(sender).then((allowed) =>
-          allowed ? globalThis.LaterOnAIJobs.handle(message) : { ok: false, error: "FORBIDDEN" });
+          allowed ? globalThis.LeafMoorAIJobs.handle(message) : { ok: false, error: "FORBIDDEN" });
       } else {
         return;
       }
@@ -106,5 +107,5 @@
     return true;
   }
 
-  globalThis.LaterOnAIRouter = { handleMessage, isReady, isTrustedPage };
+  globalThis.LeafMoorAIRouter = { handleMessage, isReady, isTrustedPage };
 })();

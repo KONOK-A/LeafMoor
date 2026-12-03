@@ -1,12 +1,13 @@
 // Background refreshes use the collection writer to commit each group and its undo receipt together.
 (() => {
   "use strict";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 
-  const KEY = "laterOnRefreshBatch";
-  const TEMP = "laterOnRefreshTab";
-  const ALARM = "laterOnRefreshRecovery";
-  const ITEMS = "laterOnItems";
-  const GENERATION = "laterOnCollectionGeneration";
+  const KEY = "leafMoorRefreshBatch";
+  const TEMP = "leafMoorRefreshTab";
+  const ALARM = "leafMoorRefreshRecovery";
+  const ITEMS = "leafMoorItems";
+  const GENERATION = "leafMoorCollectionGeneration";
   const empty = { ok: true, batch: null };
   const controllers = new Map();
   const writingFields = ["title", "description"];
@@ -26,10 +27,10 @@
   const fieldRevision = (item, field) => item.aiWriting?.[field]?.revision ?? 0;
   const fieldApprovals = item => writingFields.map(field => [fieldRevision(item, field), item[field + "Edited"] === true]);
   const protectedField = (item, field) => item[field + "Edited"] === true ||
-    globalThis.LaterOnWriting?.protects(item, field) === true;
+    globalThis.LeafMoorWriting?.protects(item, field) === true;
   const hasWork = batch => batch && (batch.entries.some(entry => entry.status === "queued") || batch.rewritePending);
-  const readBatch = () => chrome.storage.local.get([KEY, GENERATION]);
-  const readCollection = () => chrome.storage.local.get([KEY, GENERATION, ITEMS]);
+  const readBatch = () => localStore.get([KEY, GENERATION]);
+  const readCollection = () => localStore.get([KEY, GENERATION, ITEMS]);
 
   function safeUrl(value) {
     try {
@@ -59,7 +60,7 @@
 
   async function getConfig() {
     try {
-      return await globalThis.LaterOnAIModel?.getConfig();
+      return await globalThis.LeafMoorAIModel?.getConfig();
     } catch {
       return null;
     }
@@ -96,8 +97,8 @@
     const items = uniqueItems(stored[ITEMS]);
     const ids = [...new Set(message.ids)];
     const refreshable = ids.map(id => items.get(id)).filter(canRefresh);
-    const selected = ready(config) ? refreshable.filter(item => !globalThis.LaterOnAIModel.blocked(item, config)) : [];
-    const vision = globalThis.LaterOnAIModel?.visionReady?.(config) === true;
+    const selected = ready(config) ? refreshable.filter(item => !globalThis.LeafMoorAIModel.blocked(item, config)) : [];
+    const vision = globalThis.LeafMoorAIModel?.visionReady?.(config) === true;
     return { ok: true, generation, revision: configStamp(config).revision, selected: ids.length,
       refreshable: refreshable.length, writing: selected.length, vision: vision ? selected.length : 0 };
   }
@@ -131,7 +132,7 @@
         options: Object.fromEntries(flags.map(key => [key, message[key] === true])),
         ...(message.rewrite && { model: configStamp(config), rewritePending: entries.some(entry => entry.status === "queued") })
       };
-      await chrome.storage.local.set({ [KEY]: batch });
+      await localStore.set({ [KEY]: batch });
       return status(batch);
     });
   }
@@ -139,20 +140,20 @@
   function publicUrl(item, config) {
     // Anonymous refresh shares the model's site exclusions and article fetch URL policy.
     if (item.incognito || item.aiExcluded || !config || config.unavailable ||
-        globalThis.LaterOnAIModel?.blocked(item, config)) return "";
-    const source = globalThis.LaterOnAIBody?.anonymousTarget?.(item.url);
+        globalThis.LeafMoorAIModel?.blocked(item, config)) return "";
+    const source = globalThis.LeafMoorAIBody?.anonymousTarget?.(item.url);
     if (!source) return "";
-    const watch = globalThis.LaterOnBili?.watchUrl(source.url);
+    const watch = globalThis.LeafMoorBili?.watchUrl(source.url);
     if (!watch) return source.url;
-    return globalThis.LaterOnAIModel.blocked({ url: watch }, config) ? "" : watch;
+    return globalThis.LeafMoorAIModel.blocked({ url: watch }, config) ? "" : watch;
   }
 
   function matchingUrl(left, right) {
     const from = safeUrl(left);
     const to = safeUrl(right);
     if (!from || !to) return false;
-    const video = globalThis.LaterOnBili?.video(right);
-    if (video) return globalThis.LaterOnBili.video(left)?.key === video.key;
+    const video = globalThis.LeafMoorBili?.video(right);
+    if (video) return globalThis.LeafMoorBili.video(left)?.key === video.key;
     if (left === right || (typeof normalizeUrl === "function" && normalizeUrl(left) === normalizeUrl(right))) return true;
     const samePage = from.host === to.host && from.pathname === to.pathname &&
       from.search === to.search && from.hash === to.hash;
@@ -228,7 +229,7 @@
       const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
       const window = windows.find(entry => entry.focused && !entry.incognito) || windows.find(entry => !entry.incognito);
       if (!window || signal.aborted) return null;
-      const blank = "about:blank#lateron-refresh-" + crypto.randomUUID();
+      const blank = "about:blank#leafmoor-refresh-" + crypto.randomUUID();
       const tab = await chrome.tabs.create({ url: blank, active: false, windowId: window.id });
       const owner = { id: tab.id, windowId: window.id, blank, url, released: tab.active === true,
         wasMuted: tab.mutedInfo?.muted === true };
@@ -258,7 +259,7 @@
       navigationEntryId: metadata.navigationEntryId
     } : null;
     try {
-      return await globalThis.LaterOnMaterials?.collect(item, tabRef, config, signal, {
+      return await globalThis.LeafMoorMaterials?.collect(item, tabRef, config, signal, {
         refresh: true, generation, metadata, allowPublicFetch
       });
     } catch {
@@ -270,7 +271,7 @@
   function metadataValues(metadata, item) {
     if (!metadata) return {};
     const values = {};
-    const title = globalThis.LaterOnBili?.videoId(item.url) ? globalThis.LaterOnBili.cleanTitle(metadata.title) : metadata.title;
+    const title = globalThis.LeafMoorBili?.videoId(item.url) ? globalThis.LeafMoorBili.cleanTitle(metadata.title) : metadata.title;
     if (title && !["none", "tab"].includes(metadata.titleFrom) &&
         !isPlaceholderText(title, metadata.source || item.source)) values.title = title;
     if (hasSummary(metadata.description)) values.description = metadata.description;
@@ -307,7 +308,7 @@
     const publicTarget = publicUrl(item, config);
     const readTab = async tab => {
       if (new URL(tab.url).hostname !== new URL(item.url).hostname &&
-          globalThis.LaterOnAIModel?.blocked({ url: tab.url }, config)) return null;
+          globalThis.LeafMoorAIModel?.blocked({ url: tab.url }, config)) return null;
       const metadata = await extractTabMetadata(tab, { allowServerFallback: false });
       if (signal.aborted || !metadata?.documentId || !matchingUrl(metadata.url, item.url)) return null;
       const verified = await chrome.tabs.get(tab.id).catch(() => null);
@@ -328,11 +329,11 @@
     if (signal.aborted) return {};
     const values = metadataValues(result?.metadata, item);
     const material = result?.materials;
-    const missingMaterial = globalThis.LaterOnAIModel?.liveBodyAllowed?.(item, config) &&
-      (!freshPart(material, "text") || (globalThis.LaterOnCaptions?.identity(item.url) && !freshPart(material, "captions")));
+    const missingMaterial = globalThis.LeafMoorAIModel?.liveBodyAllowed?.(item, config) &&
+      (!freshPart(material, "text") || (globalThis.LeafMoorCaptions?.identity(item.url) && !freshPart(material, "captions")));
     const needsPage = !values.title || !values.description || !values.image || missingMaterial;
     if (!open && publicTarget && needsPage && batch.options.allowBackgroundTabs) {
-      const target = globalThis.LaterOnBili?.videoId(item.url) ? publicTarget : item.url;
+      const target = globalThis.LeafMoorBili?.videoId(item.url) ? publicTarget : item.url;
       const temporaryResult = await inTemporaryTab(target, batch, signal, readTab)
         .catch(() => ({ reason: "UNAVAILABLE" }));
       // Opening a tab is optional enrichment. Keep verified public metadata if that step fails.
@@ -342,7 +343,7 @@
       if (Object.keys(liveValues).length || freshMaterials(temporaryResult?.materials)) {
         const metadata = { ...result?.metadata, ...temporaryResult.metadata, ...values, ...liveValues };
         // The player heading can describe the entire series, even on a specific part's page.
-        if (values.title && (!liveValues.title || globalThis.LaterOnBili?.video(item.url)?.part > 1)) {
+        if (values.title && (!liveValues.title || globalThis.LeafMoorBili?.video(item.url)?.part > 1)) {
           metadata.title = values.title;
           metadata.titleFrom = result.metadata.titleFrom || "page";
         }
@@ -395,9 +396,9 @@
       const separate = writingFields.includes(field) && (protectedText || Object.hasOwn(original, field));
       const target = separate ? original : updated;
       const storedOriginal = item.aiWriting?.[field]?.origin === "page"
-        ? globalThis.LaterOnWriting?.restoreValue(item, field) : undefined;
+        ? globalThis.LeafMoorWriting?.restoreValue(item, field) : undefined;
       const current = separate ? target[field] ?? storedOriginal :
-        field === "description" ? globalThis.LaterOnWriting?.description(item) ?? target[field] : target[field];
+        field === "description" ? globalThis.LeafMoorWriting?.description(item) ?? target[field] : target[field];
       const present = field === "title" ? !isPlaceholderText(current, item.source) :
         field === "description" ? hasSummary(current) :
           field === "image" ? Boolean(current) && !isIconLikeImage(current) : Boolean(current);
@@ -409,7 +410,7 @@
     if (originalChanged) updated.originalMetadata = original;
     if (!item.incognito && !item.aiExcluded && same(item.xPost, before.xPost) && (!options.onlyMissing || !item.xPost)) {
       const candidate = { ...updated };
-      if (globalThis.LaterOnXSave?.remember(candidate, result.metadata?.xPost)) await update(updated, "xPost", candidate.xPost);
+      if (globalThis.LeafMoorXSave?.remember(candidate, result.metadata?.xPost)) await update(updated, "xPost", candidate.xPost);
     }
     if (!item.incognito && !item.aiExcluded && result.metadata?.githubText &&
         item.githubText === before.githubText && (!options.onlyMissing || !item.githubText)) {
@@ -458,7 +459,7 @@
         }
         entry.status = receipt.length || hasMaterials ? "updated" : "skipped";
         if (latest.rewritePending && entry.approval) {
-          const snapshot = globalThis.LaterOnWriting.snapshot(updated);
+          const snapshot = globalThis.LeafMoorWriting.snapshot(updated);
           const current = fieldApprovals(item);
           let fields = 0;
           for (const [index, field] of writingFields.entries()) {
@@ -471,15 +472,15 @@
           }
         }
       }
-      await chrome.storage.local.set({ [KEY]: latest, ...(changed && { [ITEMS]: items }) });
+      await localStore.set({ [KEY]: latest, ...(changed && { [ITEMS]: items }) });
     });
   }
 
   async function rewrite(batch) {
     const entries = batch.entries.filter(entry => entry.snapshot && entry.rewriteAttempt === batch.attempt);
     let result;
-    if (entries.length && globalThis.LaterOnAIJobs?.enqueueRefreshed) {
-      result = await globalThis.LaterOnAIJobs.enqueueRefreshed(
+    if (entries.length && globalThis.LeafMoorAIJobs?.enqueueRefreshed) {
+      result = await globalThis.LeafMoorAIJobs.enqueueRefreshed(
         entries.map(entry => entry.id), batch.options.overwriteHandwritten, batch.generation,
         enqueueId(batch), {
           ...batch.model, snapshots: Object.fromEntries(entries.map(entry => [entry.id, entry.snapshot]))
@@ -490,7 +491,7 @@
       const latest = currentBatch(await readBatch());
       if (latest?.id !== batch.id || latest.attempt !== batch.attempt || !latest.rewritePending) return;
       finishEnqueue(latest, result);
-      await chrome.storage.local.set({ [KEY]: latest });
+      await localStore.set({ [KEY]: latest });
     });
   }
 
@@ -514,12 +515,18 @@
       const orphan = (await session.get(TEMP).catch(() => ({})))[TEMP];
       if (orphan) await disposeTemporary(orphan);
     }
+    let recoveryChecked = false;
     for (;;) {
       const stored = await readCollection();
       const batch = currentBatch(stored);
       if (!hasWork(batch)) {
         await chrome.alarms?.clear(ALARM);
         return;
+      }
+      if (!recoveryChecked) {
+        // Restored batches may have lost their alarm. Never reset it on every chunk.
+        await scheduleRecovery();
+        recoveryChecked = true;
       }
       const tasks = batch.entries.filter(entry => entry.status === "queued").slice(0, 2);
       if (!tasks.length) {
@@ -567,7 +574,7 @@
       }
     }
     batch.rewritePending = false;
-    await chrome.storage.local.set({ [KEY]: batch });
+    await localStore.set({ [KEY]: batch });
     return status(batch);
   }
 
@@ -582,7 +589,7 @@
     delete batch.backgroundPaused;
     batch.attempt++;
     batch.rewritePending = batch.options.rewrite;
-    await chrome.storage.local.set({ [KEY]: batch });
+    await localStore.set({ [KEY]: batch });
     return status(batch);
   }
 
@@ -633,8 +640,8 @@
       }
     }
     if (changed.length) {
-      await chrome.storage.local.set({ [KEY]: batch, [ITEMS]: items });
-      try { await globalThis.LaterOnMaterials?.invalidate?.(changed); } catch { /* The cache is derived. */ }
+      await localStore.set({ [KEY]: batch, [ITEMS]: items });
+      try { await globalThis.LeafMoorMaterials?.invalidate?.(changed); } catch { /* The cache is derived. */ }
     }
     return { ...status(batch), undone: changed.length };
   }
@@ -650,6 +657,14 @@
     });
   }
 
+  async function scheduleRecovery() {
+    try {
+      if (!await chrome.alarms?.get?.(ALARM)) {
+        await chrome.alarms?.create(ALARM, { periodInMinutes: 0.5 });
+      }
+    } catch { /* Continue the active refresh. The next worker start also resumes pending work. */ }
+  }
+
   async function handle(message) {
     if (message.type === "REFRESH_PREVIEW") return preview(message);
     if (message.type === "REFRESH_STATUS") return status(currentBatch(await readBatch()));
@@ -658,7 +673,7 @@
     else if (["REFRESH_CANCEL", "REFRESH_RETRY", "REFRESH_UNDO"].includes(message.type)) result = await control(message);
     else return fail("INVALID_REQUEST");
     if (result.ok && result.batch?.running) {
-      try { await chrome.alarms?.create(ALARM, { periodInMinutes: 0.5 }); } catch {}
+      await scheduleRecovery();
       void wake();
     }
     return result;
@@ -693,7 +708,7 @@
   }
 
   chrome.alarms?.onAlarm?.addListener(alarm => { if (alarm.name === ALARM) void wake(); });
-  globalThis.LaterOnRefresh = {
+  globalThis.LeafMoorRefresh = {
     handle, wake, purgeItems, canEnqueue: async (id, generation) => Boolean(await pendingEnqueue(id, generation)),
     recordEnqueue, storageKey: KEY
   };

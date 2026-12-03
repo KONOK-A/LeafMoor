@@ -192,5 +192,5 @@
     return { title, description, body: description, image: playerImage?.id === id ? playerImage.url : share.image };
   }
 
-  globalThis.LaterOnYouTube = { videoId, metadata, cleanDescription, fromMeta };
+  globalThis.LeafMoorYouTube = { videoId, metadata, cleanDescription, fromMeta };
 })();

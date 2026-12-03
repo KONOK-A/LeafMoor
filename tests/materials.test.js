@@ -34,13 +34,13 @@ function setup() {
   };
   const ctx = vm.createContext({
     URL, AbortController, AbortSignal,
-    LaterOnAIModel: policy,
-    LaterOnAIBody: {
+    LeafMoorAIModel: policy,
+    LeafMoorAIBody: {
       findOpen: async () => state.reference,
       tabImages: (...args) => state.tabImages(...args),
       forWriting: (...args) => state.forWriting(...args)
     },
-    LaterOnCaptions: {
+    LeafMoorCaptions: {
       identity: url => url.includes("video") ? "video-id" : "",
       collect: async (item, reference, signal, options) => {
         state.captionRequest = { reference, options };
@@ -48,7 +48,7 @@ function setup() {
       },
       sample: track => track.cues.map(cue => cue.text).join(" ")
     },
-    LaterOnMaterialCache: {
+    LeafMoorMaterialCache: {
       get: async item => saved.get(item.id),
       put: async (item, generation, value, signal) => { if (!signal.aborted) saved.set(item.id, value); },
       invalidate: async ids => ids.forEach(id => saved.delete(id)),
@@ -56,7 +56,7 @@ function setup() {
     }
   });
   for (const file of ["page-content.js", "materials.js"]) vm.runInContext(read(file), ctx);
-  return { api: ctx.LaterOnMaterials, state, calls };
+  return { api: ctx.LeafMoorMaterials, state, calls };
 }
 
 test("selects relevant image candidates and keeps the two MiB / three image bounds", async () => {
@@ -146,7 +146,7 @@ test("image extraction skips recommendations, duplicates and unrelated X posts",
     '<div class="related-articles"><img width="900" height="600" src="/recommendation.jpg"></div></article></main>',
   { url: "https://example.org/story", runScripts: "outside-only" });
   article.window.eval(read("page-content.js"));
-  assert.deepEqual([...article.window.LaterOnPageContent.images(article.window.document, article.window.location.href)],
+  assert.deepEqual([...article.window.LeafMoorPageContent.images(article.window.document, article.window.location.href)],
     ["https://example.org/main.jpg?w=640"]);
   article.window.close();
   const post = new JSDOM('<article data-testid="tweet"><a href="/sample/status/1"><time></time></a>' +
@@ -156,7 +156,7 @@ test("image extraction skips recommendations, duplicates and unrelated X posts",
   { url: "https://x.com/sample/status/2/photo/1", runScripts: "outside-only" });
   post.window.eval(read("x-post.js"));
   post.window.eval(read("page-content.js"));
-  assert.deepEqual([...post.window.LaterOnPageContent.images(post.window.document, post.window.location.href)],
+  assert.deepEqual([...post.window.LeafMoorPageContent.images(post.window.document, post.window.location.href)],
     ["https://pbs.twimg.com/media/current.jpg"]);
   post.window.close();
 });

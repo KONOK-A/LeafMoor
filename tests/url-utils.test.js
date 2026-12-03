@@ -6,7 +6,7 @@ const vm = require("vm");
 const source = fs.readFileSync(path.resolve(__dirname, "..", "url-utils.js"), "utf8");
 const context = vm.createContext({ URL, globalThis: {} });
 vm.runInContext(source, context, { filename: "url-utils.js" });
-const normalize = context.globalThis.LaterOnUrl.normalize;
+const normalize = context.globalThis.LeafMoorUrl.normalize;
 
 assert.strictEqual(
   normalize("https://www.Example.com/article/?utm_source=news&b=2&a=1#comments"),

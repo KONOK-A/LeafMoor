@@ -1,6 +1,6 @@
 // 把真实的 library.js 放进一个假 DOM 里跑一遍，检查「项目置顶」：
 //  1) 「⋯」/ 右键菜单里第一项是「置顶项目」，置顶后同一项变成「取消置顶」
-//  2) 置顶的项目真的排到侧栏最前面，并且写进了 laterOnProjects
+//  2) 置顶的项目真的排到侧栏最前面，并且写进了 leafMoorProjects
 //  3) 置顶的行有图钉角标；置顶区和其余项目之间有一条分隔线
 //  4) 取消置顶后回到普通位置，图钉和分隔线跟着消失
 //  5) 多个置顶：按置顶先后排在前面（后置顶的排在后面），彼此也能再拖
@@ -27,7 +27,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -37,15 +37,15 @@ const { document } = window;
 const now = Date.now();
 const mkProject = (id, name) => ({ id, name, createdAt: Number(id.slice(1)) || 1 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "一", image: "https://a.com/cover.jpg", favicon: "", source: "a.com", projectId: "p3", url: "https://a.com/1", savedAt: now, read: true, status: "done" },
     { id: "i2", title: "文章二", description: "二", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com/2", savedAt: now - 1000, read: true }
   ],
-  laterOnProjects: [mkProject("p1", "工作"), mkProject("p2", "设计灵感"), mkProject("p3", "稍后细读")],
-  laterOnActiveProject: "all",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true
+  leafMoorProjects: [mkProject("p1", "工作"), mkProject("p2", "设计灵感"), mkProject("p3", "稍后细读")],
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true
 };
 const changeListeners = [];
 const projectsWrites = [];
@@ -66,7 +66,7 @@ window.chrome = {
         for (const [key, value] of Object.entries(patch)) {
           changes[key] = { oldValue: store[key], newValue: value };
           store[key] = value;
-          if (key === "laterOnProjects") projectsWrites.push(value.map((project) => project.id));
+          if (key === "leafMoorProjects") projectsWrites.push(value.map((project) => project.id));
         }
         window.setTimeout(() => changeListeners.forEach((fn) => fn(changes, "local")), 0);
         return Promise.resolve();
@@ -79,7 +79,7 @@ window.chrome = {
     create: () => Promise.resolve({ id: 2 })
   },
   runtime: {
-    getURL: (p) => `chrome-extension://lateron/${p}`,
+    getURL: (p) => `chrome-extension://leafmoor/${p}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -123,10 +123,10 @@ const dragEvent = (el, type, dataTransfer, point = {}) => {
   return event;
 };
 const folderTransfer = (id) => ({
-  types: ["application/x-lateron-folder"],
+  types: ["application/x-leafmoor-folder"],
   dropEffect: "",
   effectAllowed: "",
-  getData: (type) => (type === "application/x-lateron-folder" ? id : ""),
+  getData: (type) => (type === "application/x-leafmoor-folder" ? id : ""),
   setData() {},
   setDragImage() {}
 });
@@ -134,8 +134,8 @@ const folderTransfer = (id) => ({
 const projectRows = () => [...document.querySelectorAll("#projectList .project-row")];
 const rowOf = (id) => projectRows().find((row) => row.dataset.id === id);
 const domOrder = () => projectRows().map((row) => row.dataset.id);
-const storeOrder = () => store.laterOnProjects.map((project) => project.id);
-const pinnedIds = () => store.laterOnProjects.filter((project) => project.pinned).map((project) => project.id);
+const storeOrder = () => store.leafMoorProjects.map((project) => project.id);
+const pinnedIds = () => store.leafMoorProjects.filter((project) => project.pinned).map((project) => project.id);
 const menuItems = () => [...document.querySelectorAll(".folder-menu .folder-menu-item")];
 const menuItem = (label) => menuItems().find((item) => item.textContent === label);
 const toastText = () => document.querySelector("#toast").textContent;
@@ -156,8 +156,8 @@ window.eval(librarySource);
   await tick(30);
   await window.toggleProjectArchive("p3");
   await tick();
-  check("归档状态保存", store.laterOnProjects.find(p => p.id === "p3").archived);
-  check("内容保持项目归属", store.laterOnItems[0].projectId === "p3");
+  check("归档状态保存", store.leafMoorProjects.find(p => p.id === "p3").archived);
+  check("内容保持项目归属", store.leafMoorItems[0].projectId === "p3");
   check("普通侧栏隐藏归档项目", !rowOf("p3"));
   check("归档卡片没有恢复按钮", !document.querySelector(".archive-restore"));
   const archivedCard = document.querySelector('.board-card[data-project="p3"]');
@@ -173,8 +173,8 @@ window.eval(librarySource);
   await tick();
   click(menuItem("恢复项目"));
   await tick(20);
-  check("恢复项目", !store.laterOnProjects.find(p => p.id === "p3").archived && !!rowOf("p3"));
-  check("恢复后内容保持归属", store.laterOnItems[0].projectId === "p3");
+  check("恢复项目", !store.leafMoorProjects.find(p => p.id === "p3").archived && !!rowOf("p3"));
+  check("恢复后内容保持归属", store.leafMoorItems[0].projectId === "p3");
   check("无页面错误", !errors.length, errors.join(" | "));
   if (failures) process.exitCode = 1;
   window.close();

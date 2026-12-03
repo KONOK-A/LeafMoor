@@ -100,10 +100,10 @@ async function smoke(session, fixture) {
   const { context, id, worker } = session;
   const origin = "chrome-extension://" + id;
   await worker.evaluate(url => chrome.storage.local.set({
-    laterOnItems: [{ id: "refresh-page", url, title: "My classification note", titleEdited: true, description: "Old note",
+    leafMoorItems: [{ id: "refresh-page", url, title: "My classification note", titleEdited: true, description: "Old note",
       projectId: null, status: "reading", savedAt: 123, imageEdited: true, image: "" }],
-    laterOnSettings: { language: "en" },
-    laterOnFilter: "all"
+    leafMoorSettings: { language: "en" },
+    leafMoorFilter: "all"
   }), fixture.url);
   const library = await context.newPage();
   await library.goto(origin + "/library.html?from=sidepanel&project=unfiled&filter=all");
@@ -114,7 +114,7 @@ async function smoke(session, fixture) {
   const card = library.locator('[data-id="refresh-page"]');
   const dialog = library.locator(".lod-root");
   const status = () => send(library, "REFRESH_STATUS");
-  const current = () => library.evaluate(async () => (await chrome.storage.local.get("laterOnItems")).laterOnItems[0]);
+  const current = () => library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems[0]);
   const showSingle = async () => {
     await card.click({ button: "right" });
     await library.getByRole("menuitem", { name: /refresh bookmark/i }).click();
@@ -184,8 +184,8 @@ async function smoke(session, fixture) {
     title: "Original page " + i, savedAt: 200 + i, projectId: null, status: "unread"
   }));
   await library.evaluate(async added => {
-    const stored = await chrome.storage.local.get("laterOnItems");
-    await chrome.storage.local.set({ laterOnItems: [...stored.laterOnItems, ...added] });
+    const stored = await chrome.storage.local.get("leafMoorItems");
+    await chrome.storage.local.set({ leafMoorItems: [...stored.leafMoorItems, ...added] });
   }, redirected);
   const start = await send(library, "REFRESH_START", { ids: redirected.map(item => item.id),
     generation: 0, allowBackgroundTabs: true });
@@ -193,8 +193,8 @@ async function smoke(session, fixture) {
   const latest = await waitRefresh(second.id);
   assert.deepEqual(latest.reasons, { TAB_REDIRECTED: 1 });
   assert.equal(latest.updated, 1);
-  assert.equal(await library.evaluate(async () => (await chrome.storage.local.get("laterOnItems"))
-    .laterOnItems.find(item => item.id === "redirect-2").title), "Next bookmark");
+  assert.equal(await library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems"))
+    .leafMoorItems.find(item => item.id === "redirect-2").title), "Next bookmark");
   const failures = activity.locator(".refresh-failures");
   if (!await failures.isVisible()) await activity.getByRole("button", { name: "Refresh history" }).click();
   await failures.locator("summary").click();
@@ -212,7 +212,7 @@ async function batchSmoke(session, fixture) {
     title: "Original " + i, titleEdited: i === 0, savedAt: i + 1, status: "reading"
   }));
   const entries = [...pages, { id: "pack", kind: "tabs", title: "Keep closed", tabs: [] }];
-  await session.worker.evaluate(laterOnItems => chrome.storage.local.set({ laterOnItems }), entries);
+  await session.worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems }), entries);
   const view = await session.context.newPage();
   await view.goto("chrome-extension://" + session.id + "/library.html");
   const start = () => send(view, "REFRESH_START", { ids: entries.map(item => item.id), generation: 0 });
@@ -237,7 +237,7 @@ async function batchSmoke(session, fixture) {
   assert.deepEqual([retried.updated, retried.failed, retried.skipped], [100, 0, 1]);
   assert.ok(fixture.batchReads.length > beforeRetry);
   assert.deepEqual([...new Set(fixture.batchReads.slice(beforeRetry))], ["/batch/99"]);
-  const saved = await view.evaluate(async () => (await chrome.storage.local.get("laterOnItems")).laterOnItems);
+  const saved = await view.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems);
   assert.equal(saved[0].title, "Original 0");
   assert.equal(saved[99].description, secondDescription);
   assert.equal(fixture.requests.length, 2);
@@ -248,7 +248,7 @@ async function run() {
   const [, , release, browser = "msedge"] = process.argv;
   assert.ok(release, "expected release ZIP");
   const root = fs.realpathSync(os.tmpdir());
-  const work = fs.mkdtempSync(path.join(root, "lateron-refresh-browser-"));
+  const work = fs.mkdtempSync(path.join(root, "leafmoor-refresh-browser-"));
   let fixture;
   let session;
   try {
@@ -267,7 +267,7 @@ async function run() {
     const items = [1, 2, 3].map(i => ({
       id: "resume-" + i, url: new URL("/resume-" + i, fixture.url).href, title: "Original " + i, savedAt: i
     }));
-    await session.worker.evaluate(laterOnItems => chrome.storage.local.set({ laterOnItems }), items);
+    await session.worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems }), items);
     const library = await session.context.newPage();
     await library.goto("chrome-extension://" + session.id + "/library.html");
     const started = await send(library, "REFRESH_START", { ids: items.map(item => item.id), generation: 0 });
@@ -281,8 +281,8 @@ async function run() {
     fixture.resume();
     session = await launch();
     await eventually("background refresh resumes after browser restart", async () => session.worker.evaluate(async () => {
-      const { laterOnItems } = await chrome.storage.local.get("laterOnItems");
-      return laterOnItems.length === 3 && laterOnItems.every(item => item.description?.includes("document headings"));
+      const { leafMoorItems } = await chrome.storage.local.get("leafMoorItems");
+      return leafMoorItems.length === 3 && leafMoorItems.every(item => item.description?.includes("document headings"));
     }), 22000);
     assert.deepEqual(fixture.captures.filter(url => url !== "/resume-3"), completed);
     assert.equal(fixture.requests.length, 2, "resuming a metadata refresh must not call the model");
@@ -291,7 +291,7 @@ async function run() {
   } finally {
     try { await session?.close(); } finally { await fixture?.close(); }
     const resolved = fs.realpathSync(work);
-    if (path.dirname(resolved) === root && path.basename(resolved).startsWith("lateron-refresh-browser-")) {
+    if (path.dirname(resolved) === root && path.basename(resolved).startsWith("leafmoor-refresh-browser-")) {
       fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     }
   }

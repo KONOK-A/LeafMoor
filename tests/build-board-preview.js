@@ -52,11 +52,11 @@ const mock = () => {
     tabs: { query: () => Promise.resolve([{ id: 1, windowId: 1 }]) },
     // library.js 一开头就挂了 runtime.onMessage（全屏页收到通知时弹 toast），
     // 这里必须给出空实现，否则预览页在初始化第一步就抛 addListener of undefined、整页空白。
-    runtime: { getURL: (p) => `chrome-extension://lateron/${p}`, onMessage: { addListener() {} } }
+    runtime: { getURL: (p) => `chrome-extension://leafmoor/${p}`, onMessage: { addListener() {} } }
   };
   const listeners = [];
   const store = {
-    laterOnItems: [
+    leafMoorItems: [
       item("e1", { title: "把一天切成三块：我用了半年的时间管理法", source: "少数派", projectId: "eff", image: svgCover("#ff9a6c", "#ff5c35", "1") }),
       item("e2", { title: "为什么你的待办清单总是做不完", source: "知乎", projectId: "eff", savedAt: now - day, image: svgCover("#6cc4ff", "#2f6bff", "2") }),
       item("e3", { title: "深度工作的四个前提", source: "少数派", projectId: "eff", savedAt: now - 2 * day, image: svgCover("#8ad6a5", "#1f9c63", "3") }),
@@ -68,7 +68,7 @@ const mock = () => {
       item("u1", { title: "还没归类的收藏", source: "B站", projectId: null, image: svgCover("#9aa4ff", "#4b56d6", "8") }),
       item("u2", { title: "另一篇还没归类的", source: "豆瓣", projectId: null, savedAt: now - 5 * day })
     ],
-    laterOnProjects: [
+    leafMoorProjects: [
       { id: "eff", name: "工作效率", note: "关于怎么把时间花在真正重要的事上。", createdAt: 1 },
       // 「设计灵感」带着 coverPick：预览页一打开就能看到「自己挑的封面组合」长什么样
       // （i3 最新排第一，i1 第二 —— 挑的顺序说了算，不是按时间）。
@@ -77,12 +77,12 @@ const mock = () => {
       { id: "long", name: "读不完的长文", createdAt: 3, pinned: true },
       { id: "later", name: "稍后整理", createdAt: 4 }
     ],
-    laterOnActiveProject: "all",
-    laterOnOnboardingSeen: true,
+    leafMoorActiveProject: "all",
+    leafMoorOnboardingSeen: true,
     // 打开就落在图板视图；深色背景看拼图更清楚（theme.js 会读这份设置）
-    laterOnSettings: { libraryView: "boards", theme: "dark" }
+    leafMoorSettings: { libraryView: "boards", theme: "dark" }
   };
-  window.__laterOnPreview = { store, svgCover };
+  window.__leafMoorPreview = { store, svgCover };
 };
 
 const script = `<script>
@@ -114,7 +114,7 @@ const out = html
   .replace('<script src="onboarding.js" defer></script>', () => inlineScript("onboarding.js"))
   .replace('<script src="library.js"></script>', () => inlineScript("library.js"));
 
-if (!out.includes("laterOnPreview")) throw new Error("假数据没有注入成功，检查 library.html 里的 script 标签是否变了");
+if (!out.includes("leafMoorPreview")) throw new Error("假数据没有注入成功，检查 library.html 里的 script 标签是否变了");
 if (/<link rel="stylesheet"/.test(out)) throw new Error("还有样式表没内联");
 fs.writeFileSync(OUTPUT, out);
 console.log(`已生成 ${path.relative(process.cwd(), OUTPUT)}`);

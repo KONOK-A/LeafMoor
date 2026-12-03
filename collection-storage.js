@@ -1,5 +1,6 @@
-const POSITIONS_KEY = "laterOnReadingPositions";
-const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
+const collectionStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+const POSITIONS_KEY = "leafMoorReadingPositions";
+const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 let itemWriteQueue = Promise.resolve();
 
 // Serialize each read-modify-write, leaving metadata extraction and UI feedback outside the queue.
@@ -19,7 +20,7 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
   if (!deletedIds.size && projectId === undefined) return 0;
   // Legacy imports could reuse an ID. Retain associated data if a surviving item still references it.
   for (const item of nextItems) deletedIds.delete(item.id);
-  const stored = await chrome.storage.local.get([COVERS_KEY, ORDER_KEY, POSITIONS_KEY, CURRENT_ITEM_KEY]);
+  const stored = await collectionStore.get([COVERS_KEY, ORDER_KEY, POSITIONS_KEY, CURRENT_ITEM_KEY]);
   const covers = { ...stored[COVERS_KEY] };
   const positions = { ...stored[POSITIONS_KEY] };
   for (const id of deletedIds) {
@@ -30,11 +31,11 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
     .filter(([scope]) => scope !== projectId)
     .map(([scope, ids]) => [scope, Array.isArray(ids) ? ids.filter(id => !deletedIds.has(id)) : ids]));
   if (deletedIds.size) {
-    await globalThis.LaterOnAIJobs?.purgeItems(write, deletedIds);
-    await globalThis.LaterOnRefresh?.purgeItems(write, deletedIds);
-    await globalThis.LaterOnDeep?.purgeStatus(write, deletedIds, items.some(item => deletedIds.has(item.id) && item.videoSummaryId));
+    await globalThis.LeafMoorAIJobs?.purgeItems(write, deletedIds);
+    await globalThis.LeafMoorRefresh?.purgeItems(write, deletedIds);
+    await globalThis.LeafMoorDeep?.purgeStatus(write, deletedIds, items.some(item => deletedIds.has(item.id) && item.videoSummaryId));
   }
-  await chrome.storage.local.set({
+  await collectionStore.set({
     [STORAGE_KEY]: nextItems,
     [COVERS_KEY]: covers,
     [ORDER_KEY]: orders,
@@ -43,8 +44,8 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
     ...write
   });
   if (deletedIds.size) {
-    await globalThis.LaterOnMaterials?.invalidate([...deletedIds]).catch(() => {});
-    void globalThis.LaterOnDeep?.prune();
+    await globalThis.LeafMoorMaterials?.invalidate([...deletedIds]).catch(() => {});
+    void globalThis.LeafMoorDeep?.prune();
   }
   return items.length - nextItems.length;
 }
@@ -62,7 +63,7 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     const keys = [STORAGE_KEY];
     if (changeCover) keys.push(COVERS_KEY);
     if (patch.projectId) keys.push(PROJECTS_KEY);
-    const stored = await chrome.storage.local.get(keys);
+    const stored = await collectionStore.get(keys);
     const original = stored[STORAGE_KEY] || [];
     const matches = new Set();
     for (const item of original) {
@@ -103,11 +104,11 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
           changedUrls.add(item.id);
         }
         if (item.xPost && (updated.kind === "tabs" || updated.url !== item.url)) {
-          const id = globalThis.LaterOnX?.id(item.url);
-          if (updated.kind === "tabs" || !id || id !== globalThis.LaterOnX.id(updated.url)
+          const id = globalThis.LeafMoorX?.id(item.url);
+          if (updated.kind === "tabs" || !id || id !== globalThis.LeafMoorX.id(updated.url)
             || new URL(item.url).hostname !== new URL(updated.url).hostname) delete updated.xPost;
         }
-        globalThis.LaterOnWriting?.recordManualEdits(item, updated, next);
+        globalThis.LeafMoorWriting?.recordManualEdits(item, updated, next);
         // Explicitly choosing Inbox again is a new decision even when projectId is already null.
         if (item.kind !== "tabs" && (Object.hasOwn(next, "projectId") ||
             ["title", "description", "url", "source"].some(key => Object.hasOwn(next, key) && next[key] !== item[key]))) {
@@ -136,13 +137,13 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
       write[COVERS_KEY] = covers;
     }
     if (changedUrls.size) {
-      await globalThis.LaterOnRefresh?.purgeItems(write, changedUrls);
-      await globalThis.LaterOnDeep?.purgeStatus(write, changedUrls, true);
+      await globalThis.LeafMoorRefresh?.purgeItems(write, changedUrls);
+      await globalThis.LeafMoorDeep?.purgeStatus(write, changedUrls, true);
     }
-    await chrome.storage.local.set(write);
+    await collectionStore.set(write);
     if (changedUrls.size) {
-      await globalThis.LaterOnMaterials?.invalidate([...changedUrls]).catch(() => {});
-      void globalThis.LaterOnDeep?.prune();
+      await globalThis.LeafMoorMaterials?.invalidate([...changedUrls]).catch(() => {});
+      void globalThis.LeafMoorDeep?.prune();
     }
     return { ok: true, affected, ...(next.status === "done" ? { doneAt: now } : {}) };
   });
@@ -150,7 +151,7 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
 
 function deleteProject(id) {
   return queueItemWrite(async () => {
-    const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, ACTIVE_PROJECT_KEY]);
+    const stored = await collectionStore.get([PROJECTS_KEY, STORAGE_KEY, ACTIVE_PROJECT_KEY]);
     const projects = stored[PROJECTS_KEY] || [];
     if (!projects.some(project => project.id === id)) throw new Error("Project is no longer available");
     const items = stored[STORAGE_KEY] || [];
@@ -165,11 +166,11 @@ async function createProject(name) {
   const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 28);
   if (!clean) return { ok: false, error: (await usesEnglish()) ? "Project name can’t be empty" : "项目名称不能为空" };
   return queueItemWrite(async () => {
-    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
     const existing = projects.find(project => project.name === clean);
     if (existing) return { ok: true, project: existing, existed: true };
     const project = { id: crypto.randomUUID(), name: clean, createdAt: Date.now() };
-    await chrome.storage.local.set({ [PROJECTS_KEY]: [...projects, project] });
+    await collectionStore.set({ [PROJECTS_KEY]: [...projects, project] });
     return { ok: true, project, existed: false };
   });
 }
@@ -195,7 +196,7 @@ function projectAIRules(source) {
 
 function updateProject(id, patch) {
   return queueItemWrite(async () => {
-    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
     const target = projects.find(project => project.id === id);
     if (!target) throw new Error("Project is no longer available");
     if (patch.name && projects.some(project => project.id !== id && project.name === patch.name)) {
@@ -206,27 +207,27 @@ function updateProject(id, patch) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
     }
     if (Array.isArray(next.coverPick) && !next.coverPick.length) delete next.coverPick;
-    await chrome.storage.local.set({ [PROJECTS_KEY]: projects.map(project => project.id === id ? next : project) });
+    await collectionStore.set({ [PROJECTS_KEY]: projects.map(project => project.id === id ? next : project) });
     return { ok: true };
   });
 }
 
 function reorderProjects(ids) {
   return queueItemWrite(async () => {
-    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
     const rank = new Map(ids.map((id, index) => [id, index]));
     const moved = projects.filter(project => rank.has(project.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
     // Keep unlisted concurrent additions at their current positions.
     let index = 0;
     const next = projects.map(project => rank.has(project.id) ? moved[index++] : project);
-    await chrome.storage.local.set({ [PROJECTS_KEY]: next });
+    await collectionStore.set({ [PROJECTS_KEY]: next });
     return { ok: true };
   });
 }
 
 function toggleProjectPin(id) {
   return queueItemWrite(async () => {
-    const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
     const project = projects.find(entry => entry.id === id);
     if (!project) throw new Error("Project is no longer available");
     const next = projects.filter(entry => entry.id !== id);
@@ -243,7 +244,7 @@ function toggleProjectPin(id) {
       moved.pinFrom = projects.filter(entry => !entry.pinned).findIndex(entry => entry.id === id);
       next.splice(pins, 0, moved);
     }
-    await chrome.storage.local.set({ [PROJECTS_KEY]: next });
+    await collectionStore.set({ [PROJECTS_KEY]: next });
     return { ok: true, pinned: Boolean(moved.pinned) };
   });
 }
@@ -253,7 +254,7 @@ function updateItemOrder(scope, ids) {
     const keys = [STORAGE_KEY, ORDER_KEY, SETTINGS_KEY];
     const projectScope = !["all", "unfiled", "archive"].includes(scope);
     if (projectScope || scope === "archive") keys.push(PROJECTS_KEY);
-    const stored = await chrome.storage.local.get(keys);
+    const stored = await collectionStore.get(keys);
     const projects = stored[PROJECTS_KEY] || [];
     if (projectScope && !projects.some(project => project.id === scope)) throw new Error("Project is no longer available");
     const archived = scope === "archive" ? new Set(projects.filter(project => project.archived).map(project => project.id)) : null;
@@ -264,7 +265,7 @@ function updateItemOrder(scope, ids) {
     }).map(item => item.id));
     const order = [...new Set(ids)].filter(id => known.has(id));
     const settings = stored[SETTINGS_KEY] || {};
-    await chrome.storage.local.set({
+    await collectionStore.set({
       [ORDER_KEY]: { ...stored[ORDER_KEY], [scope]: order },
       ...(settings.defaultSort !== "custom" ? { [SETTINGS_KEY]: { ...settings, defaultSort: "custom" } } : {})
     });
@@ -274,13 +275,13 @@ function updateItemOrder(scope, ids) {
 
 function updateCollectionSettings(patch) {
   return queueItemWrite(async () => {
-    const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
+    const settings = (await collectionStore.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
     const next = {
       ...patch,
       ...(Object.hasOwn(patch, "askFolderOnSingle") ? { askFolderOnSingleOptIn: true } : {})
     };
     if (Object.keys(next).some(key => next[key] !== settings[key])) {
-      await chrome.storage.local.set({ [SETTINGS_KEY]: { ...settings, ...next } });
+      await collectionStore.set({ [SETTINGS_KEY]: { ...settings, ...next } });
     }
     return { ok: true };
   });
@@ -288,7 +289,7 @@ function updateCollectionSettings(patch) {
 
 function migrateCollectionItems(withDates) {
   return queueItemWrite(async () => {
-    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const stored = await collectionStore.get(STORAGE_KEY);
     const now = Date.now();
     const moved = Object.create(null);
     let changed = false;
@@ -308,10 +309,10 @@ function migrateCollectionItems(withDates) {
     if (!changed) return { ok: true };
     const write = { [STORAGE_KEY]: items };
     if (Object.keys(moved).length) {
-      const covers = (await chrome.storage.local.get(COVERS_KEY))[COVERS_KEY] || {};
+      const covers = (await collectionStore.get(COVERS_KEY))[COVERS_KEY] || {};
       write[COVERS_KEY] = { ...covers, ...moved };
     }
-    await chrome.storage.local.set(write);
+    await collectionStore.set(write);
     return { ok: true };
   });
 }
@@ -326,9 +327,9 @@ function isDoneItem(item) {
 
 function purgeExpiredItems() {
   return queueItemWrite(async () => {
-    const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];
+    const settings = (await collectionStore.get(SETTINGS_KEY))[SETTINGS_KEY];
     if (settings?.autoCleanEnabled !== true) return 0;
-    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const stored = await collectionStore.get(STORAGE_KEY);
     const items = stored[STORAGE_KEY] || [];
     const configured = Number(settings.autoCleanDays);
     const days = Number.isFinite(configured) ? Math.min(CLEAN_MAX_DAYS, Math.max(CLEAN_MIN_DAYS, Math.round(configured))) : CLEAN_MIN_DAYS;
@@ -350,14 +351,14 @@ function clearCollection() {
       [CURRENT_ITEM_KEY]: null,
       [COLLECTION_GENERATION_KEY]: crypto.randomUUID(),
       [DIAG_KEY]: {},
-      laterOnLocateDiag: null
+      leafMoorLocateDiag: null
     };
-    await globalThis.LaterOnAIJobs?.purgeItems(write, null);
-    await globalThis.LaterOnRefresh?.purgeItems(write, null);
-    await globalThis.LaterOnDeep?.purgeStatus(write, null);
-    await chrome.storage.local.set(write);
-    await globalThis.LaterOnMaterials?.clear().catch(() => {});
-    void globalThis.LaterOnDeep?.prune();
+    await globalThis.LeafMoorAIJobs?.purgeItems(write, null);
+    await globalThis.LeafMoorRefresh?.purgeItems(write, null);
+    await globalThis.LeafMoorDeep?.purgeStatus(write, null);
+    await collectionStore.set(write);
+    await globalThis.LeafMoorMaterials?.clear().catch(() => {});
+    void globalThis.LeafMoorDeep?.prune();
     await invalidatePendingSaves();
     return { ok: true };
   });

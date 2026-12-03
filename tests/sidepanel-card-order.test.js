@@ -17,7 +17,7 @@ virtualConsole.on("jsdomError", (error) => errors.push(String(error?.message || 
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/sidepanel.html",
+  url: "chrome-extension://leafmoor/sidepanel.html",
   virtualConsole
 });
 const { window } = dom;
@@ -26,15 +26,15 @@ window.scrollTo = () => {};
 
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "a", title: "A", description: "A", favicon: "", source: "a.com", projectId: null, url: "https://a.com", savedAt: now - 1000, status: "unread" },
     { id: "b", title: "B", description: "B", favicon: "", source: "b.com", projectId: null, url: "https://b.com", savedAt: now - 2000, status: "unread" },
     { id: "c", title: "C", description: "C", favicon: "", source: "c.com", projectId: null, url: "https://c.com", savedAt: now - 3000, status: "unread" },
     { id: "d", title: "D", description: "D", favicon: "", source: "d.com", projectId: null, url: "https://d.com", savedAt: now - 4000, status: "done" }
   ],
-  laterOnProjects: [],
-  laterOnActiveProject: "unfiled",
-  laterOnSettings: { defaultSort: "newest" }
+  leafMoorProjects: [],
+  leafMoorActiveProject: "unfiled",
+  leafMoorSettings: { defaultSort: "newest" }
 };
 const listeners = [];
 window.chrome = {
@@ -65,7 +65,7 @@ window.chrome = {
   },
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   runtime: {
-    getURL: (file) => `chrome-extension://lateron/${file}`,
+    getURL: (file) => `chrome-extension://leafmoor/${file}`,
     sendMessage: () => Promise.resolve({ ok: false }),
     onMessage: { addListener() {} }
   }
@@ -102,8 +102,8 @@ window.eval(source);
   dragEvent("drop", document.querySelector("#items"), { x: 20, y: 10 });
   await tick(80);
 
-  assert.strictEqual([...store.laterOnOrder.unfiled].join(","), "c,a,b,d", "筛选掉的已读卡片也应保留在完整顺序中");
-  assert.strictEqual(store.laterOnSettings.defaultSort, "custom");
+  assert.strictEqual([...store.leafMoorOrder.unfiled].join(","), "c,a,b,d", "筛选掉的已读卡片也应保留在完整顺序中");
+  assert.strictEqual(store.leafMoorSettings.defaultSort, "custom");
   assert.deepStrictEqual(ids(), ["c", "a", "b"]);
   assert(!document.querySelector("#items").classList.contains("is-reordering"));
   assert.strictEqual(document.querySelectorAll(".card-drag-preview").length, 0);

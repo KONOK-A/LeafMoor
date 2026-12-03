@@ -1,6 +1,6 @@
 (function () {
-  const t = (key, vars) => window.LaterOnI18n.t(key, vars);
-  const updateKeys = ["laterOnAIRevision", "laterOnAIJobs", "laterOnAIJobBatches"];
+  const t = (key, vars) => window.LeafMoorI18n.t(key, vars);
+  const updateKeys = ["leafMoorAIRevision", "leafMoorAIJobs", "leafMoorAIJobBatches"];
   const statuses = {
     queued: "aiQueued", running: "aiRunning", suggested: "aiSuggested", applied: "aiApplied",
     no_match: "aiNoMatch", failed: "aiFailed", interrupted: "aiInterrupted", stale: "aiStale",
@@ -113,7 +113,7 @@
   }
 
   function writingActivityChanged(changes) {
-    const batches = changes.laterOnAIJobBatches;
+    const batches = changes.leafMoorAIJobBatches;
     if (!batches) return false;
     const previous = (batches.oldValue || []).filter((batch) => batch.kind === "writing");
     const next = (batches.newValue || []).filter((batch) => batch.kind === "writing");
@@ -191,7 +191,7 @@
     if (quick && job.code) {
       const message = writingError(job.code);
       const xHelp = (job.code === "NO_WRITING_EVIDENCE" || job.code === "SUMMARY_NEEDS_TEXT") &&
-        window.LaterOnX?.id(item?.url) ? t("xPostHistoryNeedsText") : "";
+        window.LeafMoorX?.id(item?.url) ? t("xPostHistoryNeedsText") : "";
       row.append(element("p", "ai-meta", [message, xHelp].filter(Boolean).join(" ")));
     } else if (job.code && (job.code === "NO_CANDIDATES" || ["failed", "interrupted", "stale"].includes(job.status))) {
       row.append(element("p", "ai-meta", errorMessage(job.code)));
@@ -270,7 +270,7 @@
     return row;
   }
 
-  window.LaterOnAIReview = {
+  window.LeafMoorAIReview = {
     updateKeys, send, errorMessage, actionMessage, writingError, writingMessage, writingProgress, writingActivity, writingActivityChanged, writingNotice,
     element, button, replaceContent, candidateProjects, renderJob
   };

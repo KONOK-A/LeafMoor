@@ -7,9 +7,9 @@ const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
-const dataKey = "laterOnDeepVideoJob";
-const itemKey = "laterOnItems";
-const generationKey = "laterOnCollectionGeneration";
+const dataKey = "leafMoorDeepVideoJob";
+const itemKey = "leafMoorItems";
+const generationKey = "leafMoorCollectionGeneration";
 const generation = "restored-collection";
 const video = { id: "video", title: "Original video", description: "Original description", url: "https://www.youtube.com/watch?v=one", savedAt: 100 };
 const track = { identity: "youtube:one", coverage: "full", cues: [
@@ -89,7 +89,7 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
       tail = next.catch(() => {});
       return next;
     },
-    LaterOnAIModel: {
+    LeafMoorAIModel: {
       getConfig: async () => config,
       blocked: item => Boolean(item.aiExcluded),
       sanitizeText: (value, limit) => value.trim().slice(0, limit),
@@ -100,17 +100,17 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
           highlights: [{ cueId: 1, text: "Start a new Godot project." }] };
       }
     },
-    LaterOnAIJobs: { withModelSlot: (_, task) => task() },
-    LaterOnCaptions: {
+    LeafMoorAIJobs: { withModelSlot: (_, task) => task() },
+    LeafMoorCaptions: {
       identity(url) { return url?.startsWith("https://www.youtube.com/watch?v=") ? "youtube:" + url.split("=")[1] : ""; },
       async seek(item, seconds) { seeks.push({ itemId: item.id, seconds }); return { ok: true }; }
     },
-    LaterOnMaterials: { collect: async () => ({ captions: subtitles }) }
+    LeafMoorMaterials: { collect: async () => ({ captions: subtitles }) }
   });
   for (const script of ["ai-writing.js", "deep-summary.js"]) vm.runInContext(read(script), sandbox, { filename: script });
-  const api = sandbox.LaterOnDeep;
+  const api = sandbox.LeafMoorDeep;
   const handle = (action, payload) => api.handle({ type: "AI_DEEP_" + action, itemId: initial.id, generation, ...payload });
-  return { api, handle, config, store, requests, seeks, reads, records: db, write: chrome.storage.local.set,
+  return { api, handle, config, store, requests, seeks, reads, alarms, records: db, write: chrome.storage.local.set,
     async start(payload) {
       const prepared = await handle("PREPARE");
       assert.equal(prepared.success, true);
@@ -131,7 +131,7 @@ function fixture({ initial = video, subtitles = track, complete, state, records,
 test("the cold worker checks only the current job and rejects empty captions without a provider call", async () => {
   const h = fixture({ subtitles: null });
   await h.api.wake();
-  assert.deepEqual(Array.from(h.reads[0]), [dataKey, "laterOnDeepNeedsPrune"]);
+  assert.deepEqual(Array.from(h.reads[0]), [dataKey, "leafMoorDeepNeedsPrune"]);
   assert.equal(h.reads.length, 1);
   assert.equal((await h.handle("PREPARE")).code, "NO_CAPTIONS");
   assert.equal(h.requests.length, 0);
@@ -178,6 +178,28 @@ test("long videos sample the whole timeline in at most six segment requests and 
   assert.ok(h.requests[5].input.cues[0].start > 10000);
   assert.equal(h.requests[6].input.notes.length, 6);
   assert.equal(h.store[dataKey].status, "written");
+});
+
+test("a restored queued summary schedules recovery before dispatching its next step", async () => {
+  const first = fixture();
+  let queued;
+  const original = first.records.set.bind(first.records);
+  first.records.set = (key, record) => {
+    const result = original(key, record);
+    if (record.type === "job" && record.status === "queued") queued = structuredClone(first.records);
+    return result;
+  };
+  await first.start();
+  await first.settled();
+  const job = [...queued.values()].find(record => record.type === "job");
+  const state = { [itemKey]: [structuredClone(video)], [generationKey]: generation, [dataKey]: job };
+  let scheduled;
+  const restored = fixture({ state, records: queued, complete: async () => {
+    scheduled = restored.alarms.get("leafMoorDeepVideoRecovery");
+    return { highlights: [{ cueId: 1, text: "Setup" }] };
+  } });
+  await restored.api.wake();
+  assert.equal(scheduled?.periodInMinutes, 1);
 });
 
 test("a work interruption never resends an uncertain call automatically", async () => {
@@ -248,16 +270,16 @@ test("original metadata refresh invalidates an outstanding deep result", async (
 
 test("the cleanup marker clears orphaned records, and delete stages job removal atomically", async () => {
   const records = new Map([["orphan", { id: "orphan", type: "summary" }]]);
-  const h = fixture({ records, state: { [generationKey]: generation, [itemKey]: [video], laterOnDeepNeedsPrune: true } });
+  const h = fixture({ records, state: { [generationKey]: generation, [itemKey]: [video], leafMoorDeepNeedsPrune: true } });
   await h.api.wake();
   await h.api.prune();
   assert.equal(records.size, 0);
-  assert.equal(h.store.laterOnDeepNeedsPrune, undefined);
+  assert.equal(h.store.leafMoorDeepNeedsPrune, undefined);
   h.store[dataKey] = { id: "old", itemId: video.id, generation, status: "sent" };
   const write = {};
   await h.api.purgeStatus(write, new Set([video.id]));
   assert.equal(write[dataKey], null);
-  assert.equal(write.laterOnDeepNeedsPrune, true);
+  assert.equal(write.leafMoorDeepNeedsPrune, true);
   assert.equal(h.store[dataKey].status, "sent");
 });
 
@@ -280,7 +302,7 @@ test("model rename notifications leave a charged step running when execution set
   await h.start();
   while (!reply) await new Promise(resolve => setImmediate(resolve));
   h.config.revision++;
-  await h.write({ laterOnAIRevision: "inactive-profile-renamed" });
+  await h.write({ leafMoorAIRevision: "inactive-profile-renamed" });
   assert.equal(h.requests[0].signal.aborted, false);
   reply({ title: "Saved video notes", highlights: [{ cueId: 1, text: "Useful technique." }] });
   await h.settled();

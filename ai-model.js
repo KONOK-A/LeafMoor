@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const DATABASE = "LaterOnAI";
+  const DATABASE = "LeafMoorAI";
   const STORE = "configuration";
   const RECORD = "current";
   const MAX_PROFILES = 20;
@@ -104,6 +104,7 @@
   }
 
   async function accessState(change, expectedRevision) {
+    if (globalThis.LeafMoorStorage) await globalThis.LeafMoorStorage.ready();
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE, change ? "readwrite" : "readonly");
@@ -449,7 +450,7 @@
   }
 
   function modelPage(item) {
-    const site = globalThis.LaterOnSites?.match(item?.url);
+    const site = globalThis.LeafMoorSites?.match(item?.url);
     let title = typeof item?.title === "string" ? item.title : "";
     if (site?.name === "github") {
       const identity = site.adapter.fromMeta(item.url, { title }).title;
@@ -526,7 +527,7 @@
   }
 
   function hasWritingEvidence(item, bodyText, fields = WRITING_FIELDS, options = {}) {
-    const sources = materialSources(modelPage(item), bodyText, fields, globalThis.LaterOnX?.id(item?.url),
+    const sources = materialSources(modelPage(item), bodyText, fields, globalThis.LeafMoorX?.id(item?.url),
       boundedImages(options.images), safeText(options.captionText, MAX_CAPTION_CHARS));
     return Boolean(sources.title.length || sources.description.length);
   }
@@ -796,7 +797,7 @@
   }
 
   function complete(profile, messages, options) {
-    const jobs = globalThis.LaterOnAIJobs;
+    const jobs = globalThis.LeafMoorAIJobs;
     if (!options.settingsTest || !jobs?.withModelSlot) return fetchCompletion(profile, messages, options);
     return jobs.withModelSlot(options.signal, async () => {
       await accessState(undefined, options.revision);
@@ -883,7 +884,7 @@
     const page = modelPage(item);
     const manual = options.manual === true;
     const write = options.write === true && (state.autoWrite || manual);
-    const xPost = Boolean(globalThis.LaterOnX?.id(item?.url));
+    const xPost = Boolean(globalThis.LeafMoorX?.id(item?.url));
     const live = ["live", "snapshot"].includes(options.bodySource) && liveBodyAllowed(item, state);
     const allowPublicFetch = manual ? options.allowPublicFetch ?? state.autoWrite : state.autoWrite;
     const publicExcerpt = (options.bodySource === "public" || (xPost && options.bodySource === "publicSnapshot")) && allowPublicFetch === true;
@@ -894,7 +895,7 @@
     const images = vision ? boundedImages(options.images) : [];
     const captions = mediaAllowed ? safeText(options.captionText, MAX_CAPTION_CHARS) : "";
     const materialKind = MATERIAL_KINDS.has(options.materialKind) ? options.materialKind : "page";
-    const site = globalThis.LaterOnSites?.match(item.url);
+    const site = globalThis.LeafMoorSites?.match(item.url);
     // 摘要可能就是正文的开头。保留更完整的一份，避免重复发送。
     if (write && site && excerpt && page.summary) {
       const prefix = page.summary.replace(/(?:…|\.\.\.)$/, "").trimEnd();
@@ -1067,7 +1068,7 @@
     }
   }
 
-  globalThis.LaterOnAIModel = {
+  globalThis.LeafMoorAIModel = {
     getConfig, handleSettings, blocked, bodyAllowed, liveBodyAllowed, hasWritingEvidence, projectDefinition,
     prepare, classify, visionReady, deepCompletion, sanitizeText: safeText
   };

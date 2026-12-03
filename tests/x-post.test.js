@@ -30,7 +30,7 @@ function legacyPost(id, user, text, others = "") {
 const json = (value) => JSON.parse(JSON.stringify(value));
 
 test("derives the same exact string ID from X and legacy Twitter post links", (t) => {
-  const x = browser(t).LaterOnX;
+  const x = browser(t).LeafMoorX;
   for (const url of [
     postUrl,
     `https://twitter.com/northwind/status/${postId}?s=20&ref_src=twsrc%5Etfw`,
@@ -59,7 +59,7 @@ test("reads an exact legacy post, keeps the quote separate and excludes unrelate
     ${legacyPost("42", "unrelated", "Reply text")}`;
   const window = browser(t, `<main>${root}</main>`);
   const before = window.document.documentElement.outerHTML;
-  const x = window.LaterOnX;
+  const x = window.LeafMoorX;
   const snapshot = x.extract(window.document, postUrl);
   assert.deepEqual(json(snapshot), {
     id: postId,
@@ -87,7 +87,7 @@ test("reads the new X post markup with whitespace-preserving text and a nested q
     </article><div role="link" data-href="/reply_user/status/${otherId}">
       <article><div class="whitespace-pre-wrap" dir="auto">A distinct reply.</div></article>
     </div></main>`);
-  const x = window.LaterOnX;
+  const x = window.LeafMoorX;
   assert.deepEqual(json(x.extract(window.document, postUrl)), {
     id: postId,
     text: "冰化了。可以出发。",
@@ -104,7 +104,7 @@ test("reads long-form text and preserves blank-line boundaries and code-point le
       <div>Paragraph one</div><div>Paragraph two</div><p>${"字".repeat(5970)}🐦</p>
       <div aria-hidden="true">HIDDEN</div>
     </div>`));
-  const x = window.LaterOnX;
+  const x = window.LeafMoorX;
   const snapshot = x.extract(window.document, postUrl);
   assert.ok(snapshot.text.startsWith("Paragraph one\n\nParagraph two\n\n"));
   assert.doesNotMatch(snapshot.text, /Clipped|HIDDEN|[\uD800-\uDBFF]$/);
@@ -118,15 +118,15 @@ test("a target ID used by a reply text link or nested quote does not identify th
     `<a href="${postUrl}">main post link</a>`,
     `<div data-testid="quoteTweet">${legacyPost(postId, "northwind", "A quote is not the current document")}</div>`)}
     <article><div class="whitespace-pre-wrap" dir="auto">Unidentified.</div><a href="${postUrl}">Just a link</a></article></main>`);
-  const x = window.LaterOnX;
+  const x = window.LeafMoorX;
   assert.equal(x.extract(window.document, postUrl), null);
   const staleTab = browser(t, legacyPost(postId, "northwind", "previous post"), `https://x.com/reply_user/status/${otherId}`);
-  assert.equal(staleTab.LaterOnX.extract(staleTab.document, postUrl), null);
+  assert.equal(staleTab.LeafMoorX.extract(staleTab.document, postUrl), null);
 });
 
 test("parses official embed HTML inertly, using only the direct post paragraph and exact permalink", (t) => {
   const window = browser(t, "");
-  const x = window.LaterOnX;
+  const x = window.LeafMoorX;
   const embed = {
     url: postUrl,
     author_url: "https://x.com/northwind",
@@ -153,7 +153,7 @@ test("parses official embed HTML inertly, using only the direct post paragraph a
 });
 
 test("normalizes stored snapshots against the bookmark, preserving quoted text for quote-only posts", (t) => {
-  const x = browser(t).LaterOnX;
+  const x = browser(t).LeafMoorX;
   const snapshot = {
     id: postId, text: " \r\n\u202E 冬日\t  暖阳。 \u0000 ", author: "@northwind\nAuthor: @other",
     publishedAt: "2025-02-30", quote: { text: "河边的空气很清新。", author: "@quote_user", sensitive: "not a field" },

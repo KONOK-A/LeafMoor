@@ -72,7 +72,7 @@ main { padding:14px 13px 30px; }
    图片永远填满剩下的空间。否则占位里那张 Logo 会按自身比例把卡片反过来顶高。 */
 .thumb { position:relative; width:92px; height:auto; min-height:92px; overflow:hidden; background:var(--cover-bg); }
 .thumb img { width:100%; height:100%; object-fit:cover; }
-/* 没抓到封面时的兜底：和完整界面一样铺满显示 LaterOn 的 Logo 砖，而不是一个箭头。 */
+/* 没抓到封面时的兜底：和完整界面一样铺满显示 LeafMoor 的 Logo 砖，而不是一个箭头。 */
 .thumb-placeholder { position:absolute; inset:0; display:grid; place-items:center; background:linear-gradient(140deg,#ff7a45,#ff5c35); }
 /* 真实封面：盖在占位之上（它在 DOM 里排在占位前面，不给 z-index 会被占位挡住）。 */
 .thumb .thumb-img { position:absolute; inset:0; z-index:1; }

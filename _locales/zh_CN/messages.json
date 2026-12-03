@@ -1,8 +1,8 @@
 {
-  "extensionName": { "message": "LaterOn · 项目型网页管理" },
-  "extensionDescription": { "message": "为项目研究而生的网页管理工具，把散乱的网页按项目收集、整理和持续处理。" },
-  "actionTitle": { "message": "打开 LaterOn 侧栏" },
-  "commandSavePage": { "message": "将当前网页添加到 LaterOn" },
+  "extensionName": { "message": "LeafMoor" },
+  "extensionDescription": { "message": "按项目收藏和管理网页，随时继续阅读。可用 AI 整理图文、拟写标题和摘要，或根据视频字幕提炼要点。" },
+  "actionTitle": { "message": "打开 LeafMoor 侧栏" },
+  "commandSavePage": { "message": "将当前网页添加到 LeafMoor" },
   "commandTranslatePage": { "message": "翻译当前网页或恢复原文" },
-  "commandSaveAllTabs": { "message": "将当前窗口所有标签页添加到 LaterOn" }
+  "commandSaveAllTabs": { "message": "将当前窗口所有标签页添加到 LeafMoor" }
 }

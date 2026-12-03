@@ -12,17 +12,17 @@ const sidepanelSource = read("sidepanel.js");
 const backgroundSource = read("background.js");
 
 const baseStore = () => ({
-  laterOnItems: [
+  leafMoorItems: [
     { id: "reading", title: "正在研究", description: "项目文章", favicon: "", source: "research.test", projectId: "p1", url: "https://research.test/a", savedAt: 3, status: "reading" },
     { id: "done", title: "已经完成", description: "已读文章", favicon: "", source: "research.test", projectId: "p1", url: "https://research.test/b", savedAt: 2, status: "done", doneAt: Date.now() },
     { id: "other", title: "其他项目", description: "另一篇", favicon: "", source: "other.test", projectId: "p2", url: "https://other.test/", savedAt: 1, status: "unread" }
   ],
-  laterOnProjects: [{ id: "p1", name: "研究项目" }, { id: "p2", name: "其他项目" }],
-  laterOnActiveProject: "p1",
-  laterOnCurrentItem: "reading",
-  laterOnFilter: "unread",
-  laterOnFilterChosen: true,
-  laterOnSettings: {}
+  leafMoorProjects: [{ id: "p1", name: "研究项目" }, { id: "p2", name: "其他项目" }],
+  leafMoorActiveProject: "p1",
+  leafMoorCurrentItem: "reading",
+  leafMoorFilter: "unread",
+  leafMoorFilterChosen: true,
+  leafMoorSettings: {}
 });
 
 function mount(url) {
@@ -53,7 +53,7 @@ function mount(url) {
       create: async () => ({})
     },
     windows: { getCurrent: async () => ({ id: 7 }), create: async () => ({}) },
-    runtime: { getURL: (file) => `chrome-extension://lateron/${file}`, sendMessage: async () => ({}), onMessage: { addListener() {} } },
+    runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({}), onMessage: { addListener() {} } },
     sidePanel: { open: async () => true }
   };
   window.eval(read("i18n.js"));
@@ -67,7 +67,7 @@ function mount(url) {
 const tick = (window, ms = 100) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 (async () => {
-  const expanded = mount("chrome-extension://lateron/library.html?from=sidepanel&project=p1&filter=unread&focus=reading");
+  const expanded = mount("chrome-extension://leafmoor/library.html?from=sidepanel&project=p1&filter=unread&focus=reading");
   await tick(expanded.window);
   const { document } = expanded.window;
   assert(document.querySelector('.project-nav[data-project="p1"]')?.classList.contains("active"), "应进入侧栏当前项目");
@@ -75,14 +75,14 @@ const tick = (window, ms = 100) => new Promise((resolve) => window.setTimeout(re
   assert(document.querySelector('.card[data-id="reading"]')?.classList.contains("is-current"), "应高亮正在阅读的文章");
   assert(!document.querySelector('.card[data-id="done"]'), "不应为了定位当前文章擅自改变筛选");
   assert(expanded.scrolled.includes("reading"), "正在阅读的卡片应滚动到可视位置");
-  assert.strictEqual(document.title, "LaterOn - 研究项目");
+  assert.strictEqual(document.title, "LeafMoor - 研究项目");
   assert.deepStrictEqual(expanded.errors, []);
   expanded.dom.window.close();
 
-  const direct = mount("chrome-extension://lateron/library.html");
+  const direct = mount("chrome-extension://leafmoor/library.html");
   await tick(direct.window);
   assert(direct.window.document.querySelector('.project-nav[data-project="all"]')?.classList.contains("active"), "普通打开仍应进入全部项目首页");
-  assert.strictEqual(direct.window.document.title, "LaterOn - 有价值的网页，留给 LaterOn。");
+  assert.strictEqual(direct.window.document.title, "LeafMoor - 让有价值的网页，有处停泊。");
   direct.dom.window.close();
 
   assert.match(sidepanelSource, /type:\s*"OPEN_LIBRARY"[\s\S]*source:\s*"sidepanel"[\s\S]*projectId:\s*activeProject[\s\S]*filter[\s\S]*focusItemId:\s*currentItemId/);

@@ -18,7 +18,7 @@ const html = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LaterOn · 弹窗效果预览</title>
+    <title>LeafMoor · 弹窗效果预览</title>
     <style>
       /* ── 主题变量（内联自 theme-vars.css，和真实页面一致）── */
 ${themeVars}
@@ -78,7 +78,7 @@ ${dialogCss}
       <div class="demo-head">
         <img class="demo-logo" src="data:image/png;base64,${iconData}" alt="" />
         <div>
-          <h1>LaterOn 弹窗效果预览</h1>
+          <h1>LeafMoor 弹窗效果预览</h1>
           <p>下面是应用里真实使用的弹窗组件，点任意按钮即可看到实际效果。</p>
         </div>
         <button class="demo-theme" id="themeToggle" type="button">切换深色</button>
@@ -124,35 +124,35 @@ ${dialogJs}
     <script>
       const resultEl = document.getElementById("result");
       const demos = {
-        deleteFolder: () => LaterOnDialog.confirm({
+        deleteFolder: () => LeafMoorDialog.confirm({
           tone: "danger",
           title: "删除项目「工作与灵感」？",
           message: "里面的 2 篇收藏会移到「等待整理」，不会被删除。",
           confirmText: "删除项目"
         }),
-        bulkDelete: () => LaterOnDialog.confirm({
+        bulkDelete: () => LeafMoorDialog.confirm({
           tone: "danger",
           title: "删除选中的 7 篇收藏？",
           message: "此操作无法撤销。",
           confirmText: "删除 7 篇"
         }),
-        wipe: () => LaterOnDialog.confirm({
+        wipe: () => LeafMoorDialog.confirm({
           tone: "danger",
           title: "清空所有收藏？",
           message: "所有收藏都会被删除，此操作无法撤销。",
           confirmText: "全部清空"
         }),
-        importOk: () => LaterOnDialog.alert({
+        importOk: () => LeafMoorDialog.alert({
           tone: "success",
           title: "导入完成",
           message: "当前共 128 篇收藏。"
         }),
-        importFail: () => LaterOnDialog.alert({
+        importFail: () => LeafMoorDialog.alert({
           tone: "danger",
           title: "导入失败",
           message: "文件格式不正确"
         }),
-        shortcuts: () => LaterOnDialog.alert({
+        shortcuts: () => LeafMoorDialog.alert({
           title: "没能自动打开快捷键设置",
           message: "请手动在地址栏输入：chrome://extensions/shortcuts"
         })

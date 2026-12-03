@@ -1,30 +1,32 @@
 importScripts(
+  "database-upgrade.js", "storage-upgrade.js", "storage.js",
   "url-utils.js", "bilibili.js", "github-page.js", "youtube-page.js", "site-content.js",
   "page-content.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
   "x-post.js", "x-post-save.js", "collection-backup.js", "tab-pack-background.js",
   "ai-model.js", "ai-body.js", "captions.js", "material-cache.js", "materials.js",
   "ai-jobs.js", "deep-summary.js", "refresh.js", "ai-router.js", "ai-save.js"
 );
-const normalizeUrl = LaterOnUrl.normalize;
+const workerStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+const normalizeUrl = LeafMoorUrl.normalize;
 
-const STORAGE_KEY = "laterOnItems";
-const COLLECTION_GENERATION_KEY = "laterOnCollectionGeneration";
-const PROJECTS_KEY = "laterOnProjects";
-const SETTINGS_KEY = "laterOnSettings";
-const CURRENT_ITEM_KEY = "laterOnCurrentItem";
+const STORAGE_KEY = "leafMoorItems";
+const COLLECTION_GENERATION_KEY = "leafMoorCollectionGeneration";
+const PROJECTS_KEY = "leafMoorProjects";
+const SETTINGS_KEY = "leafMoorSettings";
+const CURRENT_ITEM_KEY = "leafMoorCurrentItem";
 async function usesEnglish() {
-  try { return (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY]?.language === "en"; }
+  try { return (await workerStore.get(SETTINGS_KEY))[SETTINGS_KEY]?.language === "en"; }
   catch { return false; }
 }
 // 收藏卡片的自定义顺序（全屏 / 侧栏共用）：清掉收藏时也要把顺序里的 id 一并去掉。
-const ORDER_KEY = "laterOnOrder";
+const ORDER_KEY = "leafMoorOrder";
 // 用户自己上传的封面（体积大）：单独一个键存放 { 收藏 id: dataURL }，
 // 收藏条目里只记 local://<id> 指针；清除过期收藏时要把对应封面也删掉。
-const COVERS_KEY = "laterOnCovers";
+const COVERS_KEY = "leafMoorCovers";
 // 待处理的收藏批次只在当前浏览器会话保留。
-const PENDING_KEY = "laterOnPendingBatch";
+const PENDING_KEY = "leafMoorPendingBatch";
 // 上次用过的项目：下次弹窗时默认选中它。
-const LAST_PROJECT_KEY = "laterOnLastProjectId";
+const LAST_PROJECT_KEY = "leafMoorLastProjectId";
 
 // translation.css 只需给每个标签页注入一次，避免反复收藏时堆叠重复样式表。
 const injectedCssTabs = new Set();
@@ -41,14 +43,14 @@ async function ensureTranslationCss(tabId) {
 // 页面跳转后注入的样式会失效、标签关闭后记录也没意义，这里及时清掉标记，
 // 保证下次提示时样式能重新注入（否则药丸会变成没有样式的裸文本）。
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  globalThis.LaterOnTabPacks?.onTabUpdated(tabId, changeInfo);
+  globalThis.LeafMoorTabPacks?.onTabUpdated(tabId, changeInfo);
   if (changeInfo.status === "loading" || typeof changeInfo.url === "string") {
     injectedCssTabs.delete(tabId);
     pendingMetadataPreviews.delete(tabId);
   }
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  globalThis.LaterOnTabPacks?.onTabRemoved(tabId);
+  globalThis.LeafMoorTabPacks?.onTabRemoved(tabId);
   injectedCssTabs.delete(tabId);
   pendingMetadataPreviews.delete(tabId);
 });
@@ -62,7 +64,7 @@ let actionFeedbackUntil = 0;
 async function resetActionAppearance() {
   if (Date.now() < actionFeedbackUntil) return;
   const en = await usesEnglish();
-  const baseTitle = en ? "Open the LaterOn side panel" : "打开 LaterOn 侧栏";
+  const baseTitle = en ? "Open the LeafMoor side panel" : "打开 LeafMoor 侧栏";
   await chrome.action?.setBadgeText?.({ text: "" });
   await chrome.action?.setTitle?.({ title: baseTitle });
 }
@@ -83,7 +85,7 @@ async function showActionFeedback(text, color, duration, title) {
 
 resetActionAppearance().catch(() => {});
 
-// ── 地址栏搜索：输入 `lo` + 空格后直接查 LaterOn ─────────────
+// ── 地址栏搜索：输入 `lo` + 空格后直接查 LeafMoor ─────────────
 function escapeOmniboxText(value) {
   return String(value || "")
     .replace(/&/g, "&amp;")
@@ -101,8 +103,8 @@ function omniboxMatches(items, projects, text) {
     .map((item) => {
       const title = String(item.title || item.url || "");
       const project = projectNames.get(item.projectId) || "";
-      const originalTitle = item.aiWriting?.title ? globalThis.LaterOnWriting?.original(item, "title") || "" : "";
-      const description = globalThis.LaterOnWriting?.description?.(item) ?? item.description ?? "";
+      const originalTitle = item.aiWriting?.title ? globalThis.LeafMoorWriting?.original(item, "title") || "" : "";
+      const description = globalThis.LeafMoorWriting?.description?.(item) ?? item.description ?? "";
       const haystack = `${title} ${originalTitle} ${description} ${item.source || ""} ${item.url || ""} ${project}`.toLocaleLowerCase();
       if (words.some((word) => !haystack.includes(word))) return null;
       const loweredTitle = title.toLocaleLowerCase();
@@ -123,8 +125,8 @@ async function setOmniboxDefault(text = "") {
   const en = await usesEnglish();
   const value = escapeOmniboxText(String(text || "").trim());
   const description = value
-    ? (en ? `Search LaterOn for <match>${value}</match>` : `在 LaterOn 中搜索 <match>${value}</match>`)
-    : (en ? "Search your LaterOn pages" : "搜索 LaterOn 网页");
+    ? (en ? `Search LeafMoor for <match>${value}</match>` : `在 LeafMoor 中搜索 <match>${value}</match>`)
+    : (en ? "Search your LeafMoor pages" : "搜索 LeafMoor 网页");
   await chrome.omnibox.setDefaultSuggestion({ description }).catch(() => {});
 }
 
@@ -133,7 +135,7 @@ chrome.omnibox?.onInputStarted?.addListener(() => { setOmniboxDefault().catch(()
 chrome.omnibox?.onInputChanged?.addListener((text, suggest) => {
   const generation = ++omniboxGeneration;
   Promise.all([
-    chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY]),
+    workerStore.get([STORAGE_KEY, PROJECTS_KEY]),
     usesEnglish(),
     setOmniboxDefault(text)
   ]).then(([stored, en]) => {
@@ -160,10 +162,10 @@ chrome.omnibox?.onInputEntered?.addListener((text, disposition) => {
   (async () => {
     const value = String(text || "").trim();
     if (isWebUrl(value)) {
-      const stored = await chrome.storage.local.get(STORAGE_KEY);
+      const stored = await workerStore.get(STORAGE_KEY);
       const item = (stored[STORAGE_KEY] || []).find((entry) => entry.kind !== "tabs" && normalizeUrl(entry.url) === normalizeUrl(value));
       if (item && isWebUrl(item.url)) {
-        await chrome.storage.local.set({ [CURRENT_ITEM_KEY]: item.id });
+        await workerStore.set({ [CURRENT_ITEM_KEY]: item.id });
         await openFromOmnibox(item.url, disposition);
         return;
       }
@@ -179,23 +181,23 @@ chrome.omnibox?.onInputEntered?.addListener((text, disposition) => {
 // 快捷键有可能被 macOS 或其他软件半路截走，导致「按了没反应」。
 // 这里把「是否收到按键 / 执行结果 / 报错」记到本地，设置页会展示出来，
 // 一眼就能判断到底是按键没到达扩展，还是扩展执行时出错了。
-const DIAG_KEY = "laterOnDiag";
+const DIAG_KEY = "leafMoorDiag";
 function recordDiag(patch, expectedGeneration) {
   return queueItemWrite(async () => {
     const keys = expectedGeneration === undefined ? [DIAG_KEY] : [DIAG_KEY, COLLECTION_GENERATION_KEY];
-    const stored = await chrome.storage.local.get(keys);
+    const stored = await workerStore.get(keys);
     if (expectedGeneration !== undefined && (stored[COLLECTION_GENERATION_KEY] ?? 0) !== expectedGeneration) return;
-    await chrome.storage.local.set({ [DIAG_KEY]: { ...(stored[DIAG_KEY] || {}), ...patch } });
+    await workerStore.set({ [DIAG_KEY]: { ...(stored[DIAG_KEY] || {}), ...patch } });
   }).catch(() => {});
 }
 
 // ── 右键菜单：不依赖快捷键的备用入口 ────────────────────────
 // 快捷键只在「扩展首次安装」时由 Chrome 绑定，且可能被系统占用；
 // 右键菜单任何时候都能用，作为兜底。
-const MENU_SAVE_ALL = "lateron-save-all-tabs";
-const MENU_SAVE_ALL_AI = "lateron-save-all-tabs-ai";
-const MENU_SAVE_PAGE = "lateron-save-page";
-const MENU_SAVE_TAB_PACK = "lateron-save-tab-pack";
+const MENU_SAVE_ALL = "leafmoor-save-all-tabs";
+const MENU_SAVE_ALL_AI = "leafmoor-save-all-tabs-ai";
+const MENU_SAVE_PAGE = "leafmoor-save-page";
+const MENU_SAVE_TAB_PACK = "leafmoor-save-tab-pack";
 let contextMenuRefresh = Promise.resolve();
 
 function setupContextMenus() {
@@ -203,11 +205,11 @@ function setupContextMenus() {
   // 避免两个回调交错后创建出 duplicate id。每次 create 都消费 lastError，
   // 防止 Chrome 把竞态错误冒泡成「Unchecked runtime.lastError」。
   contextMenuRefresh = contextMenuRefresh.catch(() => {}).then(async () => {
-    const stored = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
+    const stored = await workerStore.get(SETTINGS_KEY).catch(() => ({}));
     const language = stored[SETTINGS_KEY]?.language === "en" ? "en" : "zh-CN";
     const titles = language === "en"
-      ? { page: "Add this page to LaterOn", all: "Add all tabs in this window to LaterOn", pack: "Save window as a tab pack" }
-      : { page: "添加此页面到 LaterOn", all: "添加本窗口所有标签页到 LaterOn", pack: "打包本窗口标签页" };
+      ? { page: "Add this page to LeafMoor", all: "Add all tabs in this window to LeafMoor", pack: "Save window as a tab pack" }
+      : { page: "添加此页面到 LeafMoor", all: "添加本窗口所有标签页到 LeafMoor", pack: "打包本窗口标签页" };
     await new Promise((resolve) => {
       try {
         chrome.contextMenus.removeAll(() => {
@@ -227,7 +229,7 @@ function setupContextMenus() {
     };
     create({ id: MENU_SAVE_PAGE, title: titles.page, contexts: ["page", "action"] });
     create({ id: MENU_SAVE_ALL, title: titles.all, contexts: ["page", "action"] });
-    if (stored[SETTINGS_KEY]?.askFolderOnBatch === false && await globalThis.LaterOnAIRouter?.isReady()) {
+    if (stored[SETTINGS_KEY]?.askFolderOnBatch === false && await globalThis.LeafMoorAIRouter?.isReady()) {
       const title = language === "en" ? "Add and organize all tabs with AI" : "添加本窗口所有标签页并用 AI 整理";
       create({ id: MENU_SAVE_ALL_AI, title, contexts: ["page", "action"] });
     }
@@ -237,7 +239,7 @@ function setupContextMenus() {
 }
 
 // Chrome 与 Edge 共用 Side Panel API。manifest 里不再绑定 default_popup，
-// 再显式开启 openPanelOnActionClick，工具栏图标便会在两端直接切换 LaterOn 侧栏。
+// 再显式开启 openPanelOnActionClick，工具栏图标便会在两端直接切换 LeafMoor 侧栏。
 // 该偏好由浏览器保存；service worker 冷启动、浏览器启动和扩展升级时都重新确认一次，
 // 避免 Edge 更新、扩展重新加载或浏览器同步后退回默认的“图标无动作”。
 async function setupSidePanelAction() {
@@ -252,7 +254,7 @@ async function setupSidePanelAction() {
 
 setupContextMenus();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes[SETTINGS_KEY] || changes.laterOnAIRevision)) setupContextMenus();
+  if (area === "local" && (changes[SETTINGS_KEY] || changes.leafMoorAIRevision)) setupContextMenus();
 });
 setupSidePanelAction();
 chrome.runtime.onInstalled.addListener(() => {
@@ -266,7 +268,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 // ── 自动清除过期的「已读」收藏 ────────────────────────────────
 // 默认关闭。开启后，从「标为已读的那一天」起算，超过设定天数就自动删掉。
-const CLEAN_ALARM = "laterOnAutoClean";
+const CLEAN_ALARM = "leafMoorAutoClean";
 // 定时跑：服务worker 会被浏览器回收，用 alarms 才能在后台稳定触发。
 // 每 12 小时扫一次（粒度足够，删除时间差半天不影响体验）。
 if (chrome.alarms) {
@@ -290,7 +292,7 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 });
 
 // ── 新标签页劫持（已移除）──
-// 曾经支持「把新标签页换成 LaterOn 全屏收藏墙」（设置项 newTabPage + onCreated 监听），
+// 曾经支持「把新标签页换成 LeafMoor 全屏收藏墙」（设置项 newTabPage + onCreated 监听），
 // 现已下线：新标签恢复浏览器默认行为，不再有任何劫持。
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -301,27 +303,32 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   } else if (info.menuItemId === MENU_SAVE_PAGE && tab?.id) {
     quickSave(tab, "menu").catch((error) => reportFailure(error));
   } else if (info.menuItemId === MENU_SAVE_TAB_PACK) {
-    globalThis.LaterOnTabPacks?.open(tab?.windowId).catch(() => showActionError());
+    globalThis.LeafMoorTabPacks?.open(tab?.windowId).catch(() => showActionError());
   }
 });
 
 // 工具栏图标的左键行为由上面的 setPanelBehavior 交给浏览器原生处理：
-// 点击直接打开 / 聚焦 LaterOn 侧栏，不再经过缩略图 popup。
+// 点击直接打开 / 聚焦 LeafMoor 侧栏，不再经过缩略图 popup。
 
 // 一次性迁移（1.14.0）：清掉旧版本保存的网页正文字段。
 // 不依赖 onInstalled —— 因为「重新加载扩展」不会触发 onInstalled，
 // 这里放在脚本启动时执行，并用标记位保证只真正清理一次。
 ensureLegacyCleanup().catch(() => {});
-globalThis.LaterOnMaterials?.prune().catch(() => {});
-void globalThis.LaterOnDeep?.wake();
-void globalThis.LaterOnRefresh?.wake();
+globalThis.LeafMoorMaterials?.prune().catch(() => {});
+void globalThis.LeafMoorDeep?.wake();
+void globalThis.LeafMoorRefresh?.wake();
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
-  if (message.type.startsWith("AI_") || message.type.startsWith("REFRESH_")) {
-    return globalThis.LaterOnAIRouter?.handleMessage(message, _sender, sendResponse);
+  if (message.type === "LEAFMOOR_STORAGE_READY") {
+    if (_sender?.id !== chrome.runtime.id) return;
+    globalThis.LeafMoorStorage.ready().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
   }
-  if (globalThis.LaterOnTabPacks?.handleMessage(message, _sender, sendResponse)) return true;
+  if (message.type.startsWith("AI_") || message.type.startsWith("REFRESH_")) {
+    return globalThis.LeafMoorAIRouter?.handleMessage(message, _sender, sendResponse);
+  }
+  if (globalThis.LeafMoorTabPacks?.handleMessage(message, _sender, sendResponse)) return true;
   const page = _sender?.url?.split(/[?#]/, 1)[0];
   const handlers = {
     MUTATE_ITEMS: () => mutateItems(message),
@@ -348,7 +355,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message.type === "IMPORT_COLLECTION_BACKUP") {
-    LaterOnCollectionBackup.importFile(message, _sender)
+    LeafMoorCollectionBackup.importFile(message, _sender)
       .then(sendResponse)
       .catch(() => sendResponse({ ok: false, error: "backup-write-failed" }));
     return true;
@@ -463,7 +470,7 @@ async function handleCommand(command, commandTab) {
     : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
 
   if (!tab?.id || !isWebUrl(tab.url)) {
-    // 在 LaterOn 全屏收藏库里按 Alt+1 时，不能只在工具栏图标上挂一个「!」：
+    // 在 LeafMoor 全屏收藏库里按 Alt+1 时，不能只在工具栏图标上挂一个「!」：
     // 页面本身已有 toast，就把“为什么不能收藏”直接说在人眼正在看的地方。
     // Chrome 设置页等其它受保护页面收不到扩展页消息，仍保留角标兜底。
     const explained = await showLibraryCommandNotice(tab, command);
@@ -552,8 +559,8 @@ async function showLibraryCommandNotice(tab, command) {
   if (!String(tab.url || "").startsWith(libraryUrl)) return false;
   const en = await usesEnglish();
   const message = command === "toggle-translation"
-    ? (en ? "You’re in LaterOn. Open the page you want to translate, then press Alt+2." : "当前是 LaterOn，请打开需要翻译的网页后再按 Alt+2")
-    : (en ? "You’re in LaterOn. Open the page you want to add, then press Alt+1." : "当前是 LaterOn，请先打开想添加的网页，再按 Alt+1");
+    ? (en ? "You’re in LeafMoor. Open the page you want to translate, then press Alt+2." : "当前是 LeafMoor，请打开需要翻译的网页后再按 Alt+2")
+    : (en ? "You’re in LeafMoor. Open the page you want to add, then press Alt+1." : "当前是 LeafMoor，请先打开想添加的网页，再按 Alt+1");
   try {
     const response = await chrome.runtime.sendMessage({
       type: "SHOW_LIBRARY_NOTICE",
@@ -602,7 +609,7 @@ async function showPagePills(tabId, messages) {
   await chrome.scripting.executeScript({
     target: { tabId },
     func: (items, extra, overflowText) => {
-      const hostId = "lateron-pill-stack";
+      const hostId = "leafmoor-pill-stack";
       let host = document.getElementById(hostId);
       if (!host) {
         host = document.createElement("div");
@@ -613,7 +620,7 @@ async function showPagePills(tabId, messages) {
       const all = extra > 0 ? [...items, { text: overflowText, kind: "" }] : [...items];
       all.forEach((item, index) => {
         const pill = document.createElement("div");
-        pill.className = "lateron-pill";
+        pill.className = "leafmoor-pill";
         if (item.kind) pill.classList.add(`is-${item.kind}`);
         pill.textContent = item.text;
         host.appendChild(pill);
@@ -681,13 +688,13 @@ function mergeDuplicateMetadata(existing, meta) {
   const url = meta.url || existing.url || "";
   const hostname = safeHostname(url).toLowerCase();
   const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(hostname) || hostname === "youtu.be";
-  const site = globalThis.LaterOnSites?.match(url);
+  const site = globalThis.LeafMoorSites?.match(url);
   const refreshGitHub = site?.name === "github" && ["github", "server"].includes(meta.titleFrom);
   let changed = false;
 
   // 保留用户修改、采用 AI 文案或恢复原文后的标题和摘要。
-  const writing = globalThis.LaterOnWriting;
-  const titleLocked = existing.titleEdited === true || writing?.protects(existing, "title") || globalThis.LaterOnX?.id(url);
+  const writing = globalThis.LeafMoorWriting;
+  const titleLocked = existing.titleEdited === true || writing?.protects(existing, "title") || globalThis.LeafMoorX?.id(url);
   const descriptionLocked = existing.descriptionEdited === true || writing?.protects(existing, "description");
 
   // 新标题必须是个「像样的标题」才允许替换，免得把好标题换成 example.com 这种兜底值。
@@ -733,7 +740,7 @@ function hasSummary(value) {
 async function mayRefreshSavedPage(existing, metadata, incognito) {
   if (existing.aiExcluded === true) return true;
   if (incognito) return false;
-  const model = globalThis.LaterOnAIModel;
+  const model = globalThis.LeafMoorAIModel;
   if (!model || existing.url === metadata.url) return true;
   try {
     // YouTube aliases can normalize to the same video while belonging to different domains.
@@ -749,7 +756,7 @@ async function mergeSavedPage(existing, metadata, { incognito, explicit = false,
   const title = existing.title;
   const description = existing.description;
   let refreshed = await mayRefreshSavedPage(existing, metadata, incognito) && mergeDuplicateMetadata(existing, metadata);
-  if (!incognito && globalThis.LaterOnXSave?.remember(existing, metadata.xPost)) refreshed = true;
+  if (!incognito && globalThis.LeafMoorXSave?.remember(existing, metadata.xPost)) refreshed = true;
   const githubText = !incognito && !existing.aiExcluded && metadata.githubText;
   const updatedText = Boolean(githubText && githubText !== existing.githubText);
   if (updatedText) {
@@ -778,7 +785,7 @@ function isIncomplete(record) {
 // 这时要退回「待整理」，否则收藏会带上一个指向不存在项目的归属。
 async function resolveProject(projectId) {
   if (!projectId) return { id: null, name: "等待整理" };
-  const projects = (await chrome.storage.local.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+  const projects = (await workerStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
   const matched = projects.find((project) => project.id === projectId && !project.archived);
   return matched ? { id: matched.id, name: matched.name } : { id: null, name: "等待整理" };
 }
@@ -786,7 +793,7 @@ async function resolveProject(projectId) {
 async function saveItem(item, options = {}) {
   const generation = options.generation ?? await getCollectionGeneration();
   const saved = await queueItemWrite(async () => {
-    const result = await chrome.storage.local.get([STORAGE_KEY, COLLECTION_GENERATION_KEY]);
+    const result = await workerStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY]);
     if ((result[COLLECTION_GENERATION_KEY] ?? 0) !== generation) throw new Error("Collection was cleared");
     const items = result[STORAGE_KEY] || [];
     const normalizedUrl = normalizeUrl(item.url);
@@ -799,15 +806,15 @@ async function saveItem(item, options = {}) {
     if (index >= 0) {
       const existing = items[index];
       const { refreshed } = await mergeSavedPage(existing, item, { incognito });
-      if (refreshed) await chrome.storage.local.set({ [STORAGE_KEY]: items });
-      if (entry) globalThis.LaterOnAISave?.warm?.(existing, entry.tab, entry.meta, generation);
+      if (refreshed) await workerStore.set({ [STORAGE_KEY]: items });
+      if (entry) globalThis.LeafMoorAISave?.warm?.(existing, entry.tab, entry.meta, generation);
       return { ok: true, item: existing, updated: true, duplicated: true, refreshed };
     }
 
     const normalized = {
       id: crypto.randomUUID(),
       title: item.title || item.url,
-      description: item.description || (globalThis.LaterOnX?.id(item.url) ? "" : "暂无摘要"),
+      description: item.description || (globalThis.LeafMoorX?.id(item.url) ? "" : "暂无摘要"),
       image: item.image || "",
       favicon: item.favicon || "",
       source: item.source || safeHostname(item.url),
@@ -817,17 +824,17 @@ async function saveItem(item, options = {}) {
       status: "unread"
     };
     if (incognito) normalized.aiExcluded = true;
-    else globalThis.LaterOnXSave?.remember(normalized, item.xPost);
+    else globalThis.LeafMoorXSave?.remember(normalized, item.xPost);
     if (!incognito && item.githubText) normalized.githubText = item.githubText;
     items.unshift(normalized);
-    const aiEntries = entry && !normalized.aiExcluded ? [LaterOnAISave.entry(normalized, entry.tab, entry.meta, "organize")] : [];
-    const aiSkipped = await LaterOnAISave.commit(items, aiEntries, generation);
-    if (entry) globalThis.LaterOnAISave?.warm?.(normalized, entry.tab, entry.meta, generation);
+    const aiEntries = entry && !normalized.aiExcluded ? [LeafMoorAISave.entry(normalized, entry.tab, entry.meta, "organize")] : [];
+    const aiSkipped = await LeafMoorAISave.commit(items, aiEntries, generation);
+    if (entry) globalThis.LeafMoorAISave?.warm?.(normalized, entry.tab, entry.meta, generation);
 
     return { ok: true, item: normalized, updated: false, duplicated: false, aiSkipped };
   });
   if (!options.silent && !saved.duplicated) {
-    const title = saved.aiSkipped ? LaterOnAISave.skippedNotice(saved.aiSkipped, await usesEnglish()) : undefined;
+    const title = saved.aiSkipped ? LeafMoorAISave.skippedNotice(saved.aiSkipped, await usesEnglish()) : undefined;
     await showActionFeedback("✓", "#111111", title ? 5000 : 1600, title);
   }
   return saved;
@@ -866,8 +873,8 @@ async function saveAllTabsInWindow(source = "shortcut", windowId, { aiOnly = fal
     }
 
     const activeTab = tabs.find((tab) => tab.active) || targets[0];
-    const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
-    const savedProject = (await chrome.storage.local.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY] || "";
+    const settings = (await workerStore.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
+    const savedProject = (await workerStore.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY] || "";
     // 上次用过的项目可能已经被删掉了：先校验一次，
     // 免得拿一个不存在的 id 去收藏、或在浮层里默认选中一个已经没了的项目。
     const remembered = await resolveProject(savedProject);
@@ -900,12 +907,12 @@ async function saveAllTabsInWindow(source = "shortcut", windowId, { aiOnly = fal
 // 设置里「收藏单篇前先选项目」有没有打开。
 // 默认关：旧设置里没有主动开启标记时直接收进「等待整理」。
 async function shouldAskFolderForSingle() {
-  const settings = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
+  const settings = (await workerStore.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
   return settings.askFolderOnSingle === true && settings.askFolderOnSingleOptIn === true;
 }
 
 async function getCollectionGeneration() {
-  const stored = await chrome.storage.local.get(COLLECTION_GENERATION_KEY);
+  const stored = await workerStore.get(COLLECTION_GENERATION_KEY);
   return stored[COLLECTION_GENERATION_KEY] ?? 0;
 }
 
@@ -929,13 +936,13 @@ async function savePendingBatches(batches) {
 // 清空时移除待确认的批次，已开始抓取的批次会在写入前检查持久化代次。
 async function invalidatePendingSaves() {
   try { await chrome.storage.session?.remove(PENDING_KEY); } catch {}
-  await globalThis.LaterOnTabPacks?.invalidate();
+  await globalThis.LeafMoorTabPacks?.invalidate();
 }
 
 async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, remembered, generation, allowAI = false, aiOnly = false, singleSave = false }) {
   generation ??= await getCollectionGeneration();
   const batchId = crypto.randomUUID();
-  const preferred = remembered ?? await resolveProject((await chrome.storage.local.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY]);
+  const preferred = remembered ?? await resolveProject((await workerStore.get(LAST_PROJECT_KEY))[LAST_PROJECT_KEY]);
   const targets = tabs.map(({ id, url, title, favIconUrl, discarded, status, windowId, incognito }) =>
     ({ id, url, title, favIconUrl, discarded, status, windowId, incognito: incognito === true }));
   try {
@@ -1008,7 +1015,7 @@ function getBatchPicker(batchId, sender) {
       batch.pickerTabId = sender.tab.id;
       pendingChanged = true;
     }
-    const stored = await chrome.storage.local.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY]);
+    const stored = await workerStore.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY]);
     const settings = stored[SETTINGS_KEY] || {};
     const projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
     const counts = new Map();
@@ -1023,7 +1030,7 @@ function getBatchPicker(batchId, sender) {
       }
     }
     const savedCount = savedUrls.size;
-    const aiOffer = await LaterOnAISave.pickerOffer(batch, sender, savedUrls);
+    const aiOffer = await LeafMoorAISave.pickerOffer(batch, sender, savedUrls);
     if (pendingChanged || aiOffer.ai) await savePendingBatches(batches);
     const folders = [
       { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
@@ -1049,7 +1056,7 @@ function cancelPendingBatch(batchId, sender) {
 }
 
 chrome.windows?.onRemoved?.addListener((windowId) => {
-  globalThis.LaterOnTabPacks?.onWindowRemoved(windowId);
+  globalThis.LeafMoorTabPacks?.onWindowRemoved(windowId);
   queueItemWrite(async () => {
     const batches = await pendingBatches();
     const batchId = Object.keys(batches).find((id) => batches[id].pickerWindowId === windowId);
@@ -1064,7 +1071,7 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
     const batches = await pendingBatches();
     const batch = await getPendingBatch(batchId, sender, batches);
     if (!batch) return null;
-    const aiSelection = await LaterOnAISave.confirmIntent(batch, sender, mode, batchId);
+    const aiSelection = await LeafMoorAISave.confirmIntent(batch, sender, mode, batchId);
     if (!aiSelection || aiSelection.staleApproval) return aiSelection;
     let chosen = null;
     let explicit = false;
@@ -1072,8 +1079,8 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
       if (projectId !== null && typeof projectId !== "string") return null;
       chosen = (await resolveProject(projectId)).id;
       explicit = !projectId || !!chosen;
-      if (chosen) await chrome.storage.local.set({ [LAST_PROJECT_KEY]: chosen });
-      else await chrome.storage.local.remove(LAST_PROJECT_KEY);
+      if (chosen) await workerStore.set({ [LAST_PROJECT_KEY]: chosen });
+      else await workerStore.remove(LAST_PROJECT_KEY);
     }
     delete batches[batchId];
     await savePendingBatches(batches);
@@ -1126,14 +1133,14 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
       const slice = tabs.slice(start, start + BATCH_SAVE_CHUNK_SIZE);
       const metadata = await Promise.all(slice.map((tab) => extractTabMetadata(tab)));
       const chunk = await queueItemWrite(async () => {
-        const stored = await chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
+        const stored = await workerStore.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
         if ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return null;
         const items = stored[STORAGE_KEY] || [];
         const targetProject = (stored[PROJECTS_KEY] || []).find((project) => project.id === projectId && !project.archived);
         const target = targetProject?.id || null;
         const shouldAssign = explicit && (!projectId || !!target);
         if (projectId && !target && stored[LAST_PROJECT_KEY] === projectId) {
-          await chrome.storage.local.remove(LAST_PROJECT_KEY);
+          await workerStore.remove(LAST_PROJECT_KEY);
         }
         const byUrl = new Map();
         for (const entry of items) {
@@ -1169,10 +1176,10 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
             projectId: target, url: meta.url, savedAt: base - start - offset, status: "unread"
           };
           if (tab.incognito) record.aiExcluded = true;
-          else globalThis.LaterOnXSave?.remember(record, meta.xPost);
+          else globalThis.LeafMoorXSave?.remember(record, meta.xPost);
           if (!tab.incognito && meta.githubText) record.githubText = meta.githubText;
           if (!record.aiExcluded && aiIntent && (!aiCandidateUrls || aiCandidateUrls.has(key))) {
-            aiEntries.push(LaterOnAISave.entry(record, tab, meta, aiIntent));
+            aiEntries.push(LeafMoorAISave.entry(record, tab, meta, aiIntent));
             stagedUrls.add(key);
           }
           items.splice(insertAt++, 0, record);
@@ -1181,9 +1188,9 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
           changed = true;
           committed.push({ duplicated: false, incomplete: isIncomplete(record), item: record, offset });
         }
-        const skipped = changed ? await LaterOnAISave.commit(items, aiEntries, generation, aiBatch) : 0;
+        const skipped = changed ? await LeafMoorAISave.commit(items, aiEntries, generation, aiBatch) : 0;
         for (const { item, offset } of committed) {
-          if (item) globalThis.LaterOnAISave?.warm?.(item, slice[offset], metadata[offset], generation);
+          if (item) globalThis.LeafMoorAISave?.warm?.(item, slice[offset], metadata[offset], generation);
         }
         return { committed, skipped };
       });
@@ -1211,7 +1218,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
       }
     }
 
-    const title = LaterOnAISave.skippedNotice(aiSkipped, en, aiIntent);
+    const title = LeafMoorAISave.skippedNotice(aiSkipped, en, aiIntent);
     await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", title ? 5000 : 2600, title);
     const stayed = duplicated - movedCount;
     const parts = [];
@@ -1235,7 +1242,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
     return { ok: false, added, duplicated };
   } finally {
     if (aiBatch) {
-      try { await globalThis.LaterOnAIJobs?.closeBatch?.(aiBatch.batchId, generation); } catch {}
+      try { await globalThis.LeafMoorAIJobs?.closeBatch?.(aiBatch.batchId, generation); } catch {}
     }
   }
 }
@@ -1398,7 +1405,7 @@ async function refetchMetaFromServer(url, { signal, publicOnly = false } = {}) {
   try {
     const options = { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal };
-    const body = globalThis.LaterOnAIBody;
+    const body = globalThis.LeafMoorAIBody;
     if (publicOnly) {
       const target = body.anonymousTarget(url);
       if (!target) return null;
@@ -1466,10 +1473,10 @@ async function refetchMetaFromServer(url, { signal, publicOnly = false } = {}) {
       }
     };
 
-    const site = globalThis.LaterOnSites?.match(url);
+    const site = globalThis.LeafMoorSites?.match(url);
     const biliVideo = site?.name === "bilibili";
-    if (biliVideo && globalThis.LaterOnBili.differentVideo(url, metaTag("og:url"))) return null;
-    const summary = name => biliVideo ? globalThis.LaterOnBili.cleanDescription(metaTag(name)) : metaTag(name);
+    if (biliVideo && globalThis.LeafMoorBili.differentVideo(url, metaTag("og:url"))) return null;
+    const summary = name => biliVideo ? globalThis.LeafMoorBili.cleanDescription(metaTag(name)) : metaTag(name);
     const result = {
       title: metaTag("og:title") || metaTag("twitter:title") || pageTitle,
       description: summary("og:description") || summary("twitter:description") || summary("description"),
@@ -1493,7 +1500,7 @@ async function refetchMetaFromServer(url, { signal, publicOnly = false } = {}) {
 // 或封面缺失/是站点图标时，重新请求一次网址，用服务器 HTML 里的 og 标签补齐。
 // 原地修改并返回 result。
 async function applyServerMetaRescue(result) {
-  const site = globalThis.LaterOnSites?.match(result.url);
+  const site = globalThis.LeafMoorSites?.match(result.url);
   const titleIsWeak =
     ["tab", "page-title", "none", "page", "meta-title"].includes(result.titleFrom) ||
     (result.titleFrom !== "dom-headline" && (!site || result.titleFrom !== site.name) && titleHasSiteNoise(result.title, result.source));
@@ -1529,11 +1536,11 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
     image: "",
     imageFrom: "none",
     favicon: tab.favIconUrl || "",
-    source: globalThis.LaterOnSites?.match(tab.url)?.source || safeHostname(tab.url),
+    source: globalThis.LeafMoorSites?.match(tab.url)?.source || safeHostname(tab.url),
     url: tab.url
   };
-  const xPost = captureXPost && globalThis.LaterOnX?.id(tab.url);
-  const finish = (metadata) => xPost ? globalThis.LaterOnXSave.metadata(tab, metadata)
+  const xPost = captureXPost && globalThis.LeafMoorX?.id(tab.url);
+  const finish = (metadata) => xPost ? globalThis.LeafMoorXSave.metadata(tab, metadata)
     : allowServerFallback ? applyServerMetaRescue(metadata) : metadata;
 
   // 休眠（内存被回收）或从未加载过的标签，注入脚本注定要等到超时，
@@ -1581,8 +1588,8 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
 // 往页面注入一次提取脚本，拿回原始结果（注入失败或超时都返回 null）。
 async function readTabMetadata(tab) {
   try {
-    const site = globalThis.LaterOnSites?.match(tab.url);
-    const helpers = site ? [site.file, "site-content.js"] : globalThis.LaterOnX?.id(tab.url) ? ["x-post.js"] : [];
+    const site = globalThis.LeafMoorSites?.match(tab.url);
+    const helpers = site ? [site.file, "site-content.js"] : globalThis.LeafMoorX?.id(tab.url) ? ["x-post.js"] : [];
     const injection = await withTimeout(
       chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -1604,10 +1611,10 @@ async function readTabMetadata(tab) {
 
 function ensureLegacyCleanup() {
   return queueItemWrite(async () => {
-    const flagKey = "laterOnCleanupV165";
-    const stored = await chrome.storage.local.get(flagKey);
+    const flagKey = "leafMoorCleanupV165";
+    const stored = await workerStore.get(flagKey);
     if (stored[flagKey]) return;
-    const items = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] || [];
+    const items = (await workerStore.get(STORAGE_KEY))[STORAGE_KEY] || [];
     let changed = false;
     // 已停用网页正文和「最近在看」，清除早期版本残留的数据。
     const cleaned = items.map(item => {
@@ -1617,8 +1624,8 @@ function ensureLegacyCleanup() {
       changed = true;
       return rest;
     });
-    await chrome.storage.local.remove("laterOnRecentItems");
-    await chrome.storage.local.set({ [flagKey]: true, ...(changed ? { [STORAGE_KEY]: cleaned } : {}) });
+    await workerStore.remove("leafMoorRecentItems");
+    await workerStore.set({ [flagKey]: true, ...(changed ? { [STORAGE_KEY]: cleaned } : {}) });
   });
 }
 

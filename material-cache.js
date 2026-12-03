@@ -1,6 +1,6 @@
 // Derived material stays out of the collection list and the backup.
 (() => {
-  const DATABASE = "LaterOnMaterials";
+  const DATABASE = "LeafMoorMaterials";
   const LIMIT = 200 * 1024 * 1024;
   const TTL = 30 * 86400 * 1000;
   const ENTRY_BYTES = 512;
@@ -38,6 +38,7 @@
   async function transact(action, fallback) {
     if (typeof indexedDB === "undefined") return fallback;
     try {
+      if (globalThis.LeafMoorStorage) await globalThis.LeafMoorStorage.ready();
       const db = await open();
       const tx = db.transaction(["entries", "contents", "meta"], "readwrite");
       const settled = new Promise((resolve, reject) => {
@@ -193,5 +194,5 @@
     });
   }
 
-  globalThis.LaterOnMaterialCache = { get, put, invalidate, clear, prune };
+  globalThis.LeafMoorMaterialCache = { get, put, invalidate, clear, prune };
 })();

@@ -197,5 +197,5 @@
     return noDescription.test(text) ? "" : text;
   }
 
-  globalThis.LaterOnGitHub = { kind, cleanDescription, fromMeta, metadata, publicRequest, publicBody };
+  globalThis.LeafMoorGitHub = { kind, cleanDescription, fromMeta, metadata, publicRequest, publicBody };
 })();

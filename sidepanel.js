@@ -1,25 +1,26 @@
-const STORAGE_KEY = "laterOnItems";
-const COLLECTION_GENERATION_KEY = "laterOnCollectionGeneration";
-const PROJECTS_KEY = "laterOnProjects";
-const ACTIVE_PROJECT_KEY = "laterOnActiveProject";
-const PROJECT_SCROLL_KEY = "laterOnPanelProjectScrollLeft";
-const SETTINGS_KEY = "laterOnSettings";
-const tr = (key, vars) => window.LaterOnI18n?.t(key, vars) || key;
+const panelStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+const STORAGE_KEY = "leafMoorItems";
+const COLLECTION_GENERATION_KEY = "leafMoorCollectionGeneration";
+const PROJECTS_KEY = "leafMoorProjects";
+const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
+const PROJECT_SCROLL_KEY = "leafMoorPanelProjectScrollLeft";
+const SETTINGS_KEY = "leafMoorSettings";
+const tr = (key, vars) => window.LeafMoorI18n?.t(key, vars) || key;
 // 与全屏界面共享的「当前正在读哪篇」标记（详见 library.js 的注释）。
-const CURRENT_ITEM_KEY = "laterOnCurrentItem";
+const CURRENT_ITEM_KEY = "leafMoorCurrentItem";
 // 与全屏界面共享的「当前筛到哪一档」（全部 / 未读 / 已读）：一边切，另一边跟着切。
-const FILTER_KEY = "laterOnFilter";
-const FILTER_CHOSEN_KEY = "laterOnFilterChosen";
+const FILTER_KEY = "leafMoorFilter";
+const FILTER_CHOSEN_KEY = "leafMoorFilterChosen";
 const DEFAULT_FILTER = "unread";
 // 与全屏界面共享的「自定义顺序」：全屏拖出来的阅读顺序，侧栏照着排。
-const ORDER_KEY = "laterOnOrder";
+const ORDER_KEY = "leafMoorOrder";
 // 用户自己上传的封面（体积大）：单独放一个键，不和收藏列表混在一个数组里。
 // 否则每次读写列表都要「连图一起搬」，数据攒多了侧栏打开就会卡很久。
-const COVERS_KEY = "laterOnCovers";
+const COVERS_KEY = "leafMoorCovers";
 // 侧栏「秒开」缓存：把上一回的收藏列表快照存进本页的 localStorage（同步可读）。
 // 打开侧栏时先画缓存，再去 chrome.storage 拿最新数据核对——就算存储读取慢，
 // 界面也不会白屏干等。
-const CACHE_KEY = "laterOnPanelCache";
+const CACHE_KEY = "leafMoorPanelCache";
 // 本机 localStorage 是不是本身就慢（第一次读就超过 0.4 秒即判定）。
 // 慢的话就彻底不再碰它：秒开快照靠不住，反复读写反而一次比一次拖。
 let localStorageSlow = false;
@@ -131,7 +132,7 @@ async function setFilter(value) {
   filter = next;
   syncFilterButtons();
   render();
-  try { await chrome.storage.local.set({ [FILTER_KEY]: filter, [FILTER_CHOSEN_KEY]: true }); } catch { /* 存不下就算了，本地筛选照常用 */ }
+  try { await panelStore.set({ [FILTER_KEY]: filter, [FILTER_CHOSEN_KEY]: true }); } catch { /* 存不下就算了，本地筛选照常用 */ }
 }
 
 const list = document.querySelector("#items");
@@ -140,7 +141,7 @@ const template = document.querySelector("#itemTemplate");
 const saveButton = document.querySelector("#saveCurrent");
 const status = document.querySelector("#status");
 const projectFilters = document.querySelector("#projectFilters");
-const aiReview = window.LaterOnAIReview;
+const aiReview = window.LeafMoorAIReview;
 const aiCurrentReview = document.querySelector("#aiCurrentReview");
 const aiCurrentContent = document.querySelector("#aiCurrentReviewContent");
 const aiCurrentStatus = document.querySelector("#aiCurrentReviewStatus");
@@ -254,7 +255,7 @@ function reportOpenSpeed(seg, bootStart, cacheHit) {
   // 数据超过 300 KB 就值得一说：正常只有几十 KB，大说明里面混进了图片之类的大块内容。
   const fatData = (seg.bytes || 0) > 300000;
   const slow = slowestResources();
-  try { console.info(`[LaterOn] 打开耗时 总 ${total} 毫秒`, full, slow); } catch {}
+  try { console.info(`[LeafMoor] 打开耗时 总 ${total} 毫秒`, full, slow); } catch {}
   // 本地快照读起来比预期的慢很多 → 说明这台机器上 localStorage 本身就是慢的，
   // 那就别再一遍遍去读它了（每次 render 都会写一次，慢起来是叠加的）。
   if (seg.cache > 400) localStorageSlow = true;
@@ -285,8 +286,8 @@ function reportOpenSpeed(seg, bootStart, cacheHit) {
 // localStorage 到底能不能用？用不上「秒开缓存」的话会明显拖慢打开速度，这里记一笔。
 function probeLocalStorage() {
   try {
-    localStorage.setItem("laterOnProbe", "1");
-    localStorage.removeItem("laterOnProbe");
+    localStorage.setItem("leafMoorProbe", "1");
+    localStorage.removeItem("leafMoorProbe");
     return true;
   } catch {
     return false;
@@ -295,17 +296,17 @@ function probeLocalStorage() {
 
 // 写诊断记录：失败了就算了，绝不影响界面。
 function saveOpenDiag(record) {
-  try { chrome.storage.local.set({ laterOnPanelDiag: record }); } catch {}
+  try { panelStore.set({ leafMoorPanelDiag: record }); } catch {}
 }
 
 async function init() {
   // 计时起点：boot.js 在页面 <head> 里记的那一刻（比侧栏脚本更早），
   // 这样「页面加载」和「读数据」花的时间能分别算出来。
-  const bootStart = window.LaterOnBoot?.t0 ?? nowMs();
+  const bootStart = window.LeafMoorBoot?.t0 ?? nowMs();
   // 语言设置是独立的存储读取，不能阻塞首屏，也不能把它算进「准备页面」。
   // 先启动请求，下面继续读缓存 / 收藏；完成后再把静态文字切换到用户语言。
   const languagePromise = Promise.resolve(
-    window.LaterOnI18n?.ready || window.LaterOnI18n?.getLanguage?.()
+    window.LeafMoorI18n?.ready || window.LeafMoorI18n?.getLanguage?.()
   ).catch(() => null);
   const scriptReady = nowMs();   // = 页面 + 脚本就绪时刻（差值 = 浏览器准备页面用了多久）
   // 每一段都单独计时：之前只记了「读数据」，结果总耗时比各段加起来大好几秒，
@@ -315,9 +316,9 @@ async function init() {
   // 语言读取完成后再应用翻译；此时如果首屏已经画出来，只重画一次文字和当前列表。
   // 不等待它，避免一次冷 storage 读取把侧栏首屏拖到几秒之后。
   languagePromise.then(() => {
-    window.LaterOnI18n?.applyStatic();
+    window.LeafMoorI18n?.applyStatic();
     const refreshActivity = document.querySelector("#refreshActivity");
-    if (refreshActivity && window.LaterOnRefreshUI) nextIdle(() => window.LaterOnRefreshUI.attach(refreshActivity, () => items));
+    if (refreshActivity && window.LeafMoorRefreshUI) nextIdle(() => window.LeafMoorRefreshUI.attach(refreshActivity, () => items));
     if (currentItem) syncSaveButtonState(!!currentItemId);
     if (sidePanelReady || cacheHit) {
       render();
@@ -331,9 +332,9 @@ async function init() {
   const storageStart = nowMs();
   // 封面（COVERS_KEY）故意不在这批里：它可能比整个列表还大，
   // 排在首屏之后单独读，列表才能最快出来。
-  const storedPromise = chrome.storage.local
+  const storedPromise = panelStore
     .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
-    .catch((error) => ({ __laterOnLoadError: String(error?.message || error || "读取失败") }));
+    .catch((error) => ({ __leafMoorLoadError: String(error?.message || error || "读取失败") }));
 
   // ② 读「秒开缓存」并立刻画第一屏：上一回的列表快照就在本页 localStorage 里，
   //    同步读、立刻画，不用等 chrome.storage 返回。
@@ -349,15 +350,15 @@ async function init() {
     renderProjectFilters();
     seg.paint = Math.round(nowMs() - paintStart);
   }
-  if (typeof window.LaterOnBoot?.stage === "function") window.LaterOnBoot.stage(tr("readingSaves"));
+  if (typeof window.LeafMoorBoot?.stage === "function") window.LeafMoorBoot.stage(tr("readingSaves"));
 
   // ③ 现在才等存储结果（它从 ① 就开始跑了）。
   const stored = await storedPromise;
   seg.data = Math.round(nowMs() - storageStart);
   // 读取失败和“存储里确实没有收藏”不是一回事。以前两者都落成 {}，随后会把
   // 秒开缓存覆盖成空数组；一次偶发 I/O 错误就可能让下一次也失去可见内容。
-  if (stored.__laterOnLoadError) {
-    seg.error = stored.__laterOnLoadError;
+  if (stored.__leafMoorLoadError) {
+    seg.error = stored.__leafMoorLoadError;
     if (!cacheHit) {
       render();
       renderProjectFilters();
@@ -460,7 +461,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === "local" && (aiReview?.updateKeys.some((key) => changes[key]) ||
     (aiCurrentState?.enabled && (changes[STORAGE_KEY] || changes[PROJECTS_KEY])))) void refreshCurrentAI();
-  if (area === "local" && aiReview && (changes.laterOnAIRevision || aiReview.writingActivityChanged(changes))) {
+  if (area === "local" && aiReview && (changes.leafMoorAIRevision || aiReview.writingActivityChanged(changes))) {
     void refreshAIWritingSummary();
   }
 });
@@ -496,7 +497,7 @@ async function reportQuickWriting(type, result) {
 }
 
 function updateQuickWritingActions(card, item) {
-  window.LaterOnWritingUI?.updateQuickActions(card, item, aiWritingState?.ready && safeTarget(item.url));
+  window.LeafMoorWritingUI?.updateQuickActions(card, item, aiWritingState?.ready && safeTarget(item.url));
 }
 
 function setCurrentAIItem(id) {
@@ -572,7 +573,7 @@ async function runCurrentAIAction(type, payload) {
 // 封面本体（用户上传的图，可能几百 KB）单独读，读完补画图。
 async function loadCovers() {
   try {
-    const stored = await chrome.storage.local.get(COVERS_KEY);
+    const stored = await panelStore.get(COVERS_KEY);
     covers = stored[COVERS_KEY] || {};
     render();
   } catch { /* 封面读不到就先不显示图 */ }
@@ -588,19 +589,19 @@ const CURRENT_PAGE_TIMEOUT_MS = 4000;
 // 用户第一次点击编辑时再按需加载，避免冷启动把非必要资源也排进就绪链路。
 let dialogLoadPromise = null;
 function ensureDialogLoaded() {
-  if (window.LaterOnDialog) return Promise.resolve(window.LaterOnDialog);
+  if (window.LeafMoorDialog) return Promise.resolve(window.LeafMoorDialog);
   if (dialogLoadPromise) return dialogLoadPromise;
   dialogLoadPromise = new Promise((resolve, reject) => {
-    if (!document.querySelector('link[data-lateron-dialog-style]')) {
+    if (!document.querySelector('link[data-leafmoor-dialog-style]')) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
       style.href = "dialog.css";
-      style.dataset.lateronDialogStyle = "";
+      style.dataset.leafmoorDialogStyle = "";
       document.head.append(style);
     }
     const script = document.createElement("script");
     script.src = "dialog.js";
-    script.onload = () => window.LaterOnDialog ? resolve(window.LaterOnDialog) : reject(new Error("弹窗脚本未就绪"));
+    script.onload = () => window.LeafMoorDialog ? resolve(window.LeafMoorDialog) : reject(new Error("弹窗脚本未就绪"));
     script.onerror = () => reject(new Error("弹窗脚本加载失败"));
     document.head.append(script);
   });
@@ -735,7 +736,7 @@ function fallbackMetadata(tab) {
 
 // 当前标签页和收藏条目使用与保存相同的网址匹配规则。
 function syncCurrentTabItem(url, { followProject = true } = {}) {
-  const normalize = globalThis.LaterOnUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
+  const normalize = globalThis.LeafMoorUrl?.normalize || ((value) => String(value || "").trim().toLowerCase());
   const normalized = normalize(url);
   const matched = normalized
     ? items.find((item) => !isTabPack(item) && normalize(item.url) === normalized)
@@ -747,7 +748,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
   setCurrentAIItem(matched && !archivedProjectIds.has(matched.projectId) ? nextId : null);
 
   if (matched) {
-    if (previousId !== nextId) chrome.storage.local.set({ [CURRENT_ITEM_KEY]: nextId }).catch(() => {});
+    if (previousId !== nextId) panelStore.set({ [CURRENT_ITEM_KEY]: nextId }).catch(() => {});
     // 切换到另一个已收藏标签页时，目标文章可能属于另一个项目。
     // 必须先切换项目再定位，否则它会被旧项目的筛选挡住，卡片根本不在 DOM 里。
     const targetProject = normalizeProject(matched.projectId || "unfiled");
@@ -756,7 +757,7 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
         activeProject = targetProject;
         renderProjectFilters();
         render();
-        chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
+        panelStore.set({ [ACTIVE_PROJECT_KEY]: activeProject }).catch(() => {});
       }
       // 即使项目没变，恢复的横向位置或上一次手动拖动也可能把它留在屏幕外。
       nextFrame(ensureActiveProjectVisible);
@@ -840,7 +841,7 @@ list.addEventListener("click", (event) => {
   else if (event.target.closest(".edit")) editItem(item);
   else if (isTabPack(item)) {
     const preview = event.target.closest(".view-tab-pack");
-    if (preview) window.LaterOnTabPackPreview.open(item, preview);
+    if (preview) window.LeafMoorTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
   } else if (event.target.closest(".read-toggle")) {
     const button = event.target.closest(".read-toggle");
@@ -848,11 +849,11 @@ list.addEventListener("click", (event) => {
     button.setAttribute("aria-busy", "true");
     void updateItem(item.id, { status: nextStatus(item.status) }).finally(() => button.removeAttribute("aria-busy"));
   } else if (event.target.closest(".ai-quick-write")) {
-    void window.LaterOnWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
+    void window.LeafMoorWritingUI?.runQuickAction(event, item, collectionGeneration, reportQuickWriting, ensureDialogLoaded);
   }
   else if (event.target.closest(".open-item")) {
     // 这是一个真实链接：⌘/Ctrl/Shift 点击交还给浏览器，保留标准的新标签页/新窗口行为。
-    // 普通左键也不会覆盖当前网页：LaterOn 先复用已打开标签，否则新建前台标签页。
+    // 普通左键也不会覆盖当前网页：LeafMoor 先复用已打开标签，否则新建前台标签页。
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     openItem(item);
@@ -1074,7 +1075,7 @@ async function commitSidepanelCardOrder(dropIndex) {
   const response = await chrome.runtime.sendMessage({ type: "ORDER_ITEMS", scope, ids: nextOrder }).catch(() => null);
   if (!response?.ok) {
     try {
-      const stored = await chrome.storage.local.get([ORDER_KEY, SETTINGS_KEY]);
+      const stored = await panelStore.get([ORDER_KEY, SETTINGS_KEY]);
       orders = stored[ORDER_KEY] || {};
       sortMode = stored[SETTINGS_KEY]?.defaultSort || "newest";
       render();
@@ -1112,11 +1113,11 @@ function showItemContextMenu(item, x, y) {
       : sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
     pack ? sidepanelMenuItem(tr("renameTabPack"), "pencil", () => editItem(item))
       : sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
-    ...(!pack && safeTarget(item.url) && window.LaterOnRefreshUI
+    ...(!pack && safeTarget(item.url) && window.LeafMoorRefreshUI
       ? [sidepanelMenuItem(tr("refreshBookmarks"), "refresh", async () => {
         try {
           await ensureDialogLoaded();
-          await window.LaterOnRefreshUI.open([item.id], collectionGeneration);
+          await window.LeafMoorRefreshUI.open([item.id], collectionGeneration);
         } catch {
           status.textContent = tr("operationFailed");
         }
@@ -1201,7 +1202,7 @@ function hideBootPlaceholder() {
   document.querySelector("#bootSkeleton")?.remove();
   document.querySelector("#bootTip")?.remove();
   document.body?.classList.remove("booting");
-  if (typeof window.LaterOnBoot?.done === "function") window.LaterOnBoot.done();
+  if (typeof window.LeafMoorBoot?.done === "function") window.LeafMoorBoot.done();
 }
 
 function render() {
@@ -1226,7 +1227,7 @@ function render() {
       searchableContent.set(item, text);
     }
     if (text.includes(query)) return true;
-    if (window.LaterOnWritingUI?.matchesXPost(item, query)) return true;
+    if (window.LeafMoorWritingUI?.matchesXPost(item, query)) return true;
     return isTabPack(item) && tabPackTabs(item).some((tab) => [tab?.title, tab?.url].join(" ").toLowerCase().includes(query));
   });
   // 全屏那边选了「自定义顺序」并拖过卡片 —— 侧栏用同一份顺序，两边看到的先后一致。
@@ -1420,8 +1421,8 @@ function isCardInView(article) {
 // 定位到底成没成，记一笔：设置页「自检信息 → 侧栏『滚到正在读』」能看到，不用猜。
 function saveLocateDiag(record) {
   try {
-    chrome.storage.local.set({
-      laterOnLocateDiag: { at: Date.now(), itemId: currentItemId, viewport: window.innerHeight || 0, ...record }
+    panelStore.set({
+      leafMoorLocateDiag: { at: Date.now(), itemId: currentItemId, viewport: window.innerHeight || 0, ...record }
     });
   } catch {}
 }
@@ -1456,7 +1457,7 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
         activeProject = normalizeProject(choice.id);
         renderProjectFilters({ revealActive: true });
         render();
-        chrome.storage.local.set({ [ACTIVE_PROJECT_KEY]: activeProject });
+        panelStore.set({ [ACTIVE_PROJECT_KEY]: activeProject });
       });
     }
     const selected = activeProject === choice.id;
@@ -1547,7 +1548,7 @@ function saveProjectScrollPosition() {
   const { scrollLeft } = projectFilters;
   if (scrollLeft === savedProjectScrollLeft) return;
   savedProjectScrollLeft = scrollLeft;
-  chrome.storage.local.set({ [PROJECT_SCROLL_KEY]: scrollLeft }).catch(() => {
+  panelStore.set({ [PROJECT_SCROLL_KEY]: scrollLeft }).catch(() => {
     if (savedProjectScrollLeft === scrollLeft) savedProjectScrollLeft = null;
   });
 }
@@ -1573,7 +1574,7 @@ function normalizeItems(list) {
   return (list || []).map((it) => {
     if (!it) return it;
     const status = isTabPack(it) ? "unread" : it.status || (it.read ? "done" : "unread");
-    const description = globalThis.LaterOnWriting?.description?.(it);
+    const description = globalThis.LeafMoorWriting?.description?.(it);
     return { ...it, ...(description === undefined ? {} : { description }), status, doneAt: status === "done" ? Number(it.doneAt) || null : null };
   });
 }
@@ -1596,7 +1597,7 @@ async function migrateLegacyCovers(rawItems) {
   try {
     const result = await chrome.runtime.sendMessage({ type: "MIGRATE_COLLECTION" });
     if (!result?.ok) return null;
-    const stored = await chrome.storage.local.get([STORAGE_KEY, COVERS_KEY]);
+    const stored = await panelStore.get([STORAGE_KEY, COVERS_KEY]);
     covers = stored[COVERS_KEY] || {};
     return stored[STORAGE_KEY] || [];
   } catch { return null; }
@@ -1633,7 +1634,7 @@ function readSlimCache() {
 function applyThumb(article, item) {
   const thumb = article.querySelector(".thumb");
   if (!thumb) return;
-  // 占位（LaterOn Logo）是模板自带的，封面图插在它上面盖住；没有封面就只留占位。
+  // 占位（LeafMoor Logo）是模板自带的，封面图插在它上面盖住；没有封面就只留占位。
   const current = thumb.querySelector("img.thumb-img");
   const src = resolveImage(item);
   if (src) {
@@ -1719,7 +1720,7 @@ function updateItemCard(article, item) {
   }
   // 卡片 DOM 是复用的，不同步的话改完标题/摘要会一直显示旧文字。
   setText(article.querySelector("h2"), item.title || (pack ? tr("tabPack") : ""));
-  setText(article.querySelector(".description"), pack ? "" : window.LaterOnWritingUI?.xPostPreview(item) || item.description);
+  setText(article.querySelector(".description"), pack ? "" : window.LeafMoorWritingUI?.xPostPreview(item) || item.description);
   updateQuickWritingActions(article, item);
   setText(article.querySelector(".source"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
   if (!pack && item.favicon && favicon.getAttribute("src") !== item.favicon) {
@@ -1771,14 +1772,14 @@ async function editItem(item) {
     multiline: true,
     maxLength: 500
   });
-  const result = await LaterOnDialog.prompt({
+  const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
     message: !pack && IS_EMPTY_SUMMARY.test(item.description) ? tr("missingSummaryHint") : "",
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
     renderExtra: pack ? undefined : (mount, context) =>
-      window.LaterOnWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting, aiWritingState?.visionReady),
+      window.LeafMoorWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting, aiWritingState?.visionReady),
     confirmText: tr("save")
   });
   if (!result?.ok) return;
@@ -1824,11 +1825,11 @@ async function openItem(item) {
     return;
   }
   // 记下「正在读这篇」——全屏界面据此高亮并滚动定位，两个视图保持一致。
-  chrome.storage.local.set({ [CURRENT_ITEM_KEY]: item.id });
-  const openTab = await globalThis.LaterOnTabs.findOpen(target);
-  if (openTab && await globalThis.LaterOnTabs.activate(openTab)) {
+  panelStore.set({ [CURRENT_ITEM_KEY]: item.id });
+  const openTab = await globalThis.LeafMoorTabs.findOpen(target);
+  if (openTab && await globalThis.LeafMoorTabs.activate(openTab)) {
     if (autoMarkRead && item.status === "unread") await updateItem(item.id, { status: "reading" });
-    // 如果命中的页面在另一个窗口，也让 LaterOn 侧栏跟到那个窗口。
+    // 如果命中的页面在另一个窗口，也让 LeafMoor 侧栏跟到那个窗口。
     if (openTab.windowId != null && typeof chrome.sidePanel?.open === "function") {
       await chrome.sidePanel.open({ windowId: openTab.windowId }).catch(() => null);
     }
@@ -1907,7 +1908,7 @@ async function deleteItem(id) {
   const title = raw.length > 26 ? `${raw.slice(0, 26)}…` : raw;
   try { await ensureDialogLoaded(); }
   catch { status.textContent = tr("operationFailed"); return; }
-  const confirmed = await window.LaterOnDialog.confirm({
+  const confirmed = await window.LeafMoorDialog.confirm({
     tone: "danger", title: tr("deleteItemTitle", { title }),
     message: tr("deleteCannotUndo"), confirmText: tr("delete")
   });
@@ -1948,7 +1949,7 @@ function nextCoverFallback(currentSrc) {
   return url.href;
 }
 
-// 没抓到封面（或封面加载不出来）时，缩略图区域继续显示 LaterOn 的 Logo。
+// 没抓到封面（或封面加载不出来）时，缩略图区域继续显示 LeafMoor 的 Logo。
 function resetCurrentThumb() {
   const thumb = document.querySelector("#currentThumb");
   thumb.style.backgroundImage = "";

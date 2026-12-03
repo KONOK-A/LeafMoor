@@ -1,12 +1,12 @@
 // Only the matching extractor is injected into a tab. Extension pages load all three.
 (() => {
   function match(url) {
-    const github = globalThis.LaterOnGitHub;
+    const github = globalThis.LeafMoorGitHub;
     const kind = github?.kind(url);
     if (kind) return { name: "github", kind, file: "github-page.js", source: "GitHub", adapter: github };
-    const youtube = globalThis.LaterOnYouTube;
+    const youtube = globalThis.LeafMoorYouTube;
     if (youtube?.videoId(url)) return { name: "youtube", file: "youtube-page.js", source: "YouTube", adapter: youtube };
-    const bili = globalThis.LaterOnBili;
+    const bili = globalThis.LeafMoorBili;
     if (bili?.videoId(url)) return { name: "bilibili", file: "bilibili.js", adapter: bili };
     return null;
   }
@@ -22,9 +22,9 @@
 
   function savedGitHubText(item) {
     if (!item?.githubText || typeof item.githubText !== "string" || item.kind === "tabs" ||
-        item.incognito || item.aiExcluded || !globalThis.LaterOnGitHub?.kind(item.url)) return "";
+        item.incognito || item.aiExcluded || !globalThis.LeafMoorGitHub?.kind(item.url)) return "";
     return item.githubText.slice(0, 6000).replace(/[\uD800-\uDBFF]$/, "").trim();
   }
 
-  globalThis.LaterOnSites = { match, readBody, savedGitHubText };
+  globalThis.LeafMoorSites = { match, readBody, savedGitHubText };
 })();

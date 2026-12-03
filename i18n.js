@@ -1,8 +1,8 @@
 // Lightweight bilingual UI layer. Chinese remains the default for existing users;
-// changing the language is stored with the other LaterOn preferences and picked up
+// changing the language is stored with the other LeafMoor preferences and picked up
 // by every extension page on its next render.
 (function () {
-  const KEY = "laterOnSettings";
+  const KEY = "leafMoorSettings";
   const dictionaries = {
     "zh-CN": {
       aiReview: "AI 整理", aiReviewPending: "待处理", aiReviewHistory: "整理历史", aiReviewHistoryOnly: "AI 整理历史", aiReviewClose: "关闭",
@@ -83,7 +83,7 @@
       aiProjectEligible: "参与 AI 整理", aiProjectKeywords: "匹配关键词（可选）", aiProjectKeywordsHint: "用逗号或换行分隔",
       aiProjectKeywordLimit: "最多可添加 20 个关键词，每个关键词最多 64 个字符。", aiProjectUpdate: "AI 整理设置",
       unread: "未读", read: "已读", all: "全部", allProjects: "全部内容", allProjectsOverview: "全部项目", inbox: "等待整理",
-      noInbox: "还没有要整理的", projects: "项目", settings: "设置", slogan: "有价值的网页，留给 LaterOn。", search: "搜索收藏",
+      noInbox: "还没有要整理的", projects: "项目", settings: "设置", slogan: "让有价值的网页，有处停泊。", search: "搜索收藏",
       select: "选择", create: "创建", projectName: "项目名称", sortNewest: "最近添加", sortOldest: "最早添加",
       sortSource: "按来源", sortCustom: "自定义顺序", selectCount: "已选 {count} 篇", selectAll: "全选",
       deselectAll: "取消全选", markDone: "标完成", markUnread: "标未读", openInNewWindow: "在新窗口打开", moveTo: "移动到…", delete: "删除", done: "完成",
@@ -105,14 +105,14 @@
       selectCountWithPacks: "已选 {count} 条收藏", pickerMoveTabPackTitle: "把这个标签包放到哪个项目？",
       deleteProjectSaves: "项目及其中的 {n} 条收藏将一起删除，删除后无法恢复。", projectDeletedWithSaves: "已删除项目「{name}」及其中的 {n} 条收藏",
       noMatches: "没有找到匹配的网页", noMatchesHint: "换个关键词，或切换顶部的阅读状态筛选。",
-      quiet: "这里还很安静", quietHint: "打开一个有价值的网页，点击浏览器工具栏中的 LaterOn 图标即可添加。",
+      quiet: "这里还很安静", quietHint: "打开一个有价值的网页，点击浏览器工具栏中的 LeafMoor 图标即可添加。",
       noBoard: "没有匹配的类目", noBoardHint: "换个关键词，或切换顶部的阅读状态筛选。",
       readButton: "标为已读", unreadButton: "标为未读", noDescription: "暂无摘要", newProject: "新项目",
       itemOpen: "在新标签页打开", itemEdit: "编辑标题与摘要", itemSelect: "多选", itemDeselect: "取消选择",
       language: "语言", chinese: "中文", english: "English", appearance: "外观", collection: "添加与整理",
-      shortcuts: "快捷键", data: "数据", languageHint: "选择 LaterOn 的界面语言",
-      titleSettings: "外观、添加、快捷键与数据", back: "返回 LaterOn", theme: "主题", light: "浅色", dark: "深色", system: "跟随系统",
-      defaultSort: "默认排序", defaultSortHint: "打开 LaterOn 时的默认排列方式",
+      shortcuts: "快捷键", data: "数据", languageHint: "选择 LeafMoor 的界面语言",
+      titleSettings: "外观、添加、快捷键与数据", back: "返回 LeafMoor", theme: "主题", light: "浅色", dark: "深色", system: "跟随系统",
+      defaultSort: "默认排序", defaultSortHint: "打开 LeafMoor 时的默认排列方式",
       askSingle: "添加当前网页前，先选项目", askBatch: "添加所有标签前，先选项目", autoClean: "已读网页自动清除",
       askSingleHint: "默认关闭；打开后，按快捷键或右键添加当前网页时会先弹窗选择项目",
       askBatchHint: "按快捷键添加整窗标签时先弹窗让你挑项目；关掉后直接用上次用过的项目",
@@ -122,7 +122,7 @@
       autoCleanDaysLabel: "已读网页自动清除天数", loading: "读取中…",
       shortcutsNote: "这些是全局快捷键，用于在任意网页上添加或翻译。Chrome 不允许扩展在内部修改快捷键，请在 Chrome 的快捷键页面设置。",
       cmdSavePage: "添加当前网页", cmdTranslatePage: "翻译当前网页", cmdSaveAllTabs: "添加当前窗口所有标签",
-      inLibrary: "在 LaterOn 内", searchFocusHint: "按 ⌘ / Ctrl + K 聚焦搜索框", manageShortcuts: "在 Chrome 中管理快捷键",
+      inLibrary: "在 LeafMoor 内", searchFocusHint: "按 ⌘ / Ctrl + K 聚焦搜索框", manageShortcuts: "在 Chrome 中管理快捷键",
       diagSummary: "自检信息（快捷键没反应时再展开排查）",
       lastShortcut: "最近一次快捷键触发", lastSaveAll: "最近一次「添加所有标签」", lastStage: "最近一次执行进度",
       lastCoverSource: "最近一次抓取来源", panelSpeedLabel: "侧栏打开耗时", panelLocateLabel: "侧栏「滚到正在读」",
@@ -185,7 +185,7 @@
       editNote: "编辑简介", deleteProject: "删除项目", movedTo: "已移到「{name}」", movedToInbox: "已移回等待整理",
       guideSettingsTitle: "新手引导", guideReplayTitle: "重新查看新手引导", guideReplayHint: "随时重看添加、整理与继续浏览的三个基本步骤",
       guideReplayButton: "打开引导", guideSkip: "跳过", guideNext: "下一步", guideFinish: "开始使用",
-      guideStepSaveTitle: "一键添加，随时继续浏览", guideStepSaveBody: "在任意网页按 Alt+1，或右键选择 LaterOn，添加当前页。",
+      guideStepSaveTitle: "一键添加，随时继续浏览", guideStepSaveBody: "在任意网页按 Alt+1，或右键选择 LeafMoor，添加当前页。",
       guideStepSaveHint: "添加当前窗口所有标签页，按 Alt+Shift+1。",
       guideStepInboxTitle: "用项目保持井然有序", guideStepInboxBody: "添加时可以直接选择项目；暂时没想好时，先放进“等待整理”，之后再统一归类。",
       guideStepInboxHint: "拖拽网页卡片到左侧项目，也可以用多选一次移动多篇。",
@@ -194,7 +194,7 @@
       imageReadFailed: "这张图读取失败，换一张试试", invalidImage: "这个文件不是能显示的图片", imageUnsupported: "当前环境不支持处理图片",
       uploadImage: "上传图片", removeCover: "移除封面", noCover: "无封面", coverDefaultNote: "选一张本地图片，会自动压缩后保存（约 50–80KB）",
       imageTooLarge: "这张图太大了（超过 20MB），换一张小点的", compressing: "正在压缩…", coverReady: "已就绪，点“保存”生效",
-      imageProcessFailed: "这张图没能处理，换一张试试", coverRemoved: "已移除，点“保存”生效（会显示 LaterOn 图标占位）",
+      imageProcessFailed: "这张图没能处理，换一张试试", coverRemoved: "已移除，点“保存”生效（会显示 LeafMoor 图标占位）",
       pickDefaultNote: "点一下加入、点 × 取消，最多 {n} 张；第 1 张占封面左边的大格，拖动缩略图可以调顺序。",
       coverPicksLimit: "封面组合（最多 {n} 张）", pickSelectedTitle: "第 {n} 张 · {name}（拖动可调顺序，点右上角 × 取消）",
       pickAddTitle: "{name}（点一下加入封面组合）", customCoverActive: "上面那张自定义封面正生效，移除它才会用下面挑的这几张。",
@@ -218,7 +218,7 @@
       browserPageUnsupported: "浏览器内部页面无法添加，请切换到普通网页", libraryOpenFailed: "无法打开完整界面，请重试",
       dialogLoadFailed: "编辑弹窗加载失败，请重试", noRefreshShowingCache: "暂时无法刷新，正在显示上次打开的内容",
       loadFailedRetry: "暂时无法读取网页，请关闭侧栏后重试", cardCount: "{n} 篇",
-      home: "LaterOn 首页", filterNav: "阅读状态筛选", projectNav: "项目导航", newProjectButton: "新建项目", sortAria: "排序方式",
+      home: "LeafMoor 首页", filterNav: "阅读状态筛选", projectNav: "项目导航", newProjectButton: "新建项目", sortAria: "排序方式",
       selectItem: "选择此网页", editItemAria: "编辑标题和摘要", readStateAria: "切换阅读状态", projectMembership: "所属项目",
       deleteSave: "删除网页", editProjectAria: "编辑项目简介", openLibrary: "打开完整界面", projectCategories: "项目分类", openCurrentTab: "在当前标签页打开", openInNewTab: "在新标签页打开",
       projectUpdateName: "名称", projectUpdateNote: "简介", projectUpdateCover: "封面", projectUpdateCollage: "封面组合",
@@ -306,7 +306,7 @@
       aiProjectEligible: "Include in AI sorting", aiProjectKeywords: "Matching keywords (optional)", aiProjectKeywordsHint: "Separate with commas or new lines",
       aiProjectKeywordLimit: "Enter up to 20 keywords, with up to 64 characters each.", aiProjectUpdate: "AI sorting settings",
       unread: "Unread", read: "Read", all: "All", allProjects: "All content", allProjectsOverview: "All projects", inbox: "Inbox",
-      noInbox: "Nothing to sort", projects: "Projects", settings: "Settings", slogan: "Keep valuable pages in LaterOn.", search: "Search saves",
+      noInbox: "Nothing to sort", projects: "Projects", settings: "Settings", slogan: "A home for pages worth keeping.", search: "Search saves",
       select: "Select", create: "Create", projectName: "Project name", sortNewest: "Newest", sortOldest: "Oldest",
       sortSource: "By source", sortCustom: "Custom order", selectCount: "{count} selected", selectAll: "Select all",
       deselectAll: "Deselect all", markDone: "Mark read", markUnread: "Mark unread", openInNewWindow: "Open in new window", moveTo: "Move to…", delete: "Delete", done: "Done",
@@ -328,13 +328,13 @@
       selectCountWithPacks: "{count} selected", pickerMoveTabPackTitle: "Move this tab pack to which project?",
       deleteProjectSaves: "The project and its {n} saved items will be deleted. This cannot be undone.", projectDeletedWithSaves: "Deleted project “{name}” and its {n} saved items",
       noMatches: "No matching pages", noMatchesHint: "Try another keyword or switch the reading filter above.",
-      quiet: "It’s quiet here", quietHint: "Open a valuable page, then click the LaterOn toolbar icon to add it.",
+      quiet: "It’s quiet here", quietHint: "Open a valuable page, then click the LeafMoor toolbar icon to add it.",
       noBoard: "No matching boards", noBoardHint: "Try another keyword or switch the reading filter above.",
       readButton: "Mark read", unreadButton: "Mark unread", noDescription: "No summary", newProject: "New project",
       itemOpen: "Open in new tab", itemEdit: "Edit title & summary", itemSelect: "Select multiple", itemDeselect: "Deselect",
       language: "Language", chinese: "中文", english: "English", appearance: "Appearance", collection: "Adding & organization",
-      shortcuts: "Shortcuts", data: "Data", languageHint: "Choose LaterOn’s interface language",
-      titleSettings: "Appearance, adding, shortcuts, and data", back: "Back to LaterOn", theme: "Theme", light: "Light", dark: "Dark", system: "System",
+      shortcuts: "Shortcuts", data: "Data", languageHint: "Choose LeafMoor’s interface language",
+      titleSettings: "Appearance, adding, shortcuts, and data", back: "Back to LeafMoor", theme: "Theme", light: "Light", dark: "Dark", system: "System",
       defaultSort: "Default sort", defaultSortHint: "How the library is ordered when opened",
       askSingle: "Choose a project before adding the current page", askBatch: "Choose a project before adding all tabs", autoClean: "Automatically remove read pages",
       askSingleHint: "Off by default. Turn it on to choose a project before adding a page by shortcut or right-click.",
@@ -408,16 +408,16 @@
       editNote: "Edit description", deleteProject: "Delete project", movedTo: "Moved to “{name}”", movedToInbox: "Moved back to Inbox",
       guideSettingsTitle: "Getting started", guideReplayTitle: "View the getting-started guide again", guideReplayHint: "Revisit the three basics: adding, organizing, and continuing your work",
       guideReplayButton: "Open guide", guideSkip: "Skip", guideNext: "Next", guideFinish: "Get started",
-      guideStepSaveTitle: "Add now, continue anytime", guideStepSaveBody: "On any web page, press Alt+1 or right-click and choose LaterOn to add the current page.",
+      guideStepSaveTitle: "Add now, continue anytime", guideStepSaveBody: "On any web page, press Alt+1 or right-click and choose LeafMoor to add the current page.",
       guideStepSaveHint: "Press Alt+Shift+1 to add every tab in the current window.",
       guideStepInboxTitle: "Keep things tidy with projects", guideStepInboxBody: "Choose a project while adding, or leave it in Inbox and sort it later when you have time.",
       guideStepInboxHint: "Drag page cards onto a project in the left sidebar, or use multi-select to move several at once.",
-      guideStepReadTitle: "Manage full screen, continue in the side panel", guideStepReadBody: "Choose the full-screen icon in the top-right of the side panel to open the full library. Open any page and LaterOn automatically returns to side-panel mode.",
+      guideStepReadTitle: "Manage full screen, continue in the side panel", guideStepReadBody: "Choose the full-screen icon in the top-right of the side panel to open the full library. Open any page and LeafMoor automatically returns to side-panel mode.",
       guideStepReadHint: "Mark pages as read when you finish. Read pages are removed automatically after 30 days by default.",
       imageReadFailed: "Couldn’t read this image. Try another one.", invalidImage: "This file isn’t a displayable image", imageUnsupported: "Images can’t be processed in this environment",
       uploadImage: "Upload image", removeCover: "Remove cover", noCover: "No cover", coverDefaultNote: "Choose a local image. It will be compressed automatically (about 50–80 KB).",
       imageTooLarge: "This image is over 20 MB. Choose a smaller one.", compressing: "Compressing…", coverReady: "Ready — choose Save to apply",
-      imageProcessFailed: "This image couldn’t be processed. Try another one.", coverRemoved: "Removed — choose Save to apply (the LaterOn placeholder will be shown)",
+      imageProcessFailed: "This image couldn’t be processed. Try another one.", coverRemoved: "Removed — choose Save to apply (the LeafMoor placeholder will be shown)",
       pickDefaultNote: "Click to add, × to remove, up to {n} images. The first fills the large left tile; drag to reorder.",
       coverPicksLimit: "Cover collage (up to {n})", pickSelectedTitle: "Image {n} · {name} (drag to reorder; choose × to remove)",
       pickAddTitle: "{name} (click to add to the cover collage)", customCoverActive: "The custom cover above is active. Remove it to use the selected images below.",
@@ -434,14 +434,14 @@
       openingNewWindow: "Opening {n} pages in a new window…", openedNewWindow: "Opened {n} pages in a new window", newWindowOpenFailed: "Couldn’t open the new window. Try again.", noValidPages: "The selected pages have no pages that can be opened",
       cannotUndo: "This action can’t be undone.", bulkDeleteButton: "Delete {n}", bulkDeleted: "Deleted {n} pages",
       currentLoading: "Reading the current page…", openingSaves: "Opening your pages…", readingSaves: "Reading your pages…",
-      slowOpenHint: "This is taking longer than usual. Close and reopen the side panel; if it keeps happening, reload LaterOn on the Extensions page.",
+      slowOpenHint: "This is taking longer than usual. Close and reopen the side panel; if it keeps happening, reload LeafMoor on the Extensions page.",
       sideEmptyTitle: "No pages yet", sideEmptyHint: "Add the current page and it will appear here.", pickerOpened: "The project picker is open on the page. Choose a project and confirm to add.",
       infoUpdated: "Details updated", alreadySaved: "Already added", updated: "Updated", saved: "Added", saveFailed: "Couldn’t add the page. Try again.",
       noCurrentPage: "There is no page to add in this window", localFileUnsupported: "Local files can’t be added. Switch to a regular web page.",
       browserPageUnsupported: "Browser pages can’t be added. Switch to a regular web page.", libraryOpenFailed: "Couldn’t open the full library. Try again.",
       dialogLoadFailed: "Couldn’t load the editor. Try again.", noRefreshShowingCache: "Couldn’t refresh, so the last opened content is shown",
       loadFailedRetry: "Couldn’t load your pages. Close the side panel and try again.", cardCount: "{n} pages",
-      home: "LaterOn home", filterNav: "Reading status filters", projectNav: "Project navigation", newProjectButton: "New project", sortAria: "Sort order",
+      home: "LeafMoor home", filterNav: "Reading status filters", projectNav: "Project navigation", newProjectButton: "New project", sortAria: "Sort order",
       selectItem: "Select this page", editItemAria: "Edit title and summary", readStateAria: "Change reading status", projectMembership: "Project",
       deleteSave: "Delete page", editProjectAria: "Edit project description", openLibrary: "Open full library", projectCategories: "Project filters", openCurrentTab: "Open in the current tab", openInNewTab: "Open in new tab",
       projectUpdateName: "name", projectUpdateNote: "description", projectUpdateCover: "cover", projectUpdateCollage: "cover collage",
@@ -454,7 +454,11 @@
   function format(value, vars) { return String(value).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? `{${k}}`); }
   function t(key, vars) { return format((dictionaries[language] || dictionaries["zh-CN"])[key] || dictionaries["zh-CN"][key] || key, vars); }
   async function getLanguage() {
-    try { const result = await chrome.storage.local.get(KEY); language = result[KEY]?.language === "en" ? "en" : "zh-CN"; } catch {}
+    try {
+      const store = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+      const result = await store.get(KEY);
+      language = result[KEY]?.language === "en" ? "en" : "zh-CN";
+    } catch {}
     return language;
   }
   function applyStatic() {
@@ -466,5 +470,5 @@
   }
   // 暴露首轮读取 Promise，让侧栏复用它，避免同一页面重复唤醒 storage。
   const ready = getLanguage().then(applyStatic);
-  window.LaterOnI18n = { t, getLanguage, applyStatic, dictionaries, ready };
+  window.LeafMoorI18n = { t, getLanguage, applyStatic, dictionaries, ready };
 })();

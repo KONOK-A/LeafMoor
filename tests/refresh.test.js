@@ -7,9 +7,9 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "refresh.js"), "utf8");
-const KEY = "laterOnRefreshBatch";
-const ITEMS = "laterOnItems";
-const GENERATION = "laterOnCollectionGeneration";
+const KEY = "leafMoorRefreshBatch";
+const ITEMS = "leafMoorItems";
+const GENERATION = "leafMoorCollectionGeneration";
 const model = {
   enabled: true, executionRevision: 10, activeId: "text", visionProfileId: "vision",
   profiles: [{ id: "text", tested: true }]
@@ -47,6 +47,7 @@ function harness({
 } = {}) {
   const local = storeOf(stored);
   const session = storeOf({});
+  const alarms = new Map();
   const reads = [];
   const materialReads = [];
   const enqueues = [];
@@ -84,7 +85,9 @@ function harness({
   let tail = Promise.resolve();
   const context = vm.createContext({
     AbortController, URL, Date, TextEncoder, setTimeout, console, crypto: webcrypto,
-    chrome: { runtime: { id: "test-extension" }, storage: { local, session }, tabs, alarms: { onAlarm: event(), create() {}, clear() {} },
+    chrome: { runtime: { id: "test-extension" }, storage: { local, session }, tabs, alarms: {
+      onAlarm: event(), get: key => alarms.get(key), create: (key, options) => alarms.set(key, options), clear: key => alarms.delete(key)
+    },
       windows: { async getAll() { return [{ id: 1, focused: true, incognito: false }]; } } },
     queueItemWrite(fn) {
       const pending = tail.then(fn);
@@ -104,21 +107,21 @@ function harness({
       reads.push({ url, options });
       return readServer(url, options);
     },
-    LaterOnAIBody: { anonymousTarget: url => ({ url: new URL(url).href.split("#")[0] }) },
-    LaterOnAIModel: {
+    LeafMoorAIBody: { anonymousTarget: url => ({ url: new URL(url).href.split("#")[0] }) },
+    LeafMoorAIModel: {
       async getConfig() { return config; },
       blocked: (item, config) => !config || config.excludedDomains?.includes(new URL(item.url).hostname),
       liveBodyAllowed: (item, config) => Boolean(config),
       visionReady: config => Boolean(config?.visionProfileId)
     },
-    LaterOnMaterials: {
+    LeafMoorMaterials: {
       async collect(item, tab, config, signal, options) {
         materialReads.push({ item: item.id, tab, options });
         return collect(item, tab, config, signal, options);
       },
       async invalidate() {}
     },
-    LaterOnAIJobs: {
+    LeafMoorAIJobs: {
       async enqueueRefreshed(...args) {
         enqueues.push(args);
         return enqueue(...args);
@@ -128,9 +131,9 @@ function harness({
   vm.runInContext(fs.readFileSync(path.join(root, "ai-writing.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(root, "bilibili.js"), "utf8"), context);
   vm.runInContext(source, context);
-  const worker = context.LaterOnRefresh;
+  const worker = context.LeafMoorRefresh;
   return {
-    worker, data: local.data, local, tabs, reads, materialReads, enqueues, opened, closed, byTabId,
+    worker, data: local.data, local, tabs, reads, materialReads, enqueues, opened, closed, byTabId, alarms,
     send: (type, fields) => worker.handle({ type, ...fields }),
     async start(ids, options) {
       return worker.handle({ type: "REFRESH_START", ids, generation: stored[GENERATION] ?? 0,
@@ -261,6 +264,7 @@ test("restarts a saved queue and reuses the request identity without approving i
   await restarted.worker.wake();
   assert.equal(manifest.size, 1);
   assert.equal((await restarted.status()).rewritePending, true);
+  assert.equal(restarted.alarms.get("leafMoorRefreshRecovery")?.periodInMinutes, 0.5);
   const again = harness({ stored, enqueue });
   await again.worker.wake();
   assert.equal((await again.status()).writing, 3);

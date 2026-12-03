@@ -17,8 +17,8 @@
   }
 
   function pageDescription(item, value) {
-    const site = globalThis.LaterOnSites?.match(item?.url);
-    return site ? site.adapter.cleanDescription(value, item.url) : globalThis.LaterOnPageContent?.cleanDescription(value) ?? value;
+    const site = globalThis.LeafMoorSites?.match(item?.url);
+    return site ? site.adapter.cleanDescription(value, item.url) : globalThis.LeafMoorPageContent?.cleanDescription(value) ?? value;
   }
 
   function description(item) {
@@ -209,7 +209,7 @@
     return Object.keys(result).length ? result : undefined;
   }
 
-  globalThis.LaterOnWriting = {
+  globalThis.LeafMoorWriting = {
     description, original, restoreValue, protects, evidence, snapshot, apply, restore, recordManualEdits, portable,
     handwritten, quickWritable, quickWritePrevious, quickWriteReceipt, quickWriteId
   };

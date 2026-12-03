@@ -37,7 +37,7 @@
   const preview = await send("GET_TAB_PACK").catch(() => null);
   const strings = preview?.language === "en" ? en : zh;
   document.documentElement.lang = strings === en ? "en" : "zh-CN";
-  document.title = strings.heading + " · LaterOn";
+  document.title = strings.heading + " · LeafMoor";
   for (const node of document.querySelectorAll("[data-pack-text]")) {
     node.textContent = strings[node.dataset.packText];
   }

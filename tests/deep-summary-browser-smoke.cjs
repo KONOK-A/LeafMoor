@@ -145,8 +145,8 @@ async function exercise({ context, id }, provider) {
   const short = { id: "short", url: "https://youtu.be/FiXtUrE0001", title: "Short video", source: "YouTube", description: "My own notes",
     descriptionEdited: true, savedAt: 100, status: "unread" };
   const long = { id: "long", url: bili, title: "Long video", source: "Bilibili", savedAt: 101, status: "unread" };
-  await library.evaluate(items => chrome.storage.local.set({ laterOnItems: items, laterOnCollectionGeneration: "deep-fixture-v6" }), [short, long]);
-  const items = () => library.evaluate(async () => (await chrome.storage.local.get("laterOnItems")).laterOnItems);
+  await library.evaluate(items => chrome.storage.local.set({ leafMoorItems: items, leafMoorCollectionGeneration: "deep-fixture-v6" }), [short, long]);
+  const items = () => library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems);
   const item = async id => (await items()).find(row => row.id === id);
   const detail = library.locator("#itemDetails");
   const action = name => detail.locator('[data-deep-action="' + name + '"]');
@@ -194,11 +194,13 @@ async function exercise({ context, id }, provider) {
       if (blob.type === "application/json") void blob.text().then(text => { window.deepFixtureBackup = text; });
       return create(blob);
     };
-    HTMLAnchorElement.prototype.click = () => {};
+    HTMLAnchorElement.prototype.click = function () { window.deepFixtureFilename = this.download; };
   });
   await settings.locator("#exportBtn").click();
   const backup = await eventually("backup export", () => settings.evaluate(() => window.deepFixtureBackup));
   const payload = JSON.parse(backup);
+  assert.match(await settings.evaluate(() => window.deepFixtureFilename), /^leafmoor-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.equal(payload.type, "leafmoor-backup", "new exports use the current format identifier");
   assert.equal(payload.version, 6);
   assert.equal(payload.videoSummaries[written.videoSummaryId].highlights[0].start, trackStart);
   assert.equal(Object.hasOwn(payload.videoSummaries[written.videoSummaryId], "undo"), false);
@@ -255,7 +257,7 @@ async function run() {
   const [, , archive, browser = "msedge"] = process.argv;
   if (!archive) throw new Error("Usage: node tests/deep-summary-browser-smoke.cjs <release.zip> [msedge | chrome]");
   const tempRoot = fs.realpathSync(os.tmpdir());
-  const temp = fs.mkdtempSync(path.join(tempRoot, "lateron-deep-browser-"));
+  const temp = fs.mkdtempSync(path.join(tempRoot, "leafmoor-deep-browser-"));
   let fixture;
   let session;
   try {
@@ -272,7 +274,7 @@ async function run() {
     finally {
       await fixture?.close();
       const resolved = fs.realpathSync(temp);
-      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("lateron-deep-browser-")) {
+      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("leafmoor-deep-browser-")) {
         fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
       }
     }

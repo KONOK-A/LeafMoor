@@ -14,8 +14,8 @@ const projects = [
 ];
 
 async function run(reportPath, retryId) {
-  const key = process.env.LATERON_EVAL_KEY;
-  if (!key) throw new Error("Missing LATERON_EVAL_KEY");
+  const key = process.env.LEAFMOOR_EVAL_KEY;
+  if (!key) throw new Error("Missing LEAFMOOR_EVAL_KEY");
   const report = fs.existsSync(reportPath) ? JSON.parse(fs.readFileSync(reportPath, "utf8"))
     : { model: "deepseek-flash", limit: 10, attempts: [], results: {} };
   if (report.model !== "deepseek-flash" || report.limit !== 10 || !Array.isArray(report.attempts)) throw new Error("Invalid evaluation ledger");
@@ -53,7 +53,7 @@ async function run(reportPath, retryId) {
   const db = fakeIndexedDB();
   const ctx = vm.createContext({ indexedDB: db, crypto: webcrypto, URL, TextDecoder, AbortController, setTimeout, clearTimeout, fetch: fetcher });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../ai-model.js"), "utf8"), ctx);
-  const api = ctx.LaterOnAIModel;
+  const api = ctx.LeafMoorAIModel;
   const settings = async (type, payload = {}) => {
     const r = await api.handleSettings({ type, ...payload });
     if (!r.ok) throw new Error(r.error);

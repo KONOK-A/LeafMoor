@@ -7,7 +7,7 @@ const uiSrc = fs.readFileSync(path.resolve(__dirname, "..", "picker-ui.js"), "ut
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/batch-picker.html"
+  url: "chrome-extension://leafmoor/batch-picker.html"
 });
 const { window } = dom;
 const { document } = window;
@@ -15,7 +15,7 @@ const { document } = window;
 const sent = [];
 window.chrome = {
   runtime: {
-    getURL(file) { return `chrome-extension://lateron/${file}`; },
+    getURL(file) { return `chrome-extension://leafmoor/${file}`; },
     sendMessage(message) {
       sent.push(message);
       if (message?.type === "CREATE_PROJECT") {
@@ -59,7 +59,7 @@ const PAGES = [
   console.log("── 渲染 ──");
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
 
-  const host = document.getElementById("lateron-folder-picker");
+  const host = document.getElementById("leafmoor-folder-picker");
   check("扩展窗口显示项目选择器", !!host);
   check("浮层用 Shadow DOM 隔离页面样式", !!host?.shadowRoot);
   check("带上了极高层级，不会被网页内容盖住", /2147483600/.test(host.shadowRoot.querySelector("style").textContent));
@@ -96,7 +96,7 @@ const PAGES = [
   check("确认按钮跟着更新", q(".lon-primary").textContent === "添加到「设计灵感」", q(".lon-primary").textContent);
 
   console.log("\n── 交互：写了新项目名 → 回车一步新建并收藏 ──");
-  const shadowNow = () => document.getElementById("lateron-folder-picker").shadowRoot;
+  const shadowNow = () => document.getElementById("leafmoor-folder-picker").shadowRoot;
   const typeNew = (shadowRoot, name) => {
     const field = shadowRoot.querySelector(".lon-new-input");
     field.value = name;
@@ -115,7 +115,7 @@ const PAGES = [
   check("回车先把项目建出来", createMsg?.name === "临时收藏", JSON.stringify(createMsg));
   check("接着就收藏到刚建的项目里（不用再点一次收藏）", confirms.at(-1)?.projectId === "new-folder-1", JSON.stringify(confirms.at(-1)));
   await tick(300);
-  check("一步完成后浮层自动退场", !document.getElementById("lateron-folder-picker"));
+  check("一步完成后浮层自动退场", !document.getElementById("leafmoor-folder-picker"));
 
   console.log("\n── 交互：点「收藏」按钮 = 同样一步完成 ──");
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
@@ -145,24 +145,24 @@ const PAGES = [
   const confirmMsg = sent.filter((m) => m.type === "CONFIRM_BATCH_SAVE").at(-1);
   check("没写新名字时，回车 = 按选中的项目收藏", confirmMsg?.projectId === "work", JSON.stringify(confirmMsg));
   await tick(300);
-  check("确认后浮层自动退场", !document.getElementById("lateron-folder-picker"));
+  check("确认后浮层自动退场", !document.getElementById("leafmoor-folder-picker"));
 
   console.log("\n── 交互：Esc 取消 ──");
   window.__overlay({ theme: "dark", selected: "", folders: FOLDERS, pages: PAGES });
-  const host2 = document.getElementById("lateron-folder-picker");
+  const host2 = document.getElementById("leafmoor-folder-picker");
   check("深色主题下打了深色标记", host2.shadowRoot.querySelector(".lon-root").getAttribute("data-dark") === "1");
   check("未选中时默认落到「等待整理」", host2.shadowRoot.querySelector(".lon-primary").textContent === "添加到「等待整理」", host2.shadowRoot.querySelector(".lon-primary").textContent);
   const cancelBefore = sent.filter((m) => m.type === "CANCEL_BATCH_SAVE").length;
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
   check("Esc 发出了取消请求", sent.filter((m) => m.type === "CANCEL_BATCH_SAVE").length === cancelBefore + 1);
-  check("Esc 之后浮层被移除", !document.getElementById("lateron-folder-picker"));
+  check("Esc 之后浮层被移除", !document.getElementById("leafmoor-folder-picker"));
 
   console.log("\n── 摘要文案：这批里有没有已经收藏过的 ──");
 
   const openLayer = (extra) => {
     window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES, ...extra });
-    return document.querySelector("#lateron-folder-picker").shadowRoot.querySelector(".lon-summary").textContent;
+    return document.querySelector("#leafmoor-folder-picker").shadowRoot.querySelector(".lon-summary").textContent;
   };
 
   const sumWithSaved = openLayer({ savedCount: 2 });
@@ -179,7 +179,7 @@ const PAGES = [
   // 设置里打开「收藏单篇前先选项目」后，浮层也会被单篇收藏复用，这时不该再说「共 1 个标签页」。
   const openSingle = (extra) => {
     window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: [{ title: "文章一", url: "https://a.com/1" }], ...extra });
-    return document.querySelector("#lateron-folder-picker").shadowRoot;
+    return document.querySelector("#leafmoor-folder-picker").shadowRoot;
   };
 
   const singleShadow = openSingle({});
@@ -196,11 +196,11 @@ const PAGES = [
   await tick(300);
 
   console.log("\n── 品牌标识只出现在整屏弹窗里 ──");
-  // 整屏弹窗（网页里 Alt+1 收藏）：用户得先知道这是谁弹的窗，所以顶部保留当前 LaterOn 图标和品牌名。
+  // 整屏弹窗（网页里 Alt+1 收藏）：用户得先知道这是谁弹的窗，所以顶部保留当前 LeafMoor 图标和品牌名。
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
-  const modalShadow = document.getElementById("lateron-folder-picker").shadowRoot;
+  const modalShadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
   const modalBrand = modalShadow.querySelector(".lon-brand");
-  check("整屏收藏弹窗保留当前 LaterOn 品牌标识", !!modalBrand?.querySelector('img[src*="icon128.png"]') && /LaterOn/.test(modalBrand.textContent), modalBrand?.textContent);
+  check("整屏收藏弹窗保留当前 LeafMoor 品牌标识", !!modalBrand?.querySelector('img[src*="icon128.png"]') && /LeafMoor/.test(modalBrand.textContent), modalBrand?.textContent);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
@@ -209,10 +209,10 @@ const PAGES = [
   const anchor = document.createElement("button");
   document.body.append(anchor);
   const popover = window.openFolderPicker({ anchor, theme: "light", selected: "work", folders: FOLDERS });
-  const popShadow = document.getElementById("lateron-folder-picker").shadowRoot;
+  const popShadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
   check("浮层认得出自己是「贴按钮」那一档", popShadow.querySelector(".lon-root").classList.contains("lon-popover"));
-  check("浮层里没有品牌标识（图标和 LaterOn 字样都不出现）",
-    !popShadow.querySelector(".lon-brand") && !/LaterOn/.test(popShadow.querySelector(".lon-panel").innerHTML),
+  check("浮层里没有品牌标识（图标和 LeafMoor 字样都不出现）",
+    !popShadow.querySelector(".lon-brand") && !/LeafMoor/.test(popShadow.querySelector(".lon-panel").innerHTML),
     popShadow.querySelector(".lon-panel").innerHTML.slice(0, 80));
   check("浮层的标题还在（不然不知道这个浮层是干嘛的）",
     popShadow.querySelector(".lon-title").textContent === "把这篇放到哪个项目？",

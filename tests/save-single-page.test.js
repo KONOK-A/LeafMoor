@@ -9,8 +9,8 @@ const SOURCE = path.resolve(__dirname, "..", "background.js");
 const src = fs.readFileSync(SOURCE, "utf8");
 const librarySource = fs.readFileSync(path.resolve(__dirname, "..", "library.js"), "utf8");
 const libraryCss = fs.readFileSync(path.resolve(__dirname, "..", "library.css"), "utf8");
-const PENDING_KEY = "laterOnPendingBatch";
-const LAST_PROJECT_KEY = "laterOnLastProjectId";
+const PENDING_KEY = "leafMoorPendingBatch";
+const LAST_PROJECT_KEY = "leafMoorLastProjectId";
 const FOLDER_ID = "folder-work";
 const PAGE_URL = "https://site1.com/article";
 const DUP_URL = "https://dup.com/old";
@@ -21,11 +21,11 @@ function makeTab(id, url, title, extra = {}) {
 const tab = makeTab(1, PAGE_URL, "单篇文章");
 
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "old-1", title: "早就收藏过的一篇", description: "暂无摘要", image: "", favicon: "", source: "dup.com", projectId: null, url: DUP_URL, savedAt: 1, read: false }
   ],
-  laterOnProjects: [{ id: FOLDER_ID, name: "工作", createdAt: 1 }],
-  laterOnSettings: {},
+  leafMoorProjects: [{ id: FOLDER_ID, name: "工作", createdAt: 1 }],
+  leafMoorSettings: {},
   [LAST_PROJECT_KEY]: FOLDER_ID
 };
 const session = {};
@@ -111,7 +111,7 @@ const chrome = {
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
   contextMenus: { removeAll: (cb) => cb && cb(), create() {}, onClicked: { addListener() {} } },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: async (message) => {
       runtimeNotices.push(message);
       return message?.type === "SHOW_LIBRARY_NOTICE" ? { shown: true } : undefined;
@@ -127,11 +127,11 @@ const chrome = {
 async function waitForDone(deadlineMs = 8000) {
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
-    const stage = store.laterOnDiag?.lastStage;
+    const stage = store.leafMoorDiag?.lastStage;
     if (stage === "完成" || stage === "失败") return stage;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  return store.laterOnDiag?.lastStage;
+  return store.leafMoorDiag?.lastStage;
 }
 
 function sendFromPage(message) {
@@ -150,7 +150,7 @@ function sendFromPage(message) {
 const sandbox = {
   chrome, crypto: webcrypto, URL, AbortController, TextDecoder, setTimeout, clearTimeout, console, Date, Promise, JSON, Set, Map,
   importScripts() {},
-  LaterOnUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } }
+  LeafMoorUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } }
 };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
@@ -169,31 +169,31 @@ const check = (label, ok, extra = "") => {
   console.log("── 第 0 步：首次使用默认关闭 ──");
   const defaultResult = await sandbox.quickSave(tab, "shortcut");
   check("没有设置记录时不弹项目选择", !defaultResult?.pending && windowsCreated.length === 0, JSON.stringify(defaultResult));
-  check("默认直接收藏进等待整理", store.laterOnItems.some((i) => i.url === PAGE_URL && !i.projectId));
-  store.laterOnItems = store.laterOnItems.filter((i) => i.url !== PAGE_URL);
+  check("默认直接收藏进等待整理", store.leafMoorItems.some((i) => i.url === PAGE_URL && !i.projectId));
+  store.leafMoorItems = store.leafMoorItems.filter((i) => i.url !== PAGE_URL);
   pills.length = 0;
 
   // ── 第 1 步：用户明确关闭 → 直接收藏，不弹浮层 ────────────────
   console.log("── 第 1 步：用户明确关闭开关 ──");
-  store.laterOnSettings = { askFolderOnSingle: false };
+  store.leafMoorSettings = { askFolderOnSingle: false };
   await sandbox.quickSave(tab, "shortcut");
   check("没有弹任何浮层、也没开窗口", windowsCreated.length === 0, `浮层 ${windowsCreated.length} / 窗口 ${windowsCreated.length}`);
-  const saved = store.laterOnItems.find((i) => i.url === PAGE_URL);
+  const saved = store.leafMoorItems.find((i) => i.url === PAGE_URL);
   check("这一篇被直接收藏了", !!saved, saved ? saved.title : "没找到");
   check("关闭后收进「等待整理」（不带项目）", saved && (saved.projectId || null) === null, `projectId=${JSON.stringify(saved?.projectId)}`);
   check("只弹了一条结果提示", pills.length === 1 && String(pills[0].items[0].text).includes("已添加网页"), pills.map((p) => p.items[0].text).join(" | "));
 
   // ── 第 2 步：打开开关 → 先弹浮层，此刻不收藏 ──────────────────
   console.log("\n── 第 2 步：打开「收藏单篇前先选项目」──");
-  store.laterOnSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
-  store.laterOnItems = [{ id: "old-1", title: "早就收藏过的一篇", description: "暂无摘要", image: "", favicon: "", source: "dup.com", projectId: null, url: DUP_URL, savedAt: 1, read: false }];
+  store.leafMoorSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
+  store.leafMoorItems = [{ id: "old-1", title: "早就收藏过的一篇", description: "暂无摘要", image: "", favicon: "", source: "dup.com", projectId: null, url: DUP_URL, savedAt: 1, read: false }];
   pills.length = 0;
   const triggered = await sandbox.quickSave(tab, "shortcut");
   check("进入了「等待选择项目」", triggered?.pending === true && triggered?.tabCount === 1, JSON.stringify(triggered));
   const picker = windowsCreated.at(-1);
   const pickerData = await sendFromPage({ type: "GET_BATCH_PICKER" });
   check("扩展窗口使用独立页面，尚未通知网页", windowsCreated.length === 1 && new URL(picker.url).pathname === "/batch-picker.html" && !pills.length);
-  check("此刻还没有真正收藏", !store.laterOnItems.some((i) => i.url === PAGE_URL), `${store.laterOnItems.length} 条`);
+  check("此刻还没有真正收藏", !store.leafMoorItems.some((i) => i.url === PAGE_URL), `${store.leafMoorItems.length} 条`);
   check("浮层里只有这一篇", pickerData.payload.pages?.length === 1 && pickerData.payload.pages[0].url === PAGE_URL, `${pickerData.payload.pages?.length} 个页面`);
   check("浮层默认选中上次用过的项目", pickerData.payload.selected === FOLDER_ID, pickerData.payload.selected);
   check("浮层里列出了已有项目和「等待整理」", (pickerData.payload.folders?.length || 0) === 2, (pickerData.payload.folders || []).map((f) => f.name).join(" / "));
@@ -205,11 +205,11 @@ const check = (label, ok, extra = "") => {
   const reply = await sendFromPage({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   check("确认后立刻收到回执（好让浮层马上关闭）", reply?.ok === true && reply?.tabCount === 1, JSON.stringify(reply));
   await waitForDone();
-  const done = store.laterOnItems.find((i) => i.url === PAGE_URL);
+  const done = store.leafMoorItems.find((i) => i.url === PAGE_URL);
   check("收藏成功，并且带上了所选项目", !!done && done.projectId === FOLDER_ID, `projectId=${done?.projectId}`);
   check("单篇只弹一条提示（没有「开始收藏」「全部完成」）", pills.length === 1, pills.map((p) => p.items[0].text).join(" | "));
   check("网页提示只显示状态", !String(pills[0]?.items?.[0]?.text).includes("单篇文章"), pills[0]?.items?.[0]?.text);
-  check("诊断里记下了封面来源（设置页自检不断更）", (store.laterOnDiag?.lastCoverFrom || "none") !== "none", store.laterOnDiag?.lastCoverFrom);
+  check("诊断里记下了封面来源（设置页自检不断更）", (store.leafMoorDiag?.lastCoverFrom || "none") !== "none", store.leafMoorDiag?.lastCoverFrom);
   check("记住了这次选的项目", store[LAST_PROJECT_KEY] === FOLDER_ID, store[LAST_PROJECT_KEY]);
   check("待处理批次已清空", session[PENDING_KEY] === undefined);
 
@@ -222,51 +222,51 @@ const check = (label, ok, extra = "") => {
   check("浮层提前说明这篇已经收藏过", duplicatePicker.payload.savedCount === 1);
   await sendFromPage({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   await waitForDone();
-  const moved = store.laterOnItems.find((i) => i.url === DUP_URL);
-  check("没有新增重复的一条", store.laterOnItems.filter((i) => i.url === DUP_URL).length === 1, `${store.laterOnItems.filter((i) => i.url === DUP_URL).length} 条`);
+  const moved = store.leafMoorItems.find((i) => i.url === DUP_URL);
+  check("没有新增重复的一条", store.leafMoorItems.filter((i) => i.url === DUP_URL).length === 1, `${store.leafMoorItems.filter((i) => i.url === DUP_URL).length} 条`);
   check("被搬进了所选项目", moved?.projectId === FOLDER_ID, `projectId=${moved?.projectId}`);
   const moveNotice = pills[0]?.items[0]?.text || "";
   check("网页提示只显示移动和更新数量", pills.length === 1 && moveNotice.includes("移动 1 篇") && !/工作|早就收藏过的一篇/.test(moveNotice), moveNotice);
 
   // ── 第 5 步：浮层里按 Esc 取消 → 什么都不收藏 ─────────────────
   console.log("\n── 第 5 步：取消 ──");
-  store.laterOnItems = [];
+  store.leafMoorItems = [];
   pills.length = 0;
   await sandbox.quickSave(tab, "shortcut");
   const cancelled = await sendFromPage({ type: "CANCEL_BATCH_SAVE" });
   check("取消后清掉了待处理批次", cancelled?.cancelled === true && session[PENDING_KEY] === undefined, JSON.stringify(cancelled));
-  check("取消不会收藏任何东西", store.laterOnItems.length === 0, `${store.laterOnItems.length} 条`);
+  check("取消不会收藏任何东西", store.leafMoorItems.length === 0, `${store.leafMoorItems.length} 条`);
 
   // ── 第 6 步：再关掉开关 → 回到「直接收藏」───────────────────
   console.log("\n── 第 6 步：关掉开关 ──");
-  store.laterOnSettings = { askFolderOnSingle: false };
+  store.leafMoorSettings = { askFolderOnSingle: false };
   const overlayBefore = windowsCreated.length;
   await sandbox.quickSave(tab, "shortcut");
   check("不再弹浮层", windowsCreated.length === overlayBefore, `浮层 +${windowsCreated.length - overlayBefore}`);
-  const again = store.laterOnItems.find((i) => i.url === PAGE_URL);
+  const again = store.leafMoorItems.find((i) => i.url === PAGE_URL);
   check("直接收进「等待整理」", !!again && (again.projectId || null) === null, `projectId=${JSON.stringify(again?.projectId)}`);
 
   // ── 第 7 步：侧边栏 / 工具栏小窗口里的「收藏」按钮 ────────────
   // 这两个入口以前各自直接写库，会绕过开关；现在统一走后台的 QUICK_SAVE_TAB。
   console.log("\n── 第 7 步：面板里的收藏按钮 ──");
-  store.laterOnItems = [];
-  store.laterOnSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
+  store.leafMoorItems = [];
+  store.leafMoorSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
   const overlaysBeforePanel = windowsCreated.length;
   const panelPending = await sendFromPage({ type: "QUICK_SAVE_TAB", source: "panel" });
   check("开关打开时，点按钮同样先弹浮层（不直接收藏）", panelPending?.ok === true && panelPending?.pending === true, JSON.stringify(panelPending));
   check("浮层确实弹出来了", windowsCreated.length === overlaysBeforePanel + 1, `浮层 +${windowsCreated.length - overlaysBeforePanel}`);
-  check("此刻还没真正收藏", store.laterOnItems.length === 0, `${store.laterOnItems.length} 条`);
+  check("此刻还没真正收藏", store.leafMoorItems.length === 0, `${store.leafMoorItems.length} 条`);
   await sendFromPage({ type: "CANCEL_BATCH_SAVE" });
 
-  store.laterOnSettings = { askFolderOnSingle: false };
+  store.leafMoorSettings = { askFolderOnSingle: false };
   const overlaysBeforeDirect = windowsCreated.length;
   const panelDirect = await sendFromPage({ type: "QUICK_SAVE_TAB", source: "panel" });
   check("开关关闭时，点按钮直接收藏", panelDirect?.ok === true && panelDirect?.pending !== true, JSON.stringify(panelDirect));
   check("这时不弹浮层", windowsCreated.length === overlaysBeforeDirect, `浮层 +${windowsCreated.length - overlaysBeforeDirect}`);
   check("结果回传给按钮显示（不是重复的旧收藏）", panelDirect?.duplicated === false, JSON.stringify(panelDirect));
-  const fromPanel = store.laterOnItems.find((i) => i.url === PAGE_URL);
+  const fromPanel = store.leafMoorItems.find((i) => i.url === PAGE_URL);
   check("这一篇被收进「等待整理」", !!fromPanel && (fromPanel.projectId || null) === null, `projectId=${JSON.stringify(fromPanel?.projectId)}`);
-  check("诊断里记下这次来自面板按钮", store.laterOnDiag?.lastTrigger === "panel", store.laterOnDiag?.lastTrigger);
+  check("诊断里记下这次来自面板按钮", store.leafMoorDiag?.lastTrigger === "panel", store.leafMoorDiag?.lastTrigger);
 
   const badPage = await sendFromPage({ type: "QUICK_SAVE_TAB", source: "panel", tabId: 404 });
   check("页面无法收藏时按钮收到明确的失败原因", badPage?.ok === false && !!badPage?.error, JSON.stringify(badPage));
@@ -289,7 +289,7 @@ const check = (label, ok, extra = "") => {
     inactive?.ok === false && navigating?.ok === false, JSON.stringify({ inactive, navigating }));
 
   // 浏览器拒绝打开选择窗口时，报告失败且不保存该批。
-  store.laterOnSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
+  store.leafMoorSettings = { askFolderOnSingle: true, askFolderOnSingleOptIn: true };
   failPicker = true;
   const windowsBeforeFailure = windowsCreated.length;
   const failed = await sandbox.quickSave(tab, "shortcut");
@@ -304,8 +304,8 @@ const check = (label, ok, extra = "") => {
   await sandbox.handleCommand("quick-save", {
     id: 88,
     windowId: 1,
-    url: "chrome-extension://lateron/library.html",
-    title: "LaterOn · 我的收藏"
+    url: "chrome-extension://leafmoor/library.html",
+    title: "LeafMoor · 我的收藏"
   });
   const libraryNotice = runtimeNotices.at(-1);
   check("给全屏收藏库发送页内提示", runtimeNotices.length === noticesBefore + 1 && libraryNotice?.type === "SHOW_LIBRARY_NOTICE", JSON.stringify(libraryNotice));

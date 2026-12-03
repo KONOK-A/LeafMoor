@@ -1,7 +1,7 @@
 // 注入到“已收藏网页”的轻量脚本：记住 scrollY，并在再次打开时询问是否继续。
 // 重复注入是安全的；SPA 切换到另一篇收藏时由 INIT 消息更新目标。
 (function () {
-  const previous = globalThis.__laterOnReadingPosition;
+  const previous = globalThis.__leafMoorReadingPosition;
   // 同一文档的再次注入要保留待写位置。扩展重载后才替换失效实例。
   try {
     if (previous?.isLive?.()) return location.href;
@@ -23,7 +23,7 @@
     dispose,
     isLive: () => !state.disposed && !!runtime.id
   };
-  globalThis.__laterOnReadingPosition = state;
+  globalThis.__leafMoorReadingPosition = state;
 
   function removePrompt() {
     clearTimeout(state.promptTimer);
@@ -139,7 +139,7 @@
     if (state.disposed) return;
     removePrompt();
     const host = document.createElement("div");
-    host.id = "lateron-reading-position";
+    host.id = "leafmoor-reading-position";
     const shadow = host.attachShadow({ mode: "open" });
     const en = language === "en";
     const iconUrl = safeRuntimeUrl("icon128.png");
@@ -147,7 +147,7 @@
     shadow.innerHTML = `
       <style>
         :host{all:initial;position:fixed;right:28px;top:50%;transform:translateY(-50%);z-index:2147483647;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-        .box{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(24,23,21,.94);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;backdrop-filter:blur(18px);animation:lateron-in .28s cubic-bezier(.22,1,.36,1) both}
+        .box{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(24,23,21,.94);box-shadow:0 14px 38px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;backdrop-filter:blur(18px);animation:leafmoor-in .28s cubic-bezier(.22,1,.36,1) both}
         .mark{display:block;width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 4px 10px rgba(0,0,0,.22)}
         button{all:unset;box-sizing:border-box;cursor:pointer}
         button:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -156,7 +156,7 @@
         .close{display:grid;place-items:center;width:34px;height:34px;margin-left:2px;border-radius:50%;color:rgba(255,255,255,.58)}
         .close svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
         .close:hover{background:rgba(255,255,255,.1);color:#fff}
-        @keyframes lateron-in{from{opacity:0;transform:translateX(16px) scale(.96)}to{opacity:1;transform:none}}
+        @keyframes leafmoor-in{from{opacity:0;transform:translateX(16px) scale(.96)}to{opacity:1;transform:none}}
         @media(prefers-reduced-motion:reduce){.box{animation:none}}
         @media(max-width:520px){:host{right:12px}.box{max-width:calc(100vw - 24px)}}
       </style>
@@ -176,7 +176,7 @@
 
   function handleInit(message) {
     if (state.disposed) return;
-    if (message?.type !== "LATERON_READING_POSITION_INIT") return;
+    if (message?.type !== "LEAFMOOR_READING_POSITION_INIT") return;
     if (message.url && message.url !== location.href) return;
     const itemId = message.itemId || null;
     const collectionGeneration = message.collectionGeneration ?? null;

@@ -11,9 +11,9 @@ module.exports = function install(window) {
   window.__itemMutationMock = true;
   const context = vm.createContext({
     chrome: window.chrome, crypto: webcrypto, usesEnglish: async () => false,
-    STORAGE_KEY: 'laterOnItems', COVERS_KEY: 'laterOnCovers', ORDER_KEY: 'laterOnOrder',
-    CURRENT_ITEM_KEY: 'laterOnCurrentItem', PROJECTS_KEY: 'laterOnProjects', SETTINGS_KEY: 'laterOnSettings',
-    COLLECTION_GENERATION_KEY: 'laterOnCollectionGeneration', DIAG_KEY: 'laterOnDiag',
+    STORAGE_KEY: 'leafMoorItems', COVERS_KEY: 'leafMoorCovers', ORDER_KEY: 'leafMoorOrder',
+    CURRENT_ITEM_KEY: 'leafMoorCurrentItem', PROJECTS_KEY: 'leafMoorProjects', SETTINGS_KEY: 'leafMoorSettings',
+    COLLECTION_GENERATION_KEY: 'leafMoorCollectionGeneration', DIAG_KEY: 'leafMoorDiag',
     invalidatePendingSaves: async () => {}
   });
   vm.runInContext(writing, context);

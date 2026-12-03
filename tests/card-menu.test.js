@@ -24,7 +24,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -32,16 +32,16 @@ const { document } = window;
 
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "摘要一", image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, status: "unread" },
     { id: "i2", title: "文章二", description: "摘要二", image: "", favicon: "", source: "b.com", projectId: "work", url: "https://b.com/2", savedAt: now - 1000, status: "unread" }
   ],
-  laterOnProjects: [{ id: "work", name: "工作", createdAt: 1 }],
+  leafMoorProjects: [{ id: "work", name: "工作", createdAt: 1 }],
   // 具体项目里才是「卡片视图」（全部项目是图板），右键菜单挂在卡片上。
-  laterOnActiveProject: "work",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true
+  leafMoorActiveProject: "work",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true
 };
 const changeListeners = [];
 const createdTabs = [];
@@ -77,7 +77,7 @@ window.chrome = {
   },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     // 侧栏就绪探测：直接回「就绪」，免得测试里真等那 1.5 秒。
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
@@ -100,7 +100,7 @@ const rightClick = (el) => el.dispatchEvent(new window.MouseEvent("contextmenu",
 const menu = () => document.querySelector(".folder-menu");
 const menuLabels = () => [...document.querySelectorAll(".folder-menu-item")].map((item) => item.textContent);
 const cardOf = (id) => document.querySelector(`.card[data-id="${id}"]`);
-const stored = (id) => store.laterOnItems.find((item) => item.id === id);
+const stored = (id) => store.leafMoorItems.find((item) => item.id === id);
 
 (async () => {
   window.eval(i18nSource);

@@ -7,7 +7,7 @@ const { webcrypto } = require('crypto');
 const root = path.resolve(__dirname, '..');
 const clone = value => JSON.parse(JSON.stringify(value));
 const event = () => ({ addListener() {} });
-const store = { laterOnItems: [], laterOnSettings: {} };
+const store = { leafMoorItems: [], leafMoorSettings: {} };
 let failWrite = false;
 let onMessage;
 const local = {
@@ -16,7 +16,7 @@ const local = {
     return clone(Object.fromEntries(names.filter(k => k in store).map(k => [k, store[k]])));
   },
   async set(patch) {
-    if (failWrite && patch.laterOnItems) { failWrite = false; throw new Error('fixture write failure'); }
+    if (failWrite && patch.leafMoorItems) { failWrite = false; throw new Error('fixture write failure'); }
     Object.assign(store, clone(patch));
   },
   async remove(key) { delete store[key]; }
@@ -40,62 +40,62 @@ ctx.notifyTab = async () => {};
 ctx.invalidatePendingSaves = async () => {};
 const page = name => ({ url: `https://fixture.test/${name}`, title: name, image: "", id: name });
 (async () => {
-  store.laterOnItems = [page('delete'), page('keep'), page('recent')];
-  store.laterOnCovers = { delete: 'data:delete', keep: 'data:keep' };
-  store.laterOnOrder = { all: ['delete', 'keep'], project: ['delete', 'recent'] };
-  store.laterOnCurrentItem = 'delete';
-  store.laterOnReadingPositions = { delete: 450, keep: 650 };
+  store.leafMoorItems = [page('delete'), page('keep'), page('recent')];
+  store.leafMoorCovers = { delete: 'data:delete', keep: 'data:keep' };
+  store.leafMoorOrder = { all: ['delete', 'keep'], project: ['delete', 'recent'] };
+  store.leafMoorCurrentItem = 'delete';
+  store.leafMoorReadingPositions = { delete: 450, keep: 650 };
   let result = await ctx.mutateItems({ operation: 'delete', ids: ['delete', 'missing'] });
   assert.strictEqual(result.affected, 1);
-  assert.deepStrictEqual(store.laterOnItems.map(it => it.id), ['keep', 'recent']);
-  assert.deepStrictEqual(store.laterOnCovers, { keep: 'data:keep' });
-  assert.deepStrictEqual(store.laterOnOrder, { all: ['keep'], project: ['recent'] });
-  assert.strictEqual(store.laterOnCurrentItem, null);
-  assert.deepStrictEqual(store.laterOnReadingPositions, { keep: 650 });
+  assert.deepStrictEqual(store.leafMoorItems.map(it => it.id), ['keep', 'recent']);
+  assert.deepStrictEqual(store.leafMoorCovers, { keep: 'data:keep' });
+  assert.deepStrictEqual(store.leafMoorOrder, { all: ['keep'], project: ['recent'] });
+  assert.strictEqual(store.leafMoorCurrentItem, null);
+  assert.deepStrictEqual(store.leafMoorReadingPositions, { keep: 650 });
 
-  store.laterOnItems = [page('keep'), page('delete')];
+  store.leafMoorItems = [page('keep'), page('delete')];
   await Promise.all([
     ctx.saveItem(page('concurrent'), { silent: true }),
     ctx.mutateItems({ operation: 'delete', ids: ['delete'] }),
     ctx.mutateItems({ operation: 'update', ids: ['delete'], patch: { status: 'reading' } })
   ]);
-  assert.deepStrictEqual(store.laterOnItems.map(it => it.title).sort(), ['concurrent', 'keep'], '并发添加保留，迟到的状态更新不能复活已删除网页');
+  assert.deepStrictEqual(store.leafMoorItems.map(it => it.title).sort(), ['concurrent', 'keep'], '并发添加保留，迟到的状态更新不能复活已删除网页');
 
-  store.laterOnCovers = { keep: 'data:keep' };
+  store.leafMoorCovers = { keep: 'data:keep' };
   const before = clone(store);
   failWrite = true;
   await assert.rejects(ctx.mutateItems({ operation: 'delete', ids: ['keep'] }), /fixture write failure/);
   assert.deepStrictEqual(store, before, '提交失败时网页、封面和排序均不改变');
   result = await ctx.mutateItems({ operation: 'delete', ids: ['keep'] });
   assert.strictEqual(result.affected, 1, '失败后可以重试，队列不会堵塞');
-  assert.strictEqual(store.laterOnCovers.keep, undefined);
+  assert.strictEqual(store.leafMoorCovers.keep, undefined);
 
-  store.laterOnItems = [{ ...page('done'), status: 'done', doneAt: 123 }];
+  store.leafMoorItems = [{ ...page('done'), status: 'done', doneAt: 123 }];
   await ctx.mutateItems({ operation: 'update', ids: ['done'], patch: { status: 'done' } });
-  assert.strictEqual(store.laterOnItems[0].doneAt, 123, '已读日期不因重复标记重置');
+  assert.strictEqual(store.leafMoorItems[0].doneAt, 123, '已读日期不因重复标记重置');
   await assert.rejects(ctx.mutateItems({ operation: 'invalid', ids: [] }), /Invalid/);
-  store.laterOnProjects = [{ id: "removed", name: "Removed" }, { id: "work", name: "Work" }];
-  store.laterOnItems = [{ ...page("inside"), projectId: "removed" }];
+  store.leafMoorProjects = [{ id: "removed", name: "Removed" }, { id: "work", name: "Work" }];
+  store.leafMoorItems = [{ ...page("inside"), projectId: "removed" }];
   await Promise.all([
     ctx.saveItem(page("new"), { silent: true }),
     ctx.deleteProject("removed")
   ]);
-  assert.deepStrictEqual(store.laterOnItems.map(it => it.title), ["new"]);
-  await assert.rejects(ctx.mutateItems({ operation: "update", ids: [store.laterOnItems[0].id], patch: { projectId: "removed" } }), /no longer available/);
+  assert.deepStrictEqual(store.leafMoorItems.map(it => it.title), ["new"]);
+  await assert.rejects(ctx.mutateItems({ operation: "update", ids: [store.leafMoorItems[0].id], patch: { projectId: "removed" } }), /no longer available/);
 
-  store.laterOnItems = [{ ...page("cover"), image: "local://cover" }];
-  store.laterOnCovers = { cover: "data:image/jpeg;base64,old" };
+  store.leafMoorItems = [{ ...page("cover"), image: "local://cover" }];
+  store.leafMoorCovers = { cover: "data:image/jpeg;base64,old" };
   const beforeCover = clone(store);
   failWrite = true;
   await assert.rejects(ctx.mutateItems({ operation: "update", ids: ["cover"], cover: "" }), /fixture write failure/);
   assert.deepStrictEqual(store, beforeCover, "a failed update must preserve the old cover and its reference");
   result = await ctx.mutateItems({ operation: "update", ids: ["cover"], cover: "data:image/jpeg;base64,new" });
   assert.deepStrictEqual(clone(result), { ok: true, affected: 1 }, "a mutation returns a compact acknowledgement");
-  assert.strictEqual(store.laterOnCovers.cover, "data:image/jpeg;base64,new");
-  assert.strictEqual(store.laterOnItems[0].image, "local://cover");
+  assert.strictEqual(store.leafMoorCovers.cover, "data:image/jpeg;base64,new");
+  assert.strictEqual(store.leafMoorItems[0].image, "local://cover");
 
-  store.laterOnReadingPositions = { cover: 800 };
-  store.laterOnDiag = { lastCoverTitle: "Example" };
+  store.leafMoorReadingPositions = { cover: 800 };
+  store.leafMoorDiag = { lastCoverTitle: "Example" };
   const beforeClear = clone(store);
   failWrite = true;
   await assert.rejects(ctx.clearCollection(), /fixture write failure/);
@@ -106,46 +106,46 @@ const page = name => ({ url: `https://fixture.test/${name}`, title: name, image:
   assert.strictEqual(await requestClear(chrome.runtime.getURL("library.html")), undefined);
   assert.deepStrictEqual(store, beforeClear, "another extension page cannot clear the collection");
   assert.strictEqual((await requestClear(chrome.runtime.getURL("settings.html"))).ok, true);
-  assert.deepStrictEqual(store.laterOnItems, []);
-  assert.deepStrictEqual(store.laterOnCovers, {});
-  assert.deepStrictEqual(store.laterOnReadingPositions, {});
-  assert.deepStrictEqual(store.laterOnDiag, {});
-  assert.strictEqual(store.laterOnProjects.length, 1, "clear preserves projects");
-  assert.ok(store.laterOnCollectionGeneration);
-  store.laterOnSettings.autoCleanEnabled = true;
-  store.laterOnItems = [page("ordered")];
+  assert.deepStrictEqual(store.leafMoorItems, []);
+  assert.deepStrictEqual(store.leafMoorCovers, {});
+  assert.deepStrictEqual(store.leafMoorReadingPositions, {});
+  assert.deepStrictEqual(store.leafMoorDiag, {});
+  assert.strictEqual(store.leafMoorProjects.length, 1, "clear preserves projects");
+  assert.ok(store.leafMoorCollectionGeneration);
+  store.leafMoorSettings.autoCleanEnabled = true;
+  store.leafMoorItems = [page("ordered")];
   await Promise.all([ctx.updateCollectionSettings({ autoCleanEnabled: false }), ctx.updateItemOrder("unfiled", ["ordered"])]);
-  assert.strictEqual(store.laterOnSettings.autoCleanEnabled, false, "a concurrent order write keeps the new cleanup setting");
-  assert.strictEqual(store.laterOnSettings.defaultSort, "custom");
+  assert.strictEqual(store.leafMoorSettings.autoCleanEnabled, false, "a concurrent order write keeps the new cleanup setting");
+  assert.strictEqual(store.leafMoorSettings.defaultSort, "custom");
 
   const duplicateId = "dup";
-  store.laterOnItems = [
+  store.leafMoorItems = [
     { ...page("old"), id: duplicateId, status: "done", doneAt: Date.now() - 40 * 86400000 },
     { ...page("keep"), id: duplicateId, status: "unread" }
   ];
-  store.laterOnCovers = { [duplicateId]: "data:existing" };
-  store.laterOnSettings.autoCleanEnabled = true;
+  store.leafMoorCovers = { [duplicateId]: "data:existing" };
+  store.leafMoorSettings.autoCleanEnabled = true;
   await assert.rejects(ctx.mutateItems({ operation: "delete", ids: [duplicateId] }), /same ID/);
-  assert.strictEqual(store.laterOnItems.length, 2);
+  assert.strictEqual(store.leafMoorItems.length, 2);
   await ctx.purgeExpiredItems();
-  assert.deepStrictEqual(store.laterOnItems.map(item => item.title), ["keep"]);
-  assert.strictEqual(store.laterOnCovers[duplicateId], "data:existing");
+  assert.deepStrictEqual(store.leafMoorItems.map(item => item.title), ["keep"]);
+  assert.strictEqual(store.leafMoorCovers[duplicateId], "data:existing");
 
-  store.laterOnItems = [{ ...page("ai"), projectId: null, aiExcluded: true }];
+  store.leafMoorItems = [{ ...page("ai"), projectId: null, aiExcluded: true }];
   const change = patch => ctx.mutateItems({ operation: "update", ids: ["ai"], patch });
   await change({ projectId: null }); // Explicitly keeping a page in the inbox invalidates an earlier suggestion.
   await change({ title: "New title" });
   await change({ status: "reading", aiRevision: 0, aiExcluded: false });
-  assert.equal(store.laterOnItems[0].aiRevision, 2);
-  assert.equal(store.laterOnItems[0].aiExcluded, true);
-  store.laterOnProjects = [{ id: "work", name: "Work" }];
+  assert.equal(store.leafMoorItems[0].aiRevision, 2);
+  assert.equal(store.leafMoorItems[0].aiExcluded, true);
+  store.leafMoorProjects = [{ id: "work", name: "Work" }];
   await ctx.updateProject("work", { aiEligible: false, aiKeywords: ["  Unreal ", "UNREAL", "引擎"] });
-  assert.deepEqual(store.laterOnProjects[0].aiKeywords, ["Unreal", "引擎"]);
-  assert.equal(store.laterOnProjects[0].aiEligible, false);
-  store.laterOnItems = [{ ...page("repo"), url: "https://github.com/example/notes", githubText: "Original README" }];
+  assert.deepEqual(store.leafMoorProjects[0].aiKeywords, ["Unreal", "引擎"]);
+  assert.equal(store.leafMoorProjects[0].aiEligible, false);
+  store.leafMoorItems = [{ ...page("repo"), url: "https://github.com/example/notes", githubText: "Original README" }];
   await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { title: "My notes", githubText: "Replacement" } });
-  assert.equal(store.laterOnItems[0].githubText, "Original README");
+  assert.equal(store.leafMoorItems[0].githubText, "Original README");
   await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { url: "https://example.org/other" } });
-  assert.equal(store.laterOnItems[0].githubText, undefined);
+  assert.equal(store.leafMoorItems[0].githubText, undefined);
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

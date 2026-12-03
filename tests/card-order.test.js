@@ -49,16 +49,16 @@ function layout(window, cards) {
 
 async function boot({ items, orders = {}, settings = {}, activeProject = "unfiled", holdIdle = false }) {
   const store = {
-    laterOnItems: JSON.parse(JSON.stringify(items)),
-    laterOnProjects: [{ id: "p1", name: "项目一" }],
-    laterOnActiveProject: activeProject,
-    laterOnSettings: settings,
-    laterOnOrder: JSON.parse(JSON.stringify(orders))
+    leafMoorItems: JSON.parse(JSON.stringify(items)),
+    leafMoorProjects: [{ id: "p1", name: "项目一" }],
+    leafMoorActiveProject: activeProject,
+    leafMoorSettings: settings,
+    leafMoorOrder: JSON.parse(JSON.stringify(orders))
   };
   const dom = new JSDOM(LIBRARY_HTML, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/library.html"
+    url: "chrome-extension://leafmoor/library.html"
   });
   const { window } = dom;
   const { document } = window;
@@ -86,7 +86,7 @@ async function boot({ items, orders = {}, settings = {}, activeProject = "unfile
       create: async () => ({}),
       onCreated: { addListener() {} }
     },
-    runtime: { getURL: (file) => `chrome-extension://lateron/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
+    runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
     windows: { getCurrent: async () => ({ id: 3 }) },
     sidePanel: { open: async () => ({}), close: async () => ({}) }
   };
@@ -180,12 +180,12 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     // 把 d 拖到最前面（插到 a 前面）。
     await dragCard(app, "d", 0);
     check("拖到最前面后屏幕上的顺序变了", orderOnScreen(app.grid).join("") === "dabc", orderOnScreen(app.grid).join(""));
-    check("新顺序写进了存储", app.store.laterOnOrder.unfiled.join("") === "dabc", String(app.store.laterOnOrder.unfiled));
+    check("新顺序写进了存储", app.store.leafMoorOrder.unfiled.join("") === "dabc", String(app.store.leafMoorOrder.unfiled));
 
     // 把 a 拖到最后。
     await dragCard(app, "a", 3);
     check("拖到最后也生效", orderOnScreen(app.grid).join("") === "dbca", orderOnScreen(app.grid).join(""));
-    check("存储跟着更新", app.store.laterOnOrder.unfiled.join("") === "dbca", String(app.store.laterOnOrder.unfiled));
+    check("存储跟着更新", app.store.leafMoorOrder.unfiled.join("") === "dbca", String(app.store.leafMoorOrder.unfiled));
   }
 
   // ── ③ 筛选状态下拖动，被筛掉的收藏不能丢位置 ──
@@ -202,7 +202,7 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     await dragCard(app, "d", 0);
     check("筛选下拖动也生效", orderOnScreen(app.grid).join("") === "dab", orderOnScreen(app.grid).join(""));
     // 关键：c 虽然不在屏幕上，它仍夹在 b 和 d 的原位置之间 —— 新顺序应是 d a b c。
-    check("被筛掉的 c 保住了自己的位置", app.store.laterOnOrder.unfiled.join("") === "dabc", String(app.store.laterOnOrder.unfiled));
+    check("被筛掉的 c 保住了自己的位置", app.store.leafMoorOrder.unfiled.join("") === "dabc", String(app.store.leafMoorOrder.unfiled));
   }
 
   // ── ④ 别的排序方式下拖一次 → 自动切到自定义顺序 ──
@@ -214,8 +214,8 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     await dragCard(app, "a", 0);
     check("拖完自动切成自定义顺序", app.window.document.querySelector("#sortSelect").value === "custom");
     check("提示了这次切换", /自定义顺序/.test(app.window.document.querySelector("#toast").textContent), app.window.document.querySelector("#toast").textContent);
-    check("顺序存下来了", app.store.laterOnOrder.unfiled.join("") === "acb", String(app.store.laterOnOrder.unfiled));
-    check("排序方式也写进共享设置（侧栏和下次打开一致）", app.store.laterOnSettings.defaultSort === "custom", String(app.store.laterOnSettings.defaultSort));
+    check("顺序存下来了", app.store.leafMoorOrder.unfiled.join("") === "acb", String(app.store.leafMoorOrder.unfiled));
+    check("排序方式也写进共享设置（侧栏和下次打开一致）", app.store.leafMoorSettings.defaultSort === "custom", String(app.store.leafMoorSettings.defaultSort));
   }
 
   // ── ⑤ 每个项目各存一份 ──
@@ -226,8 +226,8 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     check("项目里用自己的顺序", orderOnScreen(app.grid).join("") === "abc", orderOnScreen(app.grid).join(""));
     // 把 c 拖到最前面 → 项目里的顺序变成 c a b。
     await dragCard(app, "c", 0);
-    check("只改了这个项目的顺序", app.store.laterOnOrder.p1.join("") === "cab", String(app.store.laterOnOrder.p1));
-    check("「等待整理」那一份没被动过", app.store.laterOnOrder.unfiled.join("") === "cba", String(app.store.laterOnOrder.unfiled));
+    check("只改了这个项目的顺序", app.store.leafMoorOrder.p1.join("") === "cab", String(app.store.leafMoorOrder.p1));
+    check("「等待整理」那一份没被动过", app.store.leafMoorOrder.unfiled.join("") === "cba", String(app.store.leafMoorOrder.unfiled));
   }
 
   // ── ⑥ 拖到项目上仍然是「移动到该项目」（老功能没被抢走）──
@@ -247,7 +247,7 @@ async function dragCard({ window, grid, tick }, fromId, index) {
     card.dispatchEvent(dragstart);
     await app.tick(20);
     // 卡片拖拽依然会启动（拖到左侧项目列表上松手 = 移动过去），只是这次不落在网格里。
-    check("卡片仍可发起拖拽（拖到项目上照旧是移动）", app.store.laterOnOrder !== undefined);
+    check("卡片仍可发起拖拽（拖到项目上照旧是移动）", app.store.leafMoorOrder !== undefined);
     check("拖影热点靠近卡片左边缘（左边一碰项目就会高亮）", dragImagePoint?.x === 8, JSON.stringify(dragImagePoint));
     check("拖影仍保留原本的纵向抓取位置", dragImagePoint?.y === 90, JSON.stringify(dragImagePoint));
   }

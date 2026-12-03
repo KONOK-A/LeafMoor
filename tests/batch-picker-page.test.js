@@ -11,7 +11,7 @@ const uploadedPageCover = "data:image/png;base64,AB==";
 async function openPicker(payload) {
   const dom = new JSDOM(read("batch-picker.html"), {
     runScripts: "outside-only", pretendToBeVisual: true,
-    url: `chrome-extension://lateron/batch-picker.html#${batchId}`
+    url: `chrome-extension://leafmoor/batch-picker.html#${batchId}`
   });
   const { window } = dom;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -22,7 +22,7 @@ async function openPicker(payload) {
   window.close = () => { closed = true; };
   window.chrome = {
     runtime: {
-      getURL: (file) => `chrome-extension://lateron/${file}`,
+      getURL: (file) => `chrome-extension://leafmoor/${file}`,
       async sendMessage(message) {
         messages.push({ ...message });
         if (message.type === "CREATE_PROJECT") return { ok: true, project: { id: "new-project", name: message.name } };
@@ -32,10 +32,10 @@ async function openPicker(payload) {
     storage: {
       local: {
         async get(keys) {
-          if (keys === "laterOnCovers") return { laterOnCovers: { fallback: uploadedPageCover } };
+          if (keys === "leafMoorCovers") return { leafMoorCovers: { fallback: uploadedPageCover } };
           return {
-            laterOnProjects: [{ id: "work", cover: uploadedProjectCover }],
-            laterOnItems: [
+            leafMoorProjects: [{ id: "work", cover: uploadedProjectCover }],
+            leafMoorItems: [
               { id: "missing", projectId: "ideas", image: "local://missing" },
               { id: "fallback", projectId: "ideas", image: "local://fallback" }
             ]
@@ -59,7 +59,7 @@ async function openPicker(payload) {
     }
   });
   try {
-    const shadow = fixture.window.document.getElementById("lateron-folder-picker").shadowRoot;
+    const shadow = fixture.window.document.getElementById("leafmoor-folder-picker").shadowRoot;
     const confirm = shadow.querySelector(".lon-primary");
     assert.equal(confirm.textContent, "Add to “Work”");
     await new Promise((resolve) => setImmediate(resolve));
@@ -83,7 +83,7 @@ async function openPicker(payload) {
   });
   try {
     const document = ai.window.document;
-    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    const shadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
     const choice = shadow.querySelector(".lon-alternative");
     const confirmation = document.querySelector("#ai-batch-confirm");
     assert.equal(choice.textContent, "AI 逐页整理");
@@ -109,7 +109,7 @@ async function openPicker(payload) {
   });
   try {
     const document = explicitAI.window.document;
-    assert.equal(document.getElementById("lateron-folder-picker"), null);
+    assert.equal(document.getElementById("leafmoor-folder-picker"), null);
     assert.equal(document.querySelector("#ai-batch-confirm").open, true);
     assert.match(document.querySelector("#ai-batch-details").textContent, /up to 1 request to.+skip 1 duplicate tab\./);
     document.querySelector("#ai-batch-cancel").click();
@@ -129,7 +129,7 @@ async function openPicker(payload) {
   const writing = await openPicker(batchWithWriting);
   try {
     const document = writing.window.document;
-    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    const shadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
     const chooseWrite = shadow.querySelector(".lon-writing");
     const confirm = document.querySelector("#ai-batch-confirm");
     const newProject = shadow.querySelector(".lon-new-input");
@@ -161,7 +161,7 @@ async function openPicker(payload) {
   const justSave = await openPicker(batchWithWriting);
   try {
     const document = justSave.window.document;
-    const shadow = document.getElementById("lateron-folder-picker").shadowRoot;
+    const shadow = document.getElementById("leafmoor-folder-picker").shadowRoot;
     shadow.querySelector(".lon-primary").click();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(document.querySelector("#ai-batch-confirm").open, false);

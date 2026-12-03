@@ -14,15 +14,15 @@ const check = (label, ok, extra = "") => {
 };
 
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "n1", title: "Neuroimaging basics", description: "Brain scanning guide", source: "science.test", projectId: "study", url: "https://science.test/neuro", savedAt: 30 },
     { id: "d1", title: "Design systems", description: "Components and tokens", source: "design.test", projectId: null, url: "https://design.test/system", savedAt: 20 },
     { id: "a1", title: "A concise reading title", aiWriting: { title: { original: "Discovered monograph" } }, url: "https://books.test/reading", savedAt: 15 },
     { id: "n2", title: "Older neuroscience note", description: "Neuro note", source: "notes.test", projectId: null, url: "https://notes.test/neuro", savedAt: 10 }
   ],
-  laterOnProjects: [{ id: "study", name: "学习" }],
-  laterOnSettings: { language: "zh-CN" },
-  laterOnRecentItems: ["n1", "d1"]
+  leafMoorProjects: [{ id: "study", name: "学习" }],
+  leafMoorSettings: { language: "zh-CN" },
+  leafMoorRecentItems: ["n1", "d1"]
 };
 let activeTab = { id: 1, active: true, windowId: 1, url: "https://science.test/neuro" };
 const tabListeners = {};
@@ -73,7 +73,7 @@ const chrome = {
   commands: { onCommand: { addListener() {} } },
   runtime: {
     lastError: null,
-    getURL: (file) => `chrome-extension://lateron/${file}`,
+    getURL: (file) => `chrome-extension://leafmoor/${file}`,
     sendMessage: async () => ({}),
     onInstalled: { addListener() {} },
     onStartup: { addListener() {} },
@@ -85,7 +85,7 @@ const chrome = {
 };
 
 const sandbox = {
-  chrome, LaterOnUrl: {
+  chrome, LeafMoorUrl: {
     normalize(value) {
       try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); }
       catch { return String(value || ""); }
@@ -107,21 +107,21 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   check("不再为已移除的标签组功能申请权限", !manifest.permissions.includes("tabGroups"));
 
   await tick();
-  check("升级后清理已撤下的最近记录", store.laterOnRecentItems === undefined);
+  check("升级后清理已撤下的最近记录", store.leafMoorRecentItems === undefined);
   check("工具栏品牌图标不显示常驻收藏角标", badges.at(-1) === "" && !badges.includes("✓"), badges.join(" → "));
-  check("工具栏悬浮说明保持默认入口文案", titles.at(-1) === "打开 LaterOn 侧栏", titles.at(-1));
+  check("工具栏悬浮说明保持默认入口文案", titles.at(-1) === "打开 LeafMoor 侧栏", titles.at(-1));
 
   let suggestions = [];
   omniboxListeners.changed("neuro", (items) => { suggestions = items; });
   await tick();
   check("地址栏会搜索标题和摘要并返回建议", suggestions.length === 2, suggestions.map((item) => item.description).join(" | "));
   check("标题更匹配的文章排在前面", suggestions[0]?.content === "https://science.test/neuro", suggestions[0]?.content);
-  check("默认项说明是在 LaterOn 内搜索", /LaterOn/.test(defaultSuggestion) && /neuro/.test(defaultSuggestion), defaultSuggestion);
+  check("默认项说明是在 LeafMoor 内搜索", /LeafMoor/.test(defaultSuggestion) && /neuro/.test(defaultSuggestion), defaultSuggestion);
 
   omniboxListeners.entered(suggestions[0].content, "currentTab");
   await tick();
   check("选择建议直接打开对应文章", updated.at(-1)?.url === "https://science.test/neuro", updated.at(-1)?.url);
-  check("同时把它记作当前正在读", store.laterOnCurrentItem === "n1", store.laterOnCurrentItem);
+  check("同时把它记作当前正在读", store.leafMoorCurrentItem === "n1", store.leafMoorCurrentItem);
 
   omniboxListeners.changed("discovered monograph", (items) => { suggestions = items; });
   await tick();

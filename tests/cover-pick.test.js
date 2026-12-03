@@ -26,7 +26,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -39,18 +39,18 @@ const item = (id, image, savedAt) => ({
   source: "少数派", url: `https://example.com/${id}`, savedAt, status: "unread", projectId: "work"
 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     item("w1", "https://example.com/1.jpg", now),
     item("w2", "https://example.com/2.jpg", now - 1000),
     item("w3", "https://example.com/3.jpg", now - 2000),
     item("w4", "https://example.com/4.jpg", now - 3000),
     item("w5", "", now - 4000)          // 没抓到封面 → 不进备选
   ],
-  laterOnProjects: [{ id: "work", name: "工作", createdAt: 1 }],
-  laterOnActiveProject: "all",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true
+  leafMoorProjects: [{ id: "work", name: "工作", createdAt: 1 }],
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true
 };
 const changeListeners = [];
 const projectsWrites = [];
@@ -68,7 +68,7 @@ window.chrome = {
         for (const [key, value] of Object.entries(patch)) {
           changes[key] = { oldValue: store[key], newValue: value };
           store[key] = value;
-          if (key === "laterOnProjects") projectsWrites.push(value);
+          if (key === "leafMoorProjects") projectsWrites.push(value);
         }
         window.setTimeout(() => changeListeners.forEach((fn) => fn(changes, "local")), 0);
         return Promise.resolve();
@@ -77,7 +77,7 @@ window.chrome = {
     onChanged: { addListener(fn) { changeListeners.push(fn); } }
   },
   tabs: { query: () => Promise.resolve([{ id: 1, windowId: 1 }]), create: () => Promise.resolve({ id: 2 }) },
-  runtime: { getURL: (p) => `chrome-extension://lateron/${p}`, onMessage: { addListener() {} } }
+  runtime: { getURL: (p) => `chrome-extension://leafmoor/${p}`, onMessage: { addListener() {} } }
 };
 
 // jsdom 没有排版（getBoundingClientRect 全是 0），而「拖到第几张前面」是靠
@@ -110,7 +110,7 @@ const boardOf = (id) => [...document.querySelectorAll(".board-card")].find((card
 const coverOf = (id) => boardOf(id)?.querySelector(".board-cover");
 const coverSrcs = (id) => [...coverOf(id).querySelectorAll(".board-img")].map((img) => img.getAttribute("src"));
 const thumbOf = (id) => document.querySelector(`#projectList .project-row[data-id="${id}"] .project-thumb img`)?.getAttribute("src") || "";
-const pin = () => store.laterOnProjects.find((project) => project.id === "work").coverPick || null;
+const pin = () => store.leafMoorProjects.find((project) => project.id === "work").coverPick || null;
 
 const dialog = () => document.querySelector(".lod-root:not([hidden])");
 const picks = () => dialog().querySelector(".lod-picks");
@@ -248,14 +248,14 @@ async function saveBoardEdit() {
   click(chipOf("w3").querySelector(".lod-pick-x"));
   await tick(10);
   await saveBoardEdit();
-  check("全部取消后字段被删掉（不留空壳）", !("coverPick" in store.laterOnProjects.find((p) => p.id === "work")),
-    JSON.stringify(store.laterOnProjects[0]));
+  check("全部取消后字段被删掉（不留空壳）", !("coverPick" in store.leafMoorProjects.find((p) => p.id === "work")),
+    JSON.stringify(store.leafMoorProjects[0]));
   check("封面回到自动拼的 3 格", coverOf("work").dataset.count === "3" && coverSrcs("work").join(" ") ===
     "https://example.com/1.jpg https://example.com/2.jpg https://example.com/3.jpg", coverSrcs("work").join(" "));
 
   console.log("\n── ⑧ 挑的那几篇没了 → 自动兜底 ──");
-  store.laterOnProjects = [{ id: "work", name: "工作", createdAt: 1, coverPick: ["gone-1", "w4"] }];
-  changeListeners.forEach((fn) => fn({ laterOnProjects: { newValue: store.laterOnProjects } }, "local"));
+  store.leafMoorProjects = [{ id: "work", name: "工作", createdAt: 1, coverPick: ["gone-1", "w4"] }];
+  changeListeners.forEach((fn) => fn({ leafMoorProjects: { newValue: store.leafMoorProjects } }, "local"));
   await tick(30);
   check("只剩还存在的那一篇当封面", coverSrcs("work").join(" ") === "https://example.com/4.jpg", coverSrcs("work").join(" "));
   await openBoardEdit();
@@ -263,8 +263,8 @@ async function saveBoardEdit() {
   await saveBoardEdit();
 
   console.log("\n── ⑨ 上传的自定义封面优先 ──");
-  store.laterOnProjects = [{ id: "work", name: "工作", createdAt: 1, cover: "data:image/jpeg;base64,MINE", coverPick: ["w3"] }];
-  changeListeners.forEach((fn) => fn({ laterOnProjects: { newValue: store.laterOnProjects } }, "local"));
+  store.leafMoorProjects = [{ id: "work", name: "工作", createdAt: 1, cover: "data:image/jpeg;base64,MINE", coverPick: ["w3"] }];
+  changeListeners.forEach((fn) => fn({ leafMoorProjects: { newValue: store.leafMoorProjects } }, "local"));
   await tick(30);
   check("有自定义封面时图板整块铺满它", coverOf("work").dataset.count === "1" &&
     coverSrcs("work").join(" ") === "data:image/jpeg;base64,MINE", coverSrcs("work").join(" "));
@@ -276,7 +276,7 @@ async function saveBoardEdit() {
 
   console.log("\n── ⑩ 没备选的弹窗不受影响 ──");
   let plain;
-  window.LaterOnDialog.prompt({ title: "编辑收藏", cover: { name: "cover", label: "封面", value: "" } })
+  window.LeafMoorDialog.prompt({ title: "编辑收藏", cover: { name: "cover", label: "封面", value: "" } })
     .then((value) => { plain = value; });
   await tick(30);
   check("不传备选时不显示封面组合区", dialog().querySelector(".lod-picks").hidden === true);
@@ -287,11 +287,11 @@ async function saveBoardEdit() {
   console.log("\n── ⑪ 自己挑的封面不受未读/已读筛选影响 ──");
   // 挑一张「已读」的当封面，再把顶部筛选拨到「未读」：那一篇不在当前列表里了，
   // 但封面是用户定的门面，不该跟着一起消失（自动拼的那份才跟筛选走）。
-  store.laterOnItems = store.laterOnItems.map((it) => ({ ...it, status: it.id === "w3" ? "done" : "unread" }));
-  store.laterOnProjects = [{ id: "work", name: "工作", createdAt: 1, coverPick: ["w3"] }];
+  store.leafMoorItems = store.leafMoorItems.map((it) => ({ ...it, status: it.id === "w3" ? "done" : "unread" }));
+  store.leafMoorProjects = [{ id: "work", name: "工作", createdAt: 1, coverPick: ["w3"] }];
   changeListeners.forEach((fn) => fn({
-    laterOnItems: { newValue: store.laterOnItems },
-    laterOnProjects: { newValue: store.laterOnProjects }
+    leafMoorItems: { newValue: store.leafMoorItems },
+    leafMoorProjects: { newValue: store.leafMoorProjects }
   }, "local"));
   await tick(30);
   click(document.querySelector('.nav-item[data-filter="unread"]'));

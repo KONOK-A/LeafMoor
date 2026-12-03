@@ -1,6 +1,6 @@
 // 把真实的 library.js 放进假 DOM 里跑一遍，检查「拖拽项目排序」：
 //  1) 项目行可以拖；拖动时出现指示线，被拖的行变淡、有一份跟随光标的实体影像
-//  2) 拖到最前 / 中间 / 最后，放下后顺序真的变了，并且写进了 laterOnProjects
+//  2) 拖到最前 / 中间 / 最后，放下后顺序真的变了，并且写进了 leafMoorProjects
 //  3) 原地放下（位置没变）不写库、不弹提示
 //  4) 拖项目不会被误当成「把某篇收藏移进这个项目」（两者共用一块放下区域）
 //  5) 拖收藏卡片进项目的原有能力没被破坏（回归）
@@ -24,7 +24,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -33,17 +33,17 @@ const { document } = window;
 // ── 假的 chrome API ─────────────────────────────────────────
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "一", image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, read: false },
     { id: "i2", title: "文章二", description: "二", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com/2", savedAt: now - 1000, read: true }
   ],
-  laterOnProjects: [
+  leafMoorProjects: [
     { id: "work", name: "工作", createdAt: 1 },
     { id: "design", name: "设计灵感", createdAt: 2 },
     { id: "reading", name: "稍后细读", createdAt: 3 }
   ],
-  laterOnActiveProject: "all",
-  laterOnSettings: {}
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {}
 };
 const changeListeners = [];
 const nativeDialogs = [];
@@ -64,7 +64,7 @@ window.chrome = {
         for (const [key, value] of Object.entries(patch)) {
           changes[key] = { oldValue: store[key], newValue: value };
           store[key] = value;
-          if (key === "laterOnProjects") projectsWrites.push(value.map((project) => project.id));
+          if (key === "leafMoorProjects") projectsWrites.push(value.map((project) => project.id));
         }
         window.setTimeout(() => changeListeners.forEach((fn) => fn(changes, "local")), 0);
         return Promise.resolve();
@@ -77,7 +77,7 @@ window.chrome = {
     create: () => Promise.resolve({ id: 2 })
   },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -122,10 +122,10 @@ const dragEvent = (el, type, dataTransfer, point = {}) => {
   return event;
 };
 const folderTransfer = (id) => ({
-  types: ["application/x-lateron-folder"],
+  types: ["application/x-leafmoor-folder"],
   dropEffect: "",
   effectAllowed: "",
-  getData: (type) => (type === "application/x-lateron-folder" ? id : ""),
+  getData: (type) => (type === "application/x-leafmoor-folder" ? id : ""),
   setData() {},
   setDragImage() {}
 });
@@ -140,11 +140,11 @@ const cardTransfer = (id) => ({
 const projectRows = () => [...document.querySelectorAll("#projectList .project-row")];
 const rowOf = (id) => projectRows().find((row) => row.dataset.id === id);
 const domOrder = () => projectRows().map((row) => row.dataset.id);
-const storeOrder = () => store.laterOnProjects.map((project) => project.id);
+const storeOrder = () => store.leafMoorProjects.map((project) => project.id);
 const dropLine = () => document.querySelector("#projectList .folder-drop-line");
 const lineAt = () => [...document.querySelector("#projectList").children].indexOf(dropLine());
 const toastText = () => document.querySelector("#toast").textContent;
-const itemProject = (id) => store.laterOnItems.find((item) => item.id === id)?.projectId;
+const itemProject = (id) => store.leafMoorItems.find((item) => item.id === id)?.projectId;
 // 第 n 行（0 起）的中心线，用来把指针放到「这一行的上半 / 下半」
 const topOf = (index) => ROW_TOP + index * ROW_STEP;
 const midOf = (index) => topOf(index) + ROW_HEIGHT / 2;

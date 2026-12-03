@@ -6,8 +6,8 @@
     try {
       const parsed = new URL(url);
       if (!["http:", "https:"].includes(parsed.protocol)) return "";
-      return globalThis.LaterOnUrl?.normalize
-        ? globalThis.LaterOnUrl.normalize(parsed.href)
+      return globalThis.LeafMoorUrl?.normalize
+        ? globalThis.LeafMoorUrl.normalize(parsed.href)
         : parsed.href;
     } catch {
       return "";
@@ -47,7 +47,7 @@
     const entry = navigation?.currentEntry;
     if (!entry) return;
     // no-referrer can hide the history URL across documents. Identify the page by its path.
-    navigation.updateCurrentEntry({ state: { ...entry.getState(), ...state, laterOnPage: window.location.pathname } });
+    navigation.updateCurrentEntry({ state: { ...entry.getState(), ...state, leafMoorPage: window.location.pathname } });
   }
 
   function bindBackLink(link) {
@@ -55,7 +55,7 @@
       if (!isPlainClick(event)) return;
       const navigation = window.navigation;
       const previous = navigation?.entries()[navigation.currentEntry?.index - 1];
-      const previousPath = previous?.url ? new URL(previous.url).pathname : previous?.getState()?.laterOnPage;
+      const previousPath = previous?.url ? new URL(previous.url).pathname : previous?.getState()?.leafMoorPage;
       if (previousPath !== new URL(link.href).pathname) return;
 
       event.preventDefault();
@@ -65,5 +65,5 @@
     });
   }
 
-  globalThis.LaterOnTabs = { comparable, findOpen, activate, rememberPage, bindBackLink };
+  globalThis.LeafMoorTabs = { comparable, findOpen, activate, rememberPage, bindBackLink };
 })();

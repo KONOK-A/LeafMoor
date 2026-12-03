@@ -5,7 +5,7 @@ require("../github-page.js");
 require("../youtube-page.js");
 require("../site-content.js");
 require("../ai-writing.js");
-const writer = globalThis.LaterOnWriting;
+const writer = globalThis.LeafMoorWriting;
 
 test("refresh updates writing evidence under an adopted draft and preserves the prior undo identity", () => {
   const item = {

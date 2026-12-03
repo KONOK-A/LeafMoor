@@ -27,10 +27,10 @@ const check = (label, ok, extra = "") => {
 // ① 带输入框的弹窗
 // ═══════════════════════════════════════════════════════════
 async function partDialog() {
-  console.log("\n── ① 输入弹窗（ LaterOnDialog.prompt ）──");
+  console.log("\n── ① 输入弹窗（ LeafMoorDialog.prompt ）──");
   const dom = new JSDOM(
     `<!doctype html><html><head><style>${DIALOG_CSS}</style></head><body></body></html>`,
-    { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://lateron/library.html" }
+    { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://leafmoor/library.html" }
   );
   const { window } = dom;
   const { document } = window;
@@ -44,10 +44,10 @@ async function partDialog() {
   const visible = () => document.querySelector(".lod-root:not([hidden])");
   const field = (name) => visible()?.querySelector(`[data-field="${name}"]`);
 
-  check("导出了 prompt 方法", typeof window.LaterOnDialog?.prompt === "function");
+  check("导出了 prompt 方法", typeof window.LeafMoorDialog?.prompt === "function");
 
   let result;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑标题和摘要",
     fields: [
       { name: "title", label: "标题", value: "原标题" },
@@ -83,7 +83,7 @@ async function partDialog() {
 
   // 点取消 / Esc 都不能改东西。
   let cancelled;
-  window.LaterOnDialog.prompt({ title: "改一改", fields: [{ name: "title", label: "标题", value: "别动我" }] })
+  window.LeafMoorDialog.prompt({ title: "改一改", fields: [{ name: "title", label: "标题", value: "别动我" }] })
     .then((value) => { cancelled = value; });
   await tick();
   field("title").value = "改坏了";
@@ -92,7 +92,7 @@ async function partDialog() {
   check("点取消 → ok=false", cancelled?.ok === false && cancelled.values === null, JSON.stringify(cancelled));
 
   let escaped;
-  window.LaterOnDialog.prompt({ title: "再试一次", fields: [{ name: "title", label: "标题", value: "原文案" }] })
+  window.LeafMoorDialog.prompt({ title: "再试一次", fields: [{ name: "title", label: "标题", value: "原文案" }] })
     .then((value) => { escaped = value; });
   await tick();
   press(visible(), "Escape");
@@ -101,7 +101,7 @@ async function partDialog() {
 
   // 普通 confirm 不受影响，返回值还是布尔。
   let plain;
-  window.LaterOnDialog.confirm({ title: "还是布尔吗？" }).then((value) => { plain = value; });
+  window.LeafMoorDialog.confirm({ title: "还是布尔吗？" }).then((value) => { plain = value; });
   await tick();
   press(visible(), "Enter");
   await tick(300);
@@ -200,16 +200,16 @@ async function partLibrary() {
   ];
   const PROJECTS = [];
   const store = {
-    laterOnItems: JSON.parse(JSON.stringify(ITEMS)),
-    laterOnProjects: PROJECTS,
-    laterOnActiveProject: "unfiled",
-    laterOnSettings: {}
+    leafMoorItems: JSON.parse(JSON.stringify(ITEMS)),
+    leafMoorProjects: PROJECTS,
+    leafMoorActiveProject: "unfiled",
+    leafMoorSettings: {}
   };
 
   const dom = new JSDOM(LIBRARY_HTML, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/library.html"
+    url: "chrome-extension://leafmoor/library.html"
   });
   const { window } = dom;
   const { document } = window;
@@ -236,7 +236,7 @@ async function partLibrary() {
       update: async () => ({}),
       create: async () => ({})
     },
-    runtime: { getURL: (file) => `chrome-extension://lateron/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
+    runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
     windows: { getCurrent: async () => ({ id: 3 }) },
     sidePanel: { open: async () => ({}), close: async () => ({}) }
   };
@@ -277,7 +277,7 @@ async function partLibrary() {
   click(visible().querySelector(".lod-ok"));
   await tick(300);
 
-  const saved = store.laterOnItems.find((entry) => entry.id === "item-1");
+  const saved = store.leafMoorItems.find((entry) => entry.id === "item-1");
   check("新标题写进了收藏库", saved?.title === "我重写的标题", saved?.title);
   check("新摘要写进了收藏库", saved?.description === "我补的摘要", saved?.description);
   check("标题标记为「用户改过」", saved?.titleEdited === true, String(saved?.titleEdited));
@@ -292,34 +292,34 @@ async function partLibrary() {
   visible().querySelector('[data-field="description"]').value = "   ";
   click(visible().querySelector(".lod-ok"));
   await tick(300);
-  const cleared = store.laterOnItems.find((entry) => entry.id === "item-1");
+  const cleared = store.leafMoorItems.find((entry) => entry.id === "item-1");
   check("摘要清空后回落到「暂无摘要」", cleared?.description === "暂无摘要", cleared?.description);
   check("清空时也标记为「用户改过」（以后不会被自动填充顶掉）", cleared?.descriptionEdited === true);
 
   // Esc 取消：什么都不该改。
-  const before = JSON.stringify(store.laterOnItems);
+  const before = JSON.stringify(store.leafMoorItems);
   click(card("item-1").querySelector(".edit"));
   await tick();
   visible().querySelector('[data-field="title"]').value = "误触改成这样";
   press(visible(), "Escape");
   await tick(300);
-  check("按 Esc 取消时不会写库", JSON.stringify(store.laterOnItems) === before);
+  check("按 Esc 取消时不会写库", JSON.stringify(store.leafMoorItems) === before);
   check("卡片也保持原样", titleOf("item-1") === "我重写的标题", titleOf("item-1"));
 
   // 没有改动就保存：不该产生无谓的写库。
-  const beforeNoop = JSON.stringify(store.laterOnItems);
+  const beforeNoop = JSON.stringify(store.leafMoorItems);
   click(card("item-1").querySelector(".edit"));
   await tick();
   click(visible().querySelector(".lod-ok"));
   await tick(300);
-  check("没改任何字就保存 → 不写库", JSON.stringify(store.laterOnItems) === beforeNoop);
+  check("没改任何字就保存 → 不写库", JSON.stringify(store.leafMoorItems) === beforeNoop);
   check("会提示「没有改动」", /没有改动/.test(document.querySelector("#toast").textContent), document.querySelector("#toast").textContent);
 
   // 别处的改动（比如后台重新抓了一次）也要能同步到已有卡片上。
   const storageChanged = listeners.find((fn) => typeof fn === "function");
-  const nextItems = store.laterOnItems.map((entry) => entry.id === "item-2" ? { ...entry, title: "后台更新后的标题", description: "后台更新后的摘要" } : entry);
-  store.laterOnItems = nextItems;
-  storageChanged({ laterOnItems: { newValue: nextItems } }, "local");
+  const nextItems = store.leafMoorItems.map((entry) => entry.id === "item-2" ? { ...entry, title: "后台更新后的标题", description: "后台更新后的摘要" } : entry);
+  store.leafMoorItems = nextItems;
+  storageChanged({ leafMoorItems: { newValue: nextItems } }, "local");
   await tick();
   check("外部改动也能同步到卡片标题（不再是一张死卡）", titleOf("item-2") === "后台更新后的标题", titleOf("item-2"));
   check("摘要同步也是好的", descOf("item-2") === "后台更新后的摘要", descOf("item-2"));

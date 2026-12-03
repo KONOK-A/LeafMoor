@@ -51,7 +51,7 @@ function browser(t, markup = article, pageUrl = url) {
     brands: [{ brand: "Chromium", version: "158" }],
     respond: () => response()
   };
-  const extensionOrigin = "chrome-extension://lateron-test-id";
+  const extensionOrigin = "chrome-extension://leafmoor-test-id";
   const getURL = (file) => `${extensionOrigin}/${file}`;
   let offscreen;
   function initializeOffscreen() {
@@ -158,15 +158,15 @@ function browser(t, markup = article, pageUrl = url) {
   vm.runInContext(read("x-post-save.js"), context, { filename: "x-post-save.js" });
   vm.runInContext(read("ai-model.js"), context, { filename: "ai-model.js" });
   vm.runInContext(source, context, { filename: "ai-body.js" });
-  return { window, state, navigate: url => dom.reconfigure({ url }), ...context.LaterOnAIBody };
+  return { window, state, navigate: url => dom.reconfigure({ url }), ...context.LeafMoorAIBody };
 }
 
 test("extracts multilingual article text and excludes form, hidden, and interface content", async (t) => {
   const hiddenMarkup = `<div hidden>SECRET</div><div aria-hidden='true'>SECRET</div><div class='hidden-css'>SECRET</div>
     <div style='visibility:hidden'>SECRET</div><details><p>SECRET</p></details><div inert>SECRET</div>
     <form><label>SECRET</label><input value='SECRET'><textarea>SECRET</textarea></form>
-    <div contenteditable>SECRET</div><button>SECRET</button><p class='lateron-inline-translation'>SECRET</p>
-    <div id='lateron-reading-position'>SECRET</div><div role='dialog'>SECRET</div><nav>SECRET</nav>
+    <div contenteditable>SECRET</div><button>SECRET</button><p class='leafmoor-inline-translation'>SECRET</p>
+    <div id='leafmoor-reading-position'>SECRET</div><div role='dialog'>SECRET</div><nav>SECRET</nav>
     <section class="related-posts"><p>SECRET</p></section><div data-ad-slot="5">SECRET</div>
     <div id="onetrust-banner-sdk">SECRET</div><div id="comments">SECRET</div>`;
   const { window, state, extract } = browser(t, `<style>.hidden-css { display: none; }</style>` + article.replace("</article>", `${hiddenMarkup}</article>`));

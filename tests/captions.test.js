@@ -50,7 +50,7 @@ function runtime(t, url = youtube, markup = "<video></video>") {
     }
   });
   for (const file of ["youtube-page.js", "bilibili.js", "captions.js"]) vm.runInContext(read(file), context);
-  return { window, state, api: context.LaterOnCaptions };
+  return { window, state, api: context.LeafMoorCaptions };
 }
 
 const plain = object => JSON.parse(JSON.stringify(object));

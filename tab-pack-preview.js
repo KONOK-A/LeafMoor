@@ -1,7 +1,7 @@
 // Build the member list when a pack is opened, so closed cards cost one button.
-globalThis.LaterOnTabPackPreview = {
+globalThis.LeafMoorTabPackPreview = {
   open(item, trigger) {
-    const t = (key, vars) => window.LaterOnI18n.t(key, vars);
+    const t = (key, vars) => window.LeafMoorI18n.t(key, vars);
     const tabs = Array.isArray(item.tabs) ? item.tabs : [];
     const dialog = document.createElement("dialog");
     dialog.className = "tab-pack-preview";

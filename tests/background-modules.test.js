@@ -21,7 +21,7 @@ assert.ok(translation.includes("function togglePageTranslation"));
 assert.match(background, /site \? \[site\.file, "site-content\.js"\]/);
 assert.match(background, /files:\s*\[\.\.\.helpers, "page-content\.js", "content-metadata\.js"\]/);
 assert.match(background, /files:\s*\["content-translation\.js"\]/);
-assert.doesNotMatch(background, /lateron-picker-payload-ready|content-folder-picker\.js/);
+assert.doesNotMatch(background, /leafmoor-picker-payload-ready|content-folder-picker\.js/);
 assert.match(picker, /GET_BATCH_PICKER/);
 assert.match(pickerHtml, /src="picker-ui\.js"/);
 assert.match(pickerHtml, /src="batch-picker\.js"/);

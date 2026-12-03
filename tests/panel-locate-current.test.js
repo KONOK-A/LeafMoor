@@ -6,7 +6,7 @@
 //  3) 打开时本来就在视野里 → 不乱跳
 //  4) 那篇被筛选条件挡在外面 → 安静放弃，不报错
 //  5) 在别处点开另一篇 → 跟着高亮并滚过去
-//  6) 定位结果会记进 laterOnLocateDiag（设置页「自检信息」能看）
+//  6) 定位结果会记进 leafMoorLocateDiag（设置页「自检信息」能看）
 //  7) 切到另一个项目里的已收藏标签页 → 先自动切项目，再高亮定位文章
 //  8) 已添加页顶部显示“已添加”，未添加页才显示“添加”操作
 // 运行：NODE_PATH=<jsdom 路径> node tests/panel-locate-current.test.js
@@ -63,7 +63,7 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
   const dom = new JSDOM(html, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/sidepanel.html",
+    url: "chrome-extension://leafmoor/sidepanel.html",
     virtualConsole
   });
   const { window } = dom;
@@ -139,7 +139,7 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
     },
     windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
     runtime: {
-      getURL: (path) => `chrome-extension://lateron/${path}`,
+      getURL: (path) => `chrome-extension://leafmoor/${path}`,
       sendMessage: requestPreview || (() => Promise.resolve({ ok: false })),
       onMessage: { addListener() {} }
     }
@@ -189,13 +189,13 @@ function bigStore(currentIndex, overrides = {}) {
     makeItem({ id: `a-${i}`, title: `第 ${i} 篇`, savedAt: now - i * 1000 })
   );
   return {
-    laterOnItems: items,
-    laterOnProjects: [],
-    laterOnActiveProject: "all",
-    laterOnSettings: {},
-    laterOnCovers: {},
-    laterOnFilterChosen: true,
-    laterOnCurrentItem: currentIndex == null ? null : `a-${currentIndex}`,
+    leafMoorItems: items,
+    leafMoorProjects: [],
+    leafMoorActiveProject: "all",
+    leafMoorSettings: {},
+    leafMoorCovers: {},
+    leafMoorFilterChosen: true,
+    leafMoorCurrentItem: currentIndex == null ? null : `a-${currentIndex}`,
     ...overrides
   };
 }
@@ -232,7 +232,7 @@ function bigStore(currentIndex, overrides = {}) {
 
   // ═══ ④ 那篇被筛选条件挡在外面 → 不定位也不报错 ═══
   console.log("\n── ④ 正在读那篇被筛选挡住 → 安静放弃，不报错 ──");
-  const envD = boot({ store: bigStore(45, { laterOnFilter: "done" }) });   // 筛「已读」，但这批全是未读
+  const envD = boot({ store: bigStore(45, { leafMoorFilter: "done" }) });   // 筛「已读」，但这批全是未读
   await tick(1500);
   check("列表是空的（被筛掉了）", envD.document.querySelectorAll("#items .item").length === 0);
   check("没有硬滚（不报错、不卡住）", envD.scrollCalls.length === 0, `${envD.scrollCalls.length} 次`);
@@ -243,51 +243,51 @@ function bigStore(currentIndex, overrides = {}) {
   const envE = boot({ store: bigStore(2) });
   await tick(1500);
   check("先定位在靠前那篇", envE.isHighlighted("a-2"));
-  await envE.window.chrome.storage.local.set({ laterOnCurrentItem: "a-50" });
+  await envE.window.chrome.storage.local.set({ leafMoorCurrentItem: "a-50" });
   await tick(1200);
   check("高亮换到了新那篇", envE.isHighlighted("a-50") && !envE.isHighlighted("a-2"));
   check("并且滚到了新那篇", envE.inView("a-50") === true, String(envE.inView("a-50")));
 
   // ═══ ⑥ 定位结果记进诊断（设置页能看到）═══
-  console.log("\n── ⑥ 定位结果写进 laterOnLocateDiag ──");
-  const diag = envE.store.laterOnLocateDiag;
+  console.log("\n── ⑥ 定位结果写进 leafMoorLocateDiag ──");
+  const diag = envE.store.leafMoorLocateDiag;
   check("写入了定位诊断", !!diag && typeof diag.at === "number", JSON.stringify(diag));
   check("记下了找没找到那张卡", diag?.found === true, String(diag?.found));
   check("记下了滚完在不在视野里", diag?.inView === true, String(diag?.inView));
 
-  const envF = boot({ store: bigStore(45, { laterOnFilter: "done" }) });
+  const envF = boot({ store: bigStore(45, { leafMoorFilter: "done" }) });
   await tick(1500);
-  check("被筛选挡住时诊断里写明「没找到」", envF.store.laterOnLocateDiag?.found === false,
-    JSON.stringify(envF.store.laterOnLocateDiag));
+  check("被筛选挡住时诊断里写明「没找到」", envF.store.leafMoorLocateDiag?.found === false,
+    JSON.stringify(envF.store.leafMoorLocateDiag));
 
   // ═══ ⑦ 切换浏览器标签页：目标收藏在另一个项目里 ═══
   console.log("\n── ⑦ 切到另一个项目的已收藏网页 → 自动切项目并定位 ──");
   const crossProjectStore = {
-    laterOnItems: [
+    leafMoorItems: [
       makeItem({ id: "work-1", title: "工作文章", projectId: "work", url: "https://example.com/work" }),
       makeItem({ id: "read-1", title: "阅读文章", projectId: "read", url: "https://example.com/read", savedAt: now - 1000 })
     ],
-    laterOnProjects: [
+    leafMoorProjects: [
       { id: "work", name: "工作" },
       { id: "read", name: "阅读" }
     ],
-    laterOnActiveProject: "work",
-    laterOnSettings: {},
-    laterOnCovers: {},
-    laterOnCurrentItem: "work-1"
+    leafMoorActiveProject: "work",
+    leafMoorSettings: {},
+    leafMoorCovers: {},
+    leafMoorCurrentItem: "work-1"
   };
   const envG = boot({
     store: crossProjectStore,
     activeTab: { id: 1, windowId: 7, active: true, url: "https://example.com/work", title: "工作文章" }
   });
   await tick(300);
-  check("起点在「工作」项目", envG.store.laterOnActiveProject === "work" && envG.isHighlighted("work-1"));
+  check("起点在「工作」项目", envG.store.leafMoorActiveProject === "work" && envG.isHighlighted("work-1"));
   envG.switchTab({ id: 2, url: "https://example.com/read", title: "阅读文章" });
   await tick(500);
   const activeProjectName = envG.document.querySelector("#projectFilters .project-filter.active .project-name")?.textContent;
   check("侧栏自动切到目标文章所属的「阅读」项目",
-    envG.store.laterOnActiveProject === "read" && activeProjectName === "阅读",
-    `store=${envG.store.laterOnActiveProject} / active=${activeProjectName}`);
+    envG.store.leafMoorActiveProject === "read" && activeProjectName === "阅读",
+    `store=${envG.store.leafMoorActiveProject} / active=${activeProjectName}`);
   check("旧项目文章被筛掉，目标文章已出现并高亮",
     !envG.document.querySelector('.item[data-id="work-1"]') && envG.isHighlighted("read-1"));
   check("目标文章定位在可视区域", envG.inView("read-1") === true, String(envG.inView("read-1")));
@@ -320,12 +320,12 @@ function bigStore(currentIndex, overrides = {}) {
   // 用户已选择工作项目；数据刷新不能拿旧网页把项目切回等待整理。
   const envRace = boot({
     store: {
-      laterOnItems: [
+      leafMoorItems: [
         makeItem({ id: "inbox-old", url: "https://example.com/inbox" }),
         makeItem({ id: "work-new", projectId: "work", url: "https://example.com/work-new" })
       ],
-      laterOnProjects: [{ id: "work", name: "工作" }],
-      laterOnActiveProject: "unfiled", laterOnSettings: {}, laterOnCovers: {}
+      leafMoorProjects: [{ id: "work", name: "工作" }],
+      leafMoorActiveProject: "unfiled", leafMoorSettings: {}, leafMoorCovers: {}
     },
     activeTab: { id: 10, windowId: 7, active: true, url: "https://example.com/inbox" }
   });
@@ -333,10 +333,10 @@ function bigStore(currentIndex, overrides = {}) {
   [...envRace.document.querySelectorAll('.project-filter')].find(button => button.querySelector('.project-name')?.textContent === '工作').click();
   await tick(50);
   await envRace.window.chrome.storage.local.set({
-    laterOnItems: envRace.store.laterOnItems.map(item => item.id === "work-new" ? { ...item, status: "reading" } : item)
+    leafMoorItems: envRace.store.leafMoorItems.map(item => item.id === "work-new" ? { ...item, status: "reading" } : item)
   });
   await tick(100);
-  check("阅读状态刷新不会按旧网页把所选项目切回等待整理", envRace.store.laterOnActiveProject === "work", envRace.store.laterOnActiveProject);
+  check("阅读状态刷新不会按旧网页把所选项目切回等待整理", envRace.store.leafMoorActiveProject === "work", envRace.store.leafMoorActiveProject);
   let finishMetadata;
   envRace.window.chrome.runtime.sendMessage = () => new Promise(resolve => { finishMetadata = resolve; });
   envRace.switchTab({ id: 10, url: "https://example.com/inbox" });
@@ -345,22 +345,22 @@ function bigStore(currentIndex, overrides = {}) {
   await tick(50);
   finishMetadata({ ok: true, metadata: { title: "旧网页迟到的资料", url: "https://example.com/inbox" } });
   await tick(100);
-  check("迟到的网页资料不会切回等待整理", envRace.store.laterOnActiveProject === "work", envRace.store.laterOnActiveProject);
+  check("迟到的网页资料不会切回等待整理", envRace.store.leafMoorActiveProject === "work", envRace.store.leafMoorActiveProject);
   envRace.window.chrome.runtime.sendMessage = () => Promise.resolve({ ok: false });
   envRace.switchTab({ id: 11, url: "https://example.com/work-new" });
   await tick(150);
-  check("真正切换标签后仍能定位项目内网页", envRace.store.laterOnActiveProject === "work" && envRace.isHighlighted("work-new"));
+  check("真正切换标签后仍能定位项目内网页", envRace.store.leafMoorActiveProject === "work" && envRace.isHighlighted("work-new"));
 
   const envVideo = boot({
     store: {
-      laterOnItems: [makeItem({ id: "video", projectId: "video-project", url: "https://youtu.be/ss-ufzKALnI?si=saved" })],
-      laterOnProjects: [{ id: "video-project", name: "视频" }],
-      laterOnActiveProject: "unfiled", laterOnSettings: {}, laterOnCovers: {}
+      leafMoorItems: [makeItem({ id: "video", projectId: "video-project", url: "https://youtu.be/ss-ufzKALnI?si=saved" })],
+      leafMoorProjects: [{ id: "video-project", name: "视频" }],
+      leafMoorActiveProject: "unfiled", leafMoorSettings: {}, leafMoorCovers: {}
     },
     activeTab: { id: 20, windowId: 7, active: true, url: "https://www.youtube.com/watch?v=ss-ufzKALnI&list=WL&index=23&t=15s" }
   });
   await tick(350);
-  check("YouTube 短链接与播放列表网址能定位同一已添加视频", envVideo.store.laterOnActiveProject === "video-project" && envVideo.isHighlighted("video"));
+  check("YouTube 短链接与播放列表网址能定位同一已添加视频", envVideo.store.leafMoorActiveProject === "video-project" && envVideo.isHighlighted("video"));
   const videoSave = envVideo.document.querySelector("#saveCurrent");
   check("已打开的同一 YouTube 视频显示已添加而不是添加", videoSave.disabled && videoSave.classList.contains("saved"));
 

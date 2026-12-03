@@ -1,5 +1,5 @@
 (() => {
-  const t = (key, vars) => window.LaterOnI18n.t(key, vars);
+  const t = (key, vars) => window.LeafMoorI18n.t(key, vars);
   const names = { title: "title", description: "summary" };
   const fields = Object.keys(names);
   const pendingCards = new WeakSet();
@@ -24,7 +24,7 @@
   };
   function expectedItem(item, generation) {
     const { url, savedAt, source, kind } = item;
-    return { url, savedAt, source, kind, generation, ...window.LaterOnWriting.snapshot(item) };
+    return { url, savedAt, source, kind, generation, ...window.LeafMoorWriting.snapshot(item) };
   }
 
   function canWritePage(item) {
@@ -32,11 +32,11 @@
   }
 
   function xPostSnapshot(item) {
-    return item.kind !== "tabs" && item.xPost ? window.LaterOnX?.normalize(item.xPost, item.url) : null;
+    return item.kind !== "tabs" && item.xPost ? window.LeafMoorX?.normalize(item.xPost, item.url) : null;
   }
 
   function xPostPreview(item) {
-    if (!emptySummary.test(item.description ?? "") || window.LaterOnWriting?.protects(item, "description")) return "";
+    if (!emptySummary.test(item.description ?? "") || window.LeafMoorWriting?.protects(item, "description")) return "";
     return xPostSnapshot(item)?.text.slice(0, 500).replace(/[\uD800-\uDBFF]$/, "") || "";
   }
 
@@ -47,7 +47,7 @@
   }
 
   function needsXPost(item) {
-    return canWritePage(item) && Boolean(window.LaterOnX?.id(item.url) && !xPostSnapshot(item));
+    return canWritePage(item) && Boolean(window.LeafMoorX?.id(item.url) && !xPostSnapshot(item));
   }
 
   async function fillXPost(item, generation) {
@@ -61,11 +61,11 @@
   }
 
   function canQuickWrite(item, overwriteHandwritten = false) {
-    return canWritePage(item) && fields.some((field) => window.LaterOnWriting.quickWritable(item, field, overwriteHandwritten));
+    return canWritePage(item) && fields.some((field) => window.LeafMoorWriting.quickWritable(item, field, overwriteHandwritten));
   }
 
   function hasHandwritten(item) {
-    return fields.some(field => window.LaterOnWriting.handwritten(item, field));
+    return fields.some(field => window.LeafMoorWriting.handwritten(item, field));
   }
 
   function updateQuickActions(card, item, available) {
@@ -82,13 +82,13 @@
   }
 
   function requestQuickWrite(item, generation, overwriteHandwritten) {
-    return window.LaterOnAIReview.send("AI_QUICK_WRITE", {
+    return window.LeafMoorAIReview.send("AI_QUICK_WRITE", {
       itemId: item.id, expected: expectedItem(item, generation), ...(overwriteHandwritten && { overwriteHandwritten: true })
     });
   }
 
   async function confirmOverwrite() {
-    const result = await window.LaterOnDialog.confirm({
+    const result = await window.LeafMoorDialog.confirm({
       title: t("aiQuickWrite"), confirmText: t("aiBulkWriteConfirm"),
       fields: [{ name: "overwriteHandwritten", type: "checkbox", label: t("aiOverwriteHandwritten") }],
       renderExtra(_, { inputs, setSaving }) {
@@ -140,7 +140,7 @@
 
   function original(item, field) {
     if (typeof item?.aiWriting?.[field]?.original !== "string") return null;
-    return window.LaterOnWriting.original(item, field);
+    return window.LeafMoorWriting.original(item, field);
   }
 
   function renderEditor(mount, { inputs, isOpen, setSaving, coverChanged }, initialItem, fields, canDraft, generation, openWriting = false, report, visionReady = false) {
@@ -216,10 +216,10 @@
     if (snapshotControls) wrapper.append(snapshotControls.section);
     toolbar.append(compare, ask);
     wrapper.append(toolbar, comparison, consent, status, drafts);
-    if (window.LaterOnDeepUI) {
+    if (window.LeafMoorDeepUI) {
       const video = node("div", "lod-video-summary");
       wrapper.append(video);
-      window.LaterOnDeepUI.mount(video, item, generation, {
+      window.LeafMoorDeepUI.mount(video, item, generation, {
         editor: true, canStart: () => !pending && !available.some(dirty) && !coverChanged(),
         onFieldsChanged(saved) {
           if (!isOpen() || saved.id !== item.id) return;
@@ -252,7 +252,7 @@
       comparison.replaceChildren();
       drafts.replaceChildren();
       shown.clear();
-      const undoable = Boolean(window.LaterOnWriting.quickWriteId(item));
+      const undoable = Boolean(window.LeafMoorWriting.quickWriteId(item));
       compare.hidden = !undoable && !available.some((field) => original(item, field) !== null);
       const hasManuscript = Boolean(report && hasHandwritten(item));
       optionsLabel.textContent = t(hasManuscript || visionReady ? "aiWritingOptions" : "aiWritingExcerpt");
@@ -263,7 +263,7 @@
         const value = original(item, field);
         if (value !== null) row(comparison, field,
           item.aiWriting[field].origin === "previous" ? "aiWritingPrevious" : "aiWritingOriginal",
-          window.LaterOnWriting.restoreValue(item, field), "restore", field === "title" ? "aiWritingRestoreTitle" : "aiWritingRestoreSummary");
+          window.LeafMoorWriting.restoreValue(item, field), "restore", field === "title" ? "aiWritingRestoreTitle" : "aiWritingRestoreSummary");
         const proposed = draft?.values?.[field];
         if (typeof proposed === "string" && proposed.trim() && display(field, proposed).trim() !== baselines.get(field).value.trim()) row(drafts, field,
           "aiWritingProposed", proposed, "adopt", field === "title" ? "aiWritingAdoptTitle" : "aiWritingAdoptSummary");
@@ -303,7 +303,7 @@
     function explain(result) {
       return Object.hasOwn(errors, result?.code)
         ? t(errors[result.code])
-        : window.LaterOnAIReview.errorMessage(result?.code || result?.error);
+        : window.LeafMoorAIReview.errorMessage(result?.code || result?.error);
     }
 
     function updateSourceControls() {
@@ -363,14 +363,14 @@
       const result = await requestQuickWrite(item, generation, true);
       if (isOpen()) {
         setPending(false, true);
-        if (result?.queued && !coverChanged() && !available.some(dirty)) window.LaterOnDialog.close();
-        else status.textContent = window.LaterOnAIReview.writingMessage("AI_QUICK_WRITE", result);
+        if (result?.queued && !coverChanged() && !available.some(dirty)) window.LeafMoorDialog.close();
+        else status.textContent = window.LeafMoorAIReview.writingMessage("AI_QUICK_WRITE", result);
       }
       if (result?.queued) await report("AI_QUICK_WRITE", result);
     }
 
     async function undoWriting() {
-      const batchId = window.LaterOnWriting.quickWriteId(item);
+      const batchId = window.LeafMoorWriting.quickWriteId(item);
       if (pending || !batchId) return;
       setPending(true, true);
       const result = await send("AI_UNDO_QUICK_WRITE", { batchId, includeFields: true });
@@ -382,7 +382,7 @@
         paint();
         if (!undo.isConnected) compare.focus({ preventScroll: true });
       }
-      status.textContent = window.LaterOnAIReview.writingMessage("AI_UNDO_QUICK_WRITE", result);
+      status.textContent = window.LeafMoorAIReview.writingMessage("AI_UNDO_QUICK_WRITE", result);
     }
 
     function takeSavedField(saved, field) {
@@ -432,7 +432,7 @@
     const content = node("div", "lod-x-post-content");
     const status = node("p", "lod-x-post-status");
     status.setAttribute("role", "status");
-    const useText = button("use-x-post", "xPostUseExcerpt", () => useExcerpt(window.LaterOnX.text(post)));
+    const useText = button("use-x-post", "xPostUseExcerpt", () => useExcerpt(window.LeafMoorX.text(post)));
     const fill = button("fill-x-post", "xPostFill", async () => {
       if (fill.disabled || fill.hidden) return;
       const hadFocus = document.activeElement === fill;
@@ -461,7 +461,7 @@
     paint();
 
     function setPost(candidate) {
-      const next = window.LaterOnX.normalize(candidate, item.url);
+      const next = window.LeafMoorX.normalize(candidate, item.url);
       if (!next) return false;
       if (!post) {
         post = next;
@@ -513,7 +513,7 @@
     };
   }
 
-  window.LaterOnWritingUI = {
+  window.LeafMoorWritingUI = {
     canQuickWrite, updateQuickActions, runQuickAction, renderEditor,
     xPostPreview, matchesXPost, needsXPost, fillXPost
   };

@@ -37,20 +37,20 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
 
 (async () => {
   const store = {
-    laterOnItems: JSON.parse(JSON.stringify(ITEMS)),
-    laterOnProjects: [
+    leafMoorItems: JSON.parse(JSON.stringify(ITEMS)),
+    leafMoorProjects: [
       { id: "work", name: "工作", createdAt: 1 },
       { id: "study", name: "学习", createdAt: 2 }
     ],
-    laterOnActiveProject: "unfiled",
-    laterOnCovers: { "item-a": "cover-a", "item-b": "cover-b", "item-c": "cover-c" },
-    laterOnSettings: {}
+    leafMoorActiveProject: "unfiled",
+    leafMoorCovers: { "item-a": "cover-a", "item-b": "cover-b", "item-c": "cover-c" },
+    leafMoorSettings: {}
   };
 
   const dom = new JSDOM(LIBRARY_HTML, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/library.html?from=sidepanel&project=unfiled&filter=unread"
+    url: "chrome-extension://leafmoor/library.html?from=sidepanel&project=unfiled&filter=unread"
   });
   const { window } = dom;
   const { document } = window;
@@ -70,7 +70,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
           return out;
         },
         set: async (patch) => {
-          if (failNextWrite && patch.laterOnItems) { failNextWrite = false; throw new Error("fixture storage failure"); }
+          if (failNextWrite && patch.leafMoorItems) { failNextWrite = false; throw new Error("fixture storage failure"); }
           for (const [key, value] of Object.entries(patch)) store[key] = JSON.parse(JSON.stringify(value));
         }
       },
@@ -85,7 +85,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
       create: async (info) => { navigations.push(`create:${info?.url}`); return {}; }
     },
     runtime: {
-      getURL: (file) => `chrome-extension://lateron/${file}`,
+      getURL: (file) => `chrome-extension://leafmoor/${file}`,
       sendMessage: async (message) => (message?.type === "PING_SIDEPANEL" ? { ready: true } : { ok: true }),
       onMessage: { addListener: () => {} }
     },
@@ -147,7 +147,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   check("原生复选框激活后自身状态与卡片同步", checkBoxOf("item-a").checked && isSelected("item-a"));
   checkBoxOf("item-a").click();
   click(cardOf("item-a").querySelector(".project-select"));
-  check("多选中点击所属项目只勾选卡片", isSelected("item-a") && !document.querySelector("#lateron-folder-picker"));
+  check("多选中点击所属项目只勾选卡片", isSelected("item-a") && !document.querySelector("#leafmoor-folder-picker"));
   click(badgeOf("item-a"));
 
   console.log("\n── 点卡片本身：只勾选，不许打开文章 ──");
@@ -198,7 +198,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   check("移动前选中了两篇", bulkCount() === "已选 2 篇", bulkCount());
   click(document.querySelector("#bulkProject"));
   await tick();
-  const pickerHost = document.querySelector("#lateron-folder-picker");
+  const pickerHost = document.querySelector("#leafmoor-folder-picker");
   const pickerShadow = pickerHost?.shadowRoot;
   check("点击移动到后打开共享项目浮层", !!pickerShadow?.querySelector(".lon-root.lon-popover"));
   check("标题写明本次移动两篇", pickerShadow?.querySelector(".lon-title")?.textContent === "把选中的 2 篇放到哪个项目？", pickerShadow?.querySelector(".lon-title")?.textContent);
@@ -215,7 +215,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   pointerDown(pickerShadow.querySelector(".lon-primary"));
   click(pickerShadow.querySelector(".lon-primary"));
   await tick(80);
-  check("两篇都移动到所选项目", store.laterOnItems.filter((item) => ["item-a", "item-b"].includes(item.id)).every((item) => item.projectId === "work"), JSON.stringify(store.laterOnItems.map((item) => [item.id, item.projectId])));
+  check("两篇都移动到所选项目", store.leafMoorItems.filter((item) => ["item-a", "item-b"].includes(item.id)).every((item) => item.projectId === "work"), JSON.stringify(store.leafMoorItems.map((item) => [item.id, item.projectId])));
   check("移动后自动退出多选", !grid.classList.contains("selecting") && !document.querySelector("#bulkBar").classList.contains("is-open"));
   check("给出批量移动完成提示", /已将 2 篇移到「工作」/.test(document.querySelector("#toast").textContent), document.querySelector("#toast").textContent);
 
@@ -253,7 +253,7 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   pointerDown(deleteDialog.querySelector('.lod-cancel'));
   click(deleteDialog.querySelector('.lod-cancel'));
   await tick(300);
-  check("取消删除保留数据和两篇选择", store.laterOnItems.length === 3 && bulkCount() === "已选 2 篇", bulkCount());
+  check("取消删除保留数据和两篇选择", store.leafMoorItems.length === 3 && bulkCount() === "已选 2 篇", bulkCount());
   if (!grid.classList.contains('selecting')) {
     click(document.querySelector("#selectMode"));
     click(cardOf("item-a"));
@@ -266,17 +266,17 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   pointerDown(deleteDialog.querySelector('.lod-ok'));
   click(deleteDialog.querySelector('.lod-ok'));
   await tick(300);
-  check("写入失败保留网页、封面和勾选，并提示重试", store.laterOnItems.length === 3 && !!cardOf('item-a') && bulkCount() === '已选 2 篇' && store.laterOnCovers['item-a'] === 'cover-a' && /操作失败/.test(document.querySelector('#toast').textContent));
+  check("写入失败保留网页、封面和勾选，并提示重试", store.leafMoorItems.length === 3 && !!cardOf('item-a') && bulkCount() === '已选 2 篇' && store.leafMoorCovers['item-a'] === 'cover-a' && /操作失败/.test(document.querySelector('#toast').textContent));
   click(document.querySelector("#bulkDelete"));
   await tick();
   deleteDialog = document.querySelector('.lod-root:not([hidden])');
   // 模拟另一处新增网页，存储广播尚未同步到当前界面。
-  store.laterOnItems.push({ ...ITEMS[2], id: 'recent', title: '新添加的网页' });
+  store.leafMoorItems.push({ ...ITEMS[2], id: 'recent', title: '新添加的网页' });
   pointerDown(deleteDialog.querySelector('.lod-ok'));
   click(deleteDialog.querySelector('.lod-ok'));
   await tick(300);
-  check("确认后只删除选中的两篇，未选网页保留", store.laterOnItems.length === 2 && store.laterOnItems[0].id === 'item-c' && store.laterOnItems[1].id === 'recent', JSON.stringify(store.laterOnItems.map(item => item.id)));
-  check("清理被删网页封面并保留未选封面", !store.laterOnCovers["item-a"] && !store.laterOnCovers["item-b"] && store.laterOnCovers["item-c"] === "cover-c");
+  check("确认后只删除选中的两篇，未选网页保留", store.leafMoorItems.length === 2 && store.leafMoorItems[0].id === 'item-c' && store.leafMoorItems[1].id === 'recent', JSON.stringify(store.leafMoorItems.map(item => item.id)));
+  check("清理被删网页封面并保留未选封面", !store.leafMoorCovers["item-a"] && !store.leafMoorCovers["item-b"] && store.leafMoorCovers["item-c"] === "cover-c");
   check("删除后界面移除对应卡片并退出多选", !cardOf('item-a') && !cardOf('item-b') && !grid.classList.contains('selecting'));
   check("删除提示数量正确", /已删除 2 篇/.test(document.querySelector('#toast').textContent), document.querySelector('#toast').textContent);
 
@@ -286,8 +286,8 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
     ...ITEMS[0], id: `large-${i}`, title: `合成收藏 ${i}`,
     url: `https://example.com/large/${i}`, projectId: "work", savedAt: ITEMS[0].savedAt - i
   }));
-  store.laterOnItems = largeList;
-  for (const listener of storageListeners) listener({ laterOnItems: { newValue: largeList } }, "local");
+  store.leafMoorItems = largeList;
+  for (const listener of storageListeners) listener({ leafMoorItems: { newValue: largeList } }, "local");
   check("大量收藏先画 48 篇", grid.children.length === 48);
   click(document.querySelector("#selectMode"));
   click(document.querySelector("#bulkSelectAll"));
@@ -316,8 +316,8 @@ const ITEMS = ["a", "b", "c"].map((key, index) => ({
   await tick();
   click(document.querySelector('.lod-root:not([hidden]) .lod-ok'));
   await tick(300);
-  check("删除只作用于明确勾选的搜索结果", store.laterOnItems.some((item) => item.id === "large-0")
-    && !store.laterOnItems.some((item) => item.id === "large-54"));
+  check("删除只作用于明确勾选的搜索结果", store.leafMoorItems.some((item) => item.id === "large-0")
+    && !store.leafMoorItems.some((item) => item.id === "large-54"));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);
   if (failures) process.exitCode = 1;

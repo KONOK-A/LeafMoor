@@ -7,9 +7,9 @@ const ROOT = path.join(__dirname, "..");
 const urlSource = fs.readFileSync(path.join(ROOT, "url-utils.js"), "utf8");
 const source = fs.readFileSync(path.join(ROOT, "reading-position-background.js"), "utf8");
 const store = {
-  laterOnItems: [{ id: "a", url: "https://example.com/article?utm_source=x", title: "A" }],
-  laterOnReadingPositions: { a: 720, orphan: 400 },
-  laterOnSettings: { language: "en" }
+  leafMoorItems: [{ id: "a", url: "https://example.com/article?utm_source=x", title: "A" }],
+  leafMoorReadingPositions: { a: 720, orphan: 400 },
+  leafMoorSettings: { language: "en" }
 };
 const tab = { id: 7, active: true, windowId: 1, url: "https://example.com/article" };
 const listeners = { storage: [], runtime: [] };
@@ -66,7 +66,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
   listeners.updated(unsaved.id, { status: "complete" }, unsaved);
   await tick();
   check("未收藏网页的 URL 与加载完成事件只建立一次轻量索引",
-    reads.length === 1 && reads[0].join() === "laterOnItems", JSON.stringify(reads));
+    reads.length === 1 && reads[0].join() === "leafMoorItems", JSON.stringify(reads));
   check("未收藏网页不注入、不发送阅读位置", injected.length === 0 && sent.length === 0);
 
   listeners.updated(tab.id, { status: "complete" }, tab);
@@ -81,13 +81,13 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
     listeners.runtime[0]({ type: "SAVE_READING_POSITION", itemId, y }, source, resolve));
 
   await save("a", 965);
-  check("后台只保存纵向像素位置", store.laterOnReadingPositions.a === 965, JSON.stringify(store.laterOnReadingPositions));
+  check("后台只保存纵向像素位置", store.leafMoorReadingPositions.a === 965, JSON.stringify(store.leafMoorReadingPositions));
   await save("a", 1100, { ...sender, url: "https://elsewhere.test/another-document" });
-  check("其他页面不能更改此收藏的位置", store.laterOnReadingPositions.a === 965);
+  check("其他页面不能更改此收藏的位置", store.leafMoorReadingPositions.a === 965);
   await save("a", 990, { ...sender, url: unsaved.url });
-  check("站内路由变化后以同源标签页的新网址验证位置保存", store.laterOnReadingPositions.a === 990);
+  check("站内路由变化后以同源标签页的新网址验证位置保存", store.leafMoorReadingPositions.a === 990);
 
-  listeners.storage.forEach((fn) => fn({ laterOnItems: { oldValue: store.laterOnItems, newValue: [{ ...store.laterOnItems[0], status: "done" }] } }, "local"));
+  listeners.storage.forEach((fn) => fn({ leafMoorItems: { oldValue: store.leafMoorItems, newValue: [{ ...store.leafMoorItems[0], status: "done" }] } }, "local"));
   await tick();
   check("仅修改阅读状态不会重新初始化当前页面", injected.length === 1 && sent.length === 1);
 
@@ -96,16 +96,16 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
   await tick();
   check("同一网址完整重载后重新绑定位置脚本", injected.length === 2);
 
-  const oldItems = store.laterOnItems;
-  store.laterOnItems = [];
-  listeners.storage.forEach((fn) => fn({ laterOnItems: { oldValue: oldItems, newValue: [] } }, "local"));
+  const oldItems = store.leafMoorItems;
+  store.leafMoorItems = [];
+  listeners.storage.forEach((fn) => fn({ leafMoorItems: { oldValue: oldItems, newValue: [] } }, "local"));
   await tick();
-  check("收藏删除后位置记录也会清理", Object.keys(store.laterOnReadingPositions).length === 0, JSON.stringify(store.laterOnReadingPositions));
+  check("收藏删除后位置记录也会清理", Object.keys(store.leafMoorReadingPositions).length === 0, JSON.stringify(store.leafMoorReadingPositions));
 
-  store.laterOnCollectionGeneration = "after-clear";
-  store.laterOnItems = oldItems;
+  store.leafMoorCollectionGeneration = "after-clear";
+  store.leafMoorItems = oldItems;
   const staleSave = await save("a", 500);
-  check("清空后导入同一条目，旧页面不能写回原位置", staleSave?.ok === false && !store.laterOnReadingPositions.a);
+  check("清空后导入同一条目，旧页面不能写回原位置", staleSave?.ok === false && !store.leafMoorReadingPositions.a);
 
   console.log(failures ? `\n❌ 有 ${failures} 项失败` : "\n🎉 全部通过");
   if (failures) process.exitCode = 1;

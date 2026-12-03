@@ -22,7 +22,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -35,14 +35,14 @@ const item = (id, extra) => ({
   source: "少数派", url: `https://example.com/${id}`, savedAt: now, read: false, ...extra
 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     item("i1", { title: "标题一" }),
     item("i2", { title: LONG_TITLE }),
     item("i3", { title: "标题三" })
   ],
-  laterOnProjects: [],
-  laterOnActiveProject: "unfiled",
-  laterOnSettings: {}
+  leafMoorProjects: [],
+  leafMoorActiveProject: "unfiled",
+  leafMoorSettings: {}
 };
 const changeListeners = [];
 const nativeDialogs = [];
@@ -68,7 +68,7 @@ window.chrome = {
     onChanged: { addListener(fn) { changeListeners.push(fn); } }
   },
   tabs: { query: () => Promise.resolve([{ id: 1, windowId: 1 }]) },
-  runtime: { getURL: (p) => `chrome-extension://lateron/${p}`, onMessage: { addListener() {} } }
+  runtime: { getURL: (p) => `chrome-extension://leafmoor/${p}`, onMessage: { addListener() {} } }
 };
 window.confirm = (m) => { nativeDialogs.push(String(m)); return true; };
 window.alert = (m) => { nativeDialogs.push(String(m)); };
@@ -109,19 +109,19 @@ const clickDelete = (id) => click(cardOf(id).querySelector(".delete"));
   console.log("\n── 取消 / Esc 都不删 ──");
   click(dialog().querySelector(".lod-cancel"));
   await tick(320);   // 弹窗有关闭动画，等它真正 resolve
-  check("点「取消」收藏还在", store.laterOnItems.some((it) => it.id === "i1"));
+  check("点「取消」收藏还在", store.leafMoorItems.some((it) => it.id === "i1"));
   clickDelete("i1");
   await tick(30);
   pressKey(dialog(), "Escape");
   await tick(320);
-  check("按 Esc 收藏也还在", store.laterOnItems.some((it) => it.id === "i1"));
+  check("按 Esc 收藏也还在", store.leafMoorItems.some((it) => it.id === "i1"));
 
   console.log("\n── 确认才真的删 ──");
   clickDelete("i1");
   await tick(30);
   click(dialog().querySelector(".lod-ok"));
   await tick(320);
-  check("收藏被删掉了", !store.laterOnItems.some((it) => it.id === "i1"), store.laterOnItems.map((it) => it.id).join(","));
+  check("收藏被删掉了", !store.leafMoorItems.some((it) => it.id === "i1"), store.leafMoorItems.map((it) => it.id).join(","));
   check("卡片也从列表里消失", !cardOf("i1"));
   check("弹了「已删除网页」的提示", document.querySelector("#toast").textContent === "已删除网页", document.querySelector("#toast").textContent);
 

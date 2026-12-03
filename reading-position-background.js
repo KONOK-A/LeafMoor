@@ -1,10 +1,11 @@
 // 已收藏网页的“上次滚动位置”：按网址索引匹配，只保存 scrollY。
 (function () {
-  const ITEMS_KEY = "laterOnItems";
-  const POSITIONS_KEY = "laterOnReadingPositions";
-  const SETTINGS_KEY = "laterOnSettings";
-  const GENERATION_KEY = "laterOnCollectionGeneration";
-  const normalizeUrl = globalThis.LaterOnUrl.normalize;
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+  const ITEMS_KEY = "leafMoorItems";
+  const POSITIONS_KEY = "leafMoorReadingPositions";
+  const SETTINGS_KEY = "leafMoorSettings";
+  const GENERATION_KEY = "leafMoorCollectionGeneration";
+  const normalizeUrl = globalThis.LeafMoorUrl.normalize;
   const tabStates = new Map();
   let itemIndex;
   let indexRequest;
@@ -35,7 +36,7 @@
 
   async function getIndex() {
     if (itemIndex) return itemIndex;
-    indexRequest ??= chrome.storage.local.get(ITEMS_KEY)
+    indexRequest ??= localStore.get(ITEMS_KEY)
       .then((stored) => itemIndex ??= buildIndex(stored[ITEMS_KEY]))
       .finally(() => { indexRequest = null; });
     return indexRequest;
@@ -48,14 +49,14 @@
     if (!itemId) {
       if (state.documentId) {
         await chrome.tabs.sendMessage(tabId, {
-          type: "LATERON_READING_POSITION_INIT", itemId: null, url: state.url
+          type: "LEAFMOOR_READING_POSITION_INIT", itemId: null, url: state.url
         }, { documentId: state.documentId }).catch(() => {});
       }
       state.itemId = null;
       return;
     }
 
-    const stored = await chrome.storage.local.get([POSITIONS_KEY, SETTINGS_KEY, GENERATION_KEY]);
+    const stored = await localStore.get([POSITIONS_KEY, SETTINGS_KEY, GENERATION_KEY]);
     if (!isCurrent()) return;
     const [document] = await chrome.scripting.executeScript({
       target: { tabId }, files: ["content-reading-position.js"]
@@ -64,7 +65,7 @@
 
     state.documentId = document.documentId;
     await chrome.tabs.sendMessage(tabId, {
-      type: "LATERON_READING_POSITION_INIT",
+      type: "LEAFMOOR_READING_POSITION_INIT",
       url: document.result,
       itemId,
       y: Math.max(0, Number(stored[POSITIONS_KEY]?.[itemId]) || 0),
@@ -98,7 +99,7 @@
     const y = Math.max(0, Math.round(message.y));
     return queueItemWrite(async () => {
       // 与删除、导入和清空使用同一个写队列，提交时再确认条目仍属于当前库。
-      const stored = await chrome.storage.local.get([ITEMS_KEY, POSITIONS_KEY, GENERATION_KEY]);
+      const stored = await localStore.get([ITEMS_KEY, POSITIONS_KEY, GENERATION_KEY]);
       if ((stored[GENERATION_KEY] ?? null) !== (message.collectionGeneration ?? null)) return false;
       const item = (stored[ITEMS_KEY] || []).find((entry) => entry?.id === message.itemId && entry.kind !== "tabs");
       const itemKey = readingKey(item?.url);
@@ -107,19 +108,19 @@
       if (itemKey !== frameKey && !(sameOrigin && itemKey === tabKey)) return false;
       const positions = stored[POSITIONS_KEY] || {};
       if (Math.abs(Number(positions[item.id] || 0) - y) < 8) return true;
-      await chrome.storage.local.set({ [POSITIONS_KEY]: { ...positions, [item.id]: y } });
+      await localStore.set({ [POSITIONS_KEY]: { ...positions, [item.id]: y } });
       return true;
     });
   }
 
   function cleanOrphanedPositions() {
     return queueItemWrite(async () => {
-      const stored = await chrome.storage.local.get([ITEMS_KEY, POSITIONS_KEY]);
+      const stored = await localStore.get([ITEMS_KEY, POSITIONS_KEY]);
       const known = new Set((stored[ITEMS_KEY] || []).filter((item) => item && item.kind !== "tabs").map((item) => item.id));
       const entries = Object.entries(stored[POSITIONS_KEY] || {});
       const kept = entries.filter(([id]) => known.has(id));
       if (kept.length !== entries.length) {
-        await chrome.storage.local.set({ [POSITIONS_KEY]: Object.fromEntries(kept) });
+        await localStore.set({ [POSITIONS_KEY]: Object.fromEntries(kept) });
       }
     });
   }

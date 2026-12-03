@@ -12,7 +12,7 @@ const context = vm.createContext({
   ensureDialogLoaded: async () => {
     loads++;
     if (loadFailed) throw Error('load failed');
-    context.window.LaterOnDialog = { confirm: async () => confirmed };
+    context.window.LeafMoorDialog = { confirm: async () => confirmed };
   },
   chrome: { runtime: { sendMessage: async () => { writes++; return { ok: true, affected: 1 }; } } }
 });

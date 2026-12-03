@@ -48,7 +48,7 @@ function makeChrome(window, store, extra = {}) {
     tabs: {
       getCurrent: () => Promise.resolve({ id: 1, windowId: 7 }),
       get: (id) => Promise.resolve({ id }),
-      query: () => Promise.resolve([{ id: 1, windowId: 7, active: true, url: "chrome-extension://lateron/library.html" }]),
+      query: () => Promise.resolve([{ id: 1, windowId: 7, active: true, url: "chrome-extension://leafmoor/library.html" }]),
       update: (id, options) => { extra.updated.push({ id, ...options }); return Promise.resolve({ id }); },
       create: (options) => { extra.created.push(options); return Promise.resolve({ id: 9 }); },
       remove: (id) => { extra.removed.push(id); return Promise.resolve(); },
@@ -60,7 +60,7 @@ function makeChrome(window, store, extra = {}) {
     sidePanel: { open: () => Promise.resolve() },
     commands: { getAll: () => Promise.resolve([]) },
     runtime: {
-      getURL: (path) => `chrome-extension://lateron/${path}`,
+      getURL: (path) => `chrome-extension://leafmoor/${path}`,
       sendMessage: () => Promise.resolve({ ok: false, ready: true }),
       onMessage: { addListener() {} }
     }
@@ -73,12 +73,12 @@ function makeChrome(window, store, extra = {}) {
     const errors = [];
     const dom = new JSDOM(libraryHtml, {
       runScripts: "outside-only", pretendToBeVisual: true,
-      url: "chrome-extension://lateron/library.html",
+      url: "chrome-extension://leafmoor/library.html",
       virtualConsole: makeVirtualConsole(errors)
     });
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
-    window.chrome = makeChrome(window, { laterOnItems: [], laterOnProjects: [], laterOnSettings: {} }, logs);
+    window.chrome = makeChrome(window, { leafMoorItems: [], leafMoorProjects: [], leafMoorSettings: {} }, logs);
     let navigationState;
     window.navigation = {
       currentEntry: { getState: () => undefined },
@@ -100,8 +100,8 @@ function makeChrome(window, store, extra = {}) {
 
     check("没有新开标签页", logs.created.length === 0, `新开了 ${logs.created.length} 个`);
     check("当前标签页被切到设置页", logs.updated.length === 1 && /settings\.html$/.test(logs.updated[0].url || ""), JSON.stringify(logs.updated));
-    check("标记了实际的收藏墙历史条目", navigationState?.laterOnPage === "/library.html");
-    check("在同一历史条目记住滚动位置", navigationState?.laterOnLibraryView?.scrollY === 340);
+    check("标记了实际的收藏墙历史条目", navigationState?.leafMoorPage === "/library.html");
+    check("在同一历史条目记住滚动位置", navigationState?.leafMoorLibraryView?.scrollY === 340);
     check("全程没有报错", realErrors(errors).length === 0, realErrors(errors).slice(0, 2).join(" | "));
     dom.window.close();
   }
@@ -111,12 +111,12 @@ function makeChrome(window, store, extra = {}) {
     const errors = [];
     const dom = new JSDOM(libraryHtml, {
       runScripts: "outside-only", pretendToBeVisual: true,
-      url: "chrome-extension://lateron/library.html",
+      url: "chrome-extension://leafmoor/library.html",
       virtualConsole: makeVirtualConsole(errors)
     });
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
-    window.chrome = makeChrome(window, { laterOnItems: [], laterOnProjects: [], laterOnSettings: {} }, logs);
+    window.chrome = makeChrome(window, { leafMoorItems: [], leafMoorProjects: [], leafMoorSettings: {} }, logs);
     let markedHistory = false;
     window.navigation = {
       currentEntry: { getState: () => undefined },
@@ -145,12 +145,12 @@ function makeChrome(window, store, extra = {}) {
     const errors = [];
     const dom = new JSDOM(settingsHtml, {
       runScripts: "outside-only", pretendToBeVisual: true,
-      url: "chrome-extension://lateron/settings.html",
+      url: "chrome-extension://leafmoor/settings.html",
       virtualConsole: makeVirtualConsole(errors)
     });
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
-    window.chrome = makeChrome(window, { laterOnSettings: { theme: "light" }, laterOnItems: [], laterOnProjects: [] }, logs);
+    window.chrome = makeChrome(window, { leafMoorSettings: { theme: "light" }, leafMoorItems: [], leafMoorProjects: [] }, logs);
     require('./helpers/item-mutation')(window);
     window.eval(themeSource);
 
@@ -159,7 +159,7 @@ function makeChrome(window, store, extra = {}) {
     Object.defineProperty(window.history, "back", { configurable: true, value: () => { backCalls += 1; } });
     Object.defineProperty(window.history, "length", { configurable: true, value: 2 });
     const current = { index: 1 };
-    let previous = { url: null, getState: () => ({ laterOnPage: "/library.html" }) };
+    let previous = { url: null, getState: () => ({ leafMoorPage: "/library.html" }) };
     window.navigation = {
       currentEntry: current,
       entries: () => previous ? [previous, current] : [current],
@@ -187,7 +187,7 @@ function makeChrome(window, store, extra = {}) {
     activateBack({ ctrlKey: true });
     check("Ctrl 点击由浏览器打开链接", !intercepted && backCalls === 1);
 
-    previous = { url: "chrome-extension://lateron/ai-settings.html", getState: () => undefined };
+    previous = { url: "chrome-extension://leafmoor/ai-settings.html", getState: () => undefined };
     activateBack();
     check("上一页是 AI 设置时，直接打开收藏墙", !intercepted && backCalls === 1);
 
@@ -205,13 +205,13 @@ function makeChrome(window, store, extra = {}) {
     const errors = [];
     const dom = new JSDOM(settingsHtml, {
       runScripts: "outside-only", pretendToBeVisual: true,
-      url: "chrome-extension://lateron/settings.html",
+      url: "chrome-extension://leafmoor/settings.html",
       virtualConsole: makeVirtualConsole(errors)
     });
     const { window } = dom;
     const logs = { updated: [], created: [], removed: [] };
     // 上一次进来时钻在某个项目里：点品牌标识要把它复位，否则「首页」还是那个项目。
-    const store = { laterOnSettings: { theme: "light" }, laterOnItems: [], laterOnProjects: [], laterOnActiveProject: "work" };
+    const store = { leafMoorSettings: { theme: "light" }, leafMoorItems: [], leafMoorProjects: [], leafMoorActiveProject: "work" };
     window.chrome = makeChrome(window, store, logs);
     require('./helpers/item-mutation')(window);
     window.eval(themeSource);
@@ -230,7 +230,7 @@ function makeChrome(window, store, extra = {}) {
     brand.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
     await tick();
 
-    check("「当前项目」被复位成全部项目", store.laterOnActiveProject === "all", String(store.laterOnActiveProject));
+    check("「当前项目」被复位成全部项目", store.leafMoorActiveProject === "all", String(store.leafMoorActiveProject));
     check("当前标签页切到了全屏页", logs.updated.length === 1 && /library\.html$/.test(logs.updated[0].url || ""), JSON.stringify(logs.updated));
     check("没有多开标签页", logs.created.length === 0, JSON.stringify(logs.created));
     check("全程没有报错（导航类报错除外）", realErrors(errors).length === 0, realErrors(errors).slice(0, 2).join(" | "));
@@ -243,10 +243,10 @@ function makeChrome(window, store, extra = {}) {
   console.log("\n── 第 6 步：设置已读网页自动清理 ──");
   {
     const dom = new JSDOM(settingsHtml, {
-      runScripts: "outside-only", url: "chrome-extension://lateron/settings.html"
+      runScripts: "outside-only", url: "chrome-extension://leafmoor/settings.html"
     });
     const { window } = dom;
-    const store = { laterOnSettings: { autoCleanDays: 90 } };
+    const store = { leafMoorSettings: { autoCleanDays: 90 } };
     window.chrome = makeChrome(window, store);
     require('./helpers/item-mutation')(window);
     window.eval(themeSource);
@@ -260,16 +260,16 @@ function makeChrome(window, store, extra = {}) {
     days.value = "120";
     days.dispatchEvent(new window.Event("change", { bubbles: true }));
     await tick();
-    check("关闭时也能调整清理天数", store.laterOnSettings.autoCleanDays === 120);
+    check("关闭时也能调整清理天数", store.leafMoorSettings.autoCleanDays === 120);
     if (toggle) {
       days.value = "150";
       days.dispatchEvent(new window.Event("change", { bubbles: true }));
       toggle.click();
       await tick();
-      check("调整天数后立即开启，按最新天数清理", store.laterOnSettings.autoCleanEnabled === true && store.laterOnSettings.autoCleanDays === 150);
+      check("调整天数后立即开启，按最新天数清理", store.leafMoorSettings.autoCleanEnabled === true && store.leafMoorSettings.autoCleanDays === 150);
       toggle.click();
       await tick();
-      check("手动关闭并保留清理天数", store.laterOnSettings.autoCleanEnabled === false && store.laterOnSettings.autoCleanDays === 150);
+      check("手动关闭并保留清理天数", store.leafMoorSettings.autoCleanEnabled === false && store.leafMoorSettings.autoCleanDays === 150);
     }
     dom.window.close();
   }

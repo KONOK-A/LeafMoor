@@ -8,7 +8,7 @@ const test = require("node:test");
 const root = path.join(__dirname, "..");
 const jobsScript = fs.readFileSync(path.join(root, "ai-jobs.js"), "utf8");
 const storageScript = fs.readFileSync(path.join(root, "collection-storage.js"), "utf8");
-const keys = { jobs: "laterOnAIJobs", batches: "laterOnAIJobBatches", items: "laterOnItems", projects: "laterOnProjects" };
+const keys = { jobs: "leafMoorAIJobs", batches: "leafMoorAIJobBatches", items: "leafMoorItems", projects: "leafMoorProjects" };
 const clone = value => JSON.parse(JSON.stringify(value));
 const answer = (choice = "work", alternatives = []) => ({ choice, alternatives, clear: true, reason: "short result" });
 const project = (id = "work", name = "Work") => ({ id, name });
@@ -116,9 +116,9 @@ function makeWorker({ store = {}, sessionStore, enabled = true, autoApply = fals
     } }
   };
   const ctx = vm.createContext({
-    chrome, crypto, TextEncoder, URL, AbortController, LaterOnAIModel: model,
+    chrome, crypto, TextEncoder, URL, AbortController, LeafMoorAIModel: model,
     STORAGE_KEY: keys.items, PROJECTS_KEY: keys.projects,
-    LaterOnAIBody: {
+    LeafMoorAIBody: {
       fillXPost,
       async findOpen(...args) { lookups.push(args); return findOpen?.(...args) || null; },
       async extract(...args) { extractions.push(args); return extract ? extract(...args) : "Visible article text"; },
@@ -132,13 +132,13 @@ function makeWorker({ store = {}, sessionStore, enabled = true, autoApply = fals
   }
   vm.runInContext(storageScript, ctx);
   vm.runInContext(jobsScript, ctx);
-  const engine = ctx.LaterOnAIJobs;
+  const engine = ctx.LeafMoorAIJobs;
   const request = async (type, fields = {}) => clone(await engine.handle({ type, ...fields }));
   const write = updates => ctx.queueItemWrite(() => local.set(updates));
   const saveNew = (entries, tabs = {}, group, fallback = false, intents = {}) => ctx.queueItemWrite(async () => {
     const patch = { [keys.items]: [...(store[keys.items] || []), ...entries] };
     const selected = entries.map(entry => ({ item: entry, tab: tabs[entry.id], intent: intents[entry.id] }));
-    await engine.stageNew(patch, selected, store.laterOnCollectionGeneration ?? 0, group);
+    await engine.stageNew(patch, selected, store.leafMoorCollectionGeneration ?? 0, group);
     await local.set(fallback ? { [keys.items]: patch[keys.items] } : patch);
   });
   return {
@@ -146,21 +146,21 @@ function makeWorker({ store = {}, sessionStore, enabled = true, autoApply = fals
     mutate: (id, patch) => ctx.mutateItems({ operation: "update", ids: [id], patch }),
     viewedItem(id) {
       const entry = store[keys.items].find(candidate => candidate.id === id);
-      const writer = ctx.LaterOnWriting;
+      const writer = ctx.LeafMoorWriting;
       return {
         url: entry.url, source: entry.source, kind: entry.kind, savedAt: entry.savedAt,
-        ...writer.snapshot(entry), generation: store.laterOnCollectionGeneration ?? 0,
+        ...writer.snapshot(entry), generation: store.leafMoorCollectionGeneration ?? 0,
         original: { title: writer.original(entry, "title"), description: writer.original(entry, "description") }
       };
     },
     watchWrite: callback => { afterWrite = callback; },
-    quickWriteId: id => ctx.LaterOnWriting.quickWriteId(store[keys.items].find(entry => entry.id === id)),
+    quickWriteId: id => ctx.LeafMoorWriting.quickWriteId(store[keys.items].find(entry => entry.id === id)),
     stop: () => { stopped = true; },
     purge: ids => ctx.queueItemWrite(async () => {
       const clear = ids === null;
       const patch = {
         [keys.items]: clear ? [] : store[keys.items].filter(entry => !ids.includes(entry.id)),
-        ...(clear ? { laterOnCollectionGeneration: webcrypto.randomUUID() } : {})
+        ...(clear ? { leafMoorCollectionGeneration: webcrypto.randomUUID() } : {})
       };
       await engine.purgeItems(patch, ids);
       await local.set(patch);
@@ -170,7 +170,7 @@ function makeWorker({ store = {}, sessionStore, enabled = true, autoApply = fals
 
 const jobs = worker => worker.store[keys.jobs] || [];
 const status = (worker, id) => jobs(worker).find(job => job.itemId === id)?.status;
-const approvalFor = worker => worker.engine.approvalFor(worker.store.laterOnCollectionGeneration ?? 0);
+const approvalFor = worker => worker.engine.approvalFor(worker.store.leafMoorCollectionGeneration ?? 0);
 
 async function enqueue(worker, itemIds) {
   const preview = await worker.request("AI_PREVIEW_ENQUEUE", { itemIds });
@@ -595,7 +595,7 @@ test("approval cannot be reused after model or data changes, including later pic
   assert.ok(store[keys.items].some(entry => entry.id === "second-chunk"));
   assert.equal((await worker.request("AI_REVIEW_STATE")).batches[0].total, 1);
   const { approval } = await worker.request("AI_PREVIEW_ENQUEUE", { itemIds: ["saved"] });
-  await worker.write({ laterOnCollectionGeneration: "new-generation" });
+  await worker.write({ leafMoorCollectionGeneration: "new-generation" });
   assert.deepEqual(await worker.request("AI_ENQUEUE_SELECTED", { itemIds: ["saved"], approval }), {
     success: false, code: "CONFIG_CHANGED"
   });
@@ -1009,7 +1009,7 @@ test("quick writing skips a selection changed only by edit flags and invalidates
   const store = { [keys.items]: [item(id, { titleEdited: true })] };
   const worker = makeWorker({ store, execute: () => writingAnswer(), forWriting() { captures++; } });
   const preview = await previewQuickWrite(worker, ids);
-  assert.ok(!JSON.stringify(store.laterOnAIQuickWriteApprovals).includes("Work private topic"));
+  assert.ok(!JSON.stringify(store.leafMoorAIQuickWriteApprovals).includes("Work private topic"));
   await worker.mutate(id, { descriptionEdited: true });
   const response = await enqueueQuickWrite(worker, ids, preview.withHandwritten.approval, true);
   assert.deepEqual(response, { success: true, total: 1, queued: 0, skipped: 1 });
@@ -1121,7 +1121,7 @@ test("an older quick preview must be refreshed and an older item receipt still u
   ]));
   const fingerprint = Buffer.from(await webcrypto.subtle.digest("SHA-256", encoded)).toString("hex");
   bookmark.aiWriting.title.quickWrite = { batchId, appliedAt: 1, fingerprint };
-  const store = { [keys.items]: [bookmark], laterOnAIQuickWriteApprovals: [{
+  const store = { [keys.items]: [bookmark], leafMoorAIQuickWriteApprovals: [{
     token: "old-preview", revision: 1, profileId: "profile", generation: 0, expiresAt: Date.now() + 5000, ids: [id], stamps: []
   }] };
   const worker = makeWorker({ store, forWriting() {} });
@@ -1594,7 +1594,7 @@ test("restoring from an old dialog rejects changed identity, collection generati
     ...prior.aiWriting, title: { ...prior.aiWriting.title, original: "A different original" }
   } }] });
   assert.equal((await worker.request("AI_WRITE_RESTORE", request)).code, "STALE");
-  await worker.write({ [keys.items]: [prior], laterOnCollectionGeneration: "new-generation" });
+  await worker.write({ [keys.items]: [prior], leafMoorCollectionGeneration: "new-generation" });
   assert.equal((await worker.request("AI_WRITE_RESTORE", request)).code, "STALE");
   assert.equal(saved(worker, "replace").title, draft.title);
 });

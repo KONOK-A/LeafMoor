@@ -29,20 +29,20 @@ const item = (id, extra) => ({
 
 function makeStore() {
   return {
-    laterOnItems: [
+    leafMoorItems: [
       item("w1", { projectId: "work" }),
       item("r1", { projectId: "read" }),
       item("m1", { projectId: "movie" }),
       item("u1", { projectId: null })
     ],
-    laterOnProjects: [
+    leafMoorProjects: [
       { id: "work", name: "工作", createdAt: 1 },
       { id: "read", name: "阅读", createdAt: 2 },
       { id: "movie", name: "观影", createdAt: 3 }
     ],
-    laterOnActiveProject: "all",
-    laterOnSettings: { libraryView: "boards" },
-    laterOnOrder: { all: ["w1", "r1", "m1", "u1"] }
+    leafMoorActiveProject: "all",
+    leafMoorSettings: { libraryView: "boards" },
+    leafMoorOrder: { all: ["w1", "r1", "m1", "u1"] }
   };
 }
 
@@ -50,7 +50,7 @@ async function boot(store) {
   const dom = new JSDOM(html, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/library.html"
+    url: "chrome-extension://leafmoor/library.html"
   });
   const { window } = dom;
   const { document } = window;
@@ -70,7 +70,7 @@ async function boot(store) {
       onChanged: { addListener() {} }
     },
     tabs: { query: async () => [{ id: 7, windowId: 3 }], create: async () => ({}) },
-    runtime: { getURL: (file) => `chrome-extension://lateron/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
+    runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
     windows: { getCurrent: async () => ({ id: 3 }) },
     sidePanel: { open: async () => ({}), close: async () => ({}) }
   };
@@ -159,22 +159,22 @@ async function dropDrag(app, point) {
   console.log("\n── ② 松手：顺序写进存储，侧栏同步 ──");
   await dropDrag(app, dragging.point);
   check("图板的顺序变了", boardIds(app.board).join(",") === "movie,work,read", boardIds(app.board).join(","));
-  check("项目顺序写进了 PROJECTS_KEY", store.laterOnProjects.map((p) => p.id).join(",") === "movie,work,read", store.laterOnProjects.map((p) => p.id).join(","));
+  check("项目顺序写进了 PROJECTS_KEY", store.leafMoorProjects.map((p) => p.id).join(",") === "movie,work,read", store.leafMoorProjects.map((p) => p.id).join(","));
   const sidebar = [...app.document.querySelectorAll("#projectList .project-row")].map((row) => row.dataset.id).join(",");
   check("侧栏项目列表跟着换了顺序", sidebar === "movie,work,read", sidebar);
-  check("收藏本身的阅读顺序没被碰", store.laterOnOrder.all.join(",") === "w1,r1,m1,u1", String(store.laterOnOrder.all));
+  check("收藏本身的阅读顺序没被碰", store.leafMoorOrder.all.join(",") === "w1,r1,m1,u1", String(store.leafMoorOrder.all));
 
   console.log("\n── ③ 重新打开还在那个顺序 ──");
   const reopened = await boot(store);
   check("按存下来的顺序渲染", boardIds(reopened.board).join(",") === "movie,work,read", boardIds(reopened.board).join(","));
 
   console.log("\n── ④ 取消拖拽什么都不改 ──");
-  const before = store.laterOnProjects.map((p) => p.id).join(",");
+  const before = store.leafMoorProjects.map((p) => p.id).join(",");
   const cancelled = await startDrag(reopened, "movie", 2);
   const dragend = new reopened.window.Event("dragend", { bubbles: true, cancelable: true });
   cancelled.source.dispatchEvent(dragend);
   await reopened.tick(20);
-  check("顺序没变", store.laterOnProjects.map((p) => p.id).join(",") === before, store.laterOnProjects.map((p) => p.id).join(","));
+  check("顺序没变", store.leafMoorProjects.map((p) => p.id).join(",") === before, store.leafMoorProjects.map((p) => p.id).join(","));
   check("让位的位移全部清掉", [...reopened.board.querySelectorAll(".board-card")].every((card) => !card.style.transform));
   check("退出了排序状态", !reopened.board.classList.contains("is-reordering"));
   check("虚线框收掉了", !reopened.board.querySelector(".drag-home-frame"));

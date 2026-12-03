@@ -17,7 +17,7 @@ const player = (id, title, description) => `<script>var ytInitialPlayerResponse 
 function page(html = "", address = url) {
   const { window } = new JSDOM(html, { url: address, runScripts: "outside-only" });
   window.eval(source);
-  return { window, api: window.LaterOnYouTube, doc: window.document };
+  return { window, api: window.LeafMoorYouTube, doc: window.document };
 }
 
 test("recognizes YouTube videos, Shorts, live, short links and privacy-enhanced embeds", () => {

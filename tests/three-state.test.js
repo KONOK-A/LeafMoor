@@ -21,7 +21,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html?from=sidepanel&project=unfiled",
+  url: "chrome-extension://leafmoor/library.html?from=sidepanel&project=unfiled",
   virtualConsole
 });
 const { window } = dom;
@@ -30,15 +30,15 @@ const { document } = window;
 const now = Date.now();
 // 四篇：unread / reading / done 直接用 status，外加一篇只有旧的 read:true（测兼容）。
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "a", title: "A 未读", description: "da", image: "", favicon: "", source: "a.com", projectId: null, url: "https://a.com", savedAt: now, status: "unread" },
     { id: "b", title: "B 在读", description: "db", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com", savedAt: now, status: "reading" },
     { id: "c", title: "C 已读", description: "dc", image: "", favicon: "", source: "c.com", projectId: null, url: "https://c.com", savedAt: now, status: "done" },
     { id: "d", title: "D 旧数据", description: "dd", image: "", favicon: "", source: "d.com", projectId: null, url: "https://d.com", savedAt: now, read: true }
   ],
-  laterOnProjects: [],
-  laterOnActiveProject: "unfiled",
-  laterOnSettings: {}
+  leafMoorProjects: [],
+  leafMoorActiveProject: "unfiled",
+  leafMoorSettings: {}
 };
 
 const changeListeners = [];
@@ -72,7 +72,7 @@ window.chrome = {
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -90,7 +90,7 @@ const check = (label, ok, extra = "") => {
 const tick = (ms = 20) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
 const cardOf = (id) => document.querySelector(`.card[data-id="${id}"]`);
-const itemOf = (id) => store.laterOnItems.find((item) => item.id === id);
+const itemOf = (id) => store.leafMoorItems.find((item) => item.id === id);
 const toggleOf = (id) => cardOf(id)?.querySelector(".read-toggle");
 const navOf = (filter) => document.querySelector(`.nav-item[data-filter="${filter}"]`);
 const visibleCards = () => [...document.querySelectorAll("#cardGrid .card")];

@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const KEY = "laterOnRefreshBatch";
-  const generationKey = "laterOnCollectionGeneration";
+  const KEY = "leafMoorRefreshBatch";
+  const generationKey = "leafMoorCollectionGeneration";
   const copies = {
     title: ["刷新收藏信息", "Refresh bookmarks"],
     confirm: ["开始刷新", "Start refresh"],
@@ -57,11 +57,11 @@
   }
 
   function showNotice(message) {
-    return globalThis.LaterOnDialog?.alert({ title: t("title"), message });
+    return globalThis.LeafMoorDialog?.alert({ title: t("title"), message });
   }
 
   async function open(ids, generation) {
-    const dialog = globalThis.LaterOnDialog;
+    const dialog = globalThis.LeafMoorDialog;
     if (!dialog) return null;
     const preview = await send("REFRESH_PREVIEW", { ids, generation });
     if (!preview?.ok) { await showNotice(errorMessage(preview)); return null; }
@@ -240,5 +240,5 @@
     void sync();
   }
 
-  globalThis.LaterOnRefreshUI = { open, attach };
+  globalThis.LeafMoorRefreshUI = { open, attach };
 })();

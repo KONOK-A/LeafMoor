@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a minimal, reproducible LaterOn extension ZIP from an explicit allowlist."""
+"""Build a minimal, reproducible LeafMoor extension ZIP from an explicit allowlist."""
 
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ RUNTIME_FILES = (
     "content-captions.js",
     "content-metadata.js",
     "content-translation.js",
+    "database-upgrade.js",
     "deep-summary.js",
     "deep-summary-ui.js",
     "dialog.css",
@@ -75,6 +76,8 @@ RUNTIME_FILES = (
     "sidepanel.html",
     "sidepanel.js",
     "site-content.js",
+    "storage.js",
+    "storage-upgrade.js",
     "tab-navigation.js",
     "tab-pack-background.js",
     "tab-pack-preview.css",
@@ -170,7 +173,7 @@ def build() -> Path:
     files = release_files()
     version = validate_manifest(files)
     DIST.mkdir(exist_ok=True)
-    archive = DIST / f"LaterOn-{version}.zip"
+    archive = DIST / f"LeafMoor-{version}.zip"
     temporary = archive.with_suffix(".zip.tmp")
 
     try:

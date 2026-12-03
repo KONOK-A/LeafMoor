@@ -10,7 +10,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 async function open(t, { page = "ai-settings", language = "en", config = {}, sharedConfig, store = {}, fixture } = {}) {
   const html = read(`${page}.html`);
-  const url = `chrome-extension://lateron/${page}.html`;
+  const url = `chrome-extension://leafmoor/${page}.html`;
   const { window } = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true });
   t.after(() => window.close());
   const requests = [];
@@ -20,7 +20,7 @@ async function open(t, { page = "ai-settings", language = "en", config = {}, sha
     excludedDomains: [], bodyDomains: [], profiles: [], ...clone(config)
   };
   const state = {
-    requests, current, store: { ...store, laterOnSettings: { language } },
+    requests, current, store: { ...store, leafMoorSettings: { language } },
     testError: null, readError: null, confirm: true
   };
   window.chrome = {
@@ -35,7 +35,7 @@ async function open(t, { page = "ai-settings", language = "en", config = {}, sha
     commands: { async getAll() { return []; } },
     tabs: { async getCurrent() { return { id: 1 }; } },
     runtime: {
-      getURL: (file) => `chrome-extension://lateron/${file}`,
+      getURL: (file) => `chrome-extension://leafmoor/${file}`,
       async sendMessage(payload) {
         const message = clone(payload);
         requests.push(message);
@@ -97,7 +97,7 @@ async function open(t, { page = "ai-settings", language = "en", config = {}, sha
       }
     }
   };
-  window.LaterOnDialog = { confirm: async () => state.confirm };
+  window.LeafMoorDialog = { confirm: async () => state.confirm };
   fixture?.(state, window);
   window.eval(read("theme.js"));
   window.eval(read("i18n.js"));
@@ -130,7 +130,7 @@ test("AI settings returns to the original general settings entry without its ref
   openAi.dispatchEvent(new general.window.MouseEvent("click", { button: 0, ctrlKey: true, cancelable: true }));
   assert.equal(marked, undefined);
   openAi.click();
-  assert.equal(marked?.laterOnPage, "/settings.html");
+  assert.equal(marked?.leafMoorPage, "/settings.html");
 
   const current = { index: 1 };
   let previous = { url: null, getState: () => marked };
@@ -596,16 +596,16 @@ test("general settings shows readiness and opens AI settings, and export exclude
     page: "settings",
     config: { activeId: "chosen", profiles: [{ id: "chosen", name: "Local", tested: true }] },
     store: {
-      laterOnItems: [{ id: "a", aiRevision: 7, aiExcluded: true }, { id: "b", kind: "tabs" }],
-      laterOnProjects: [{ id: "p", aiEligible: true, aiKeywords: ["plants"] }],
-      laterOnAIJobs: { body: "transient contents" },
-      laterOnAIConfig: { key: secret }
+      leafMoorItems: [{ id: "a", aiRevision: 7, aiExcluded: true }, { id: "b", kind: "tabs" }],
+      leafMoorProjects: [{ id: "p", aiEligible: true, aiKeywords: ["plants"] }],
+      leafMoorAIJobs: { body: "transient contents" },
+      leafMoorAIConfig: { key: secret }
     },
     fixture(state, window) {
       window.Blob = globalThis.Blob;
       window.URL.createObjectURL = (blob) => {
         backup = blob;
-        return "blob:chrome-extension://lateron/mock";
+        return "blob:chrome-extension://leafmoor/mock";
       };
       window.URL.revokeObjectURL = () => {};
       window.HTMLAnchorElement.prototype.click = () => {};
@@ -621,6 +621,6 @@ test("general settings shows readiness and opens AI settings, and export exclude
   assert.equal(payload.version, 6);
   assert.deepEqual(payload.items, [{ id: "a", aiExcluded: true }, { id: "b", kind: "tabs" }]);
   assert.deepEqual(payload.projects, [{ id: "p", aiEligible: true, aiKeywords: ["plants"] }]);
-  assert.equal(Object.hasOwn(payload, "laterOnAIJobs"), false);
+  assert.equal(Object.hasOwn(payload, "leafMoorAIJobs"), false);
   assert.equal(JSON.stringify(payload).includes(secret), false);
 });

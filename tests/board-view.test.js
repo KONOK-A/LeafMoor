@@ -26,7 +26,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -39,7 +39,7 @@ const item = (id, extra) => ({
   source: "未知", url: `https://example.com/${id}`, savedAt: now, read: false, ...extra
 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     item("w1", { image: "https://example.com/1.jpg", source: "少数派", projectId: "work" }),
     item("w2", { image: "https://example.com/2.jpg", source: "少数派", projectId: "work", savedAt: now - 3600000 }),
     item("w3", { image: "https://example.com/3.jpg", source: "知乎", projectId: "work", savedAt: now - 7200000 }),
@@ -47,17 +47,17 @@ const store = {
     item("r1", { source: "豆瓣", projectId: "read" }),
     item("u1", { image: "https://example.com/5.jpg", source: "B站", projectId: null })
   ],
-  laterOnProjects: [
+  leafMoorProjects: [
     { id: "work", name: "工作", createdAt: 1 },
     { id: "read", name: "阅读", createdAt: 2 },
     { id: "empty", name: "空抽屉", createdAt: 3 }   // 一篇收藏都没有 → 仍应作为项目图板出现
   ],
   // 即使上次停在具体项目，新打开完整界面也应从“全部项目”首页开始。
-  laterOnActiveProject: "work",
-  laterOnCurrentItem: "r1",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true,
+  leafMoorActiveProject: "work",
+  leafMoorCurrentItem: "r1",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true,
 };
 const changeListeners = [];
 window.chrome = {
@@ -90,7 +90,7 @@ window.chrome = {
   windows: { getCurrent: () => Promise.resolve({ id: 1 }) },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (p) => `chrome-extension://lateron/${p}`,
+    getURL: (p) => `chrome-extension://leafmoor/${p}`,
     sendMessage: (message) => Promise.resolve(message?.type === "PING_SIDEPANEL" ? { ready: true } : { ok: true }),
     onMessage: { addListener() {} }
   }
@@ -159,7 +159,7 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   await tick(30);
 
   console.log("── 全部项目默认就是图板视图 ──");
-  check("首次打开标签页显示品牌名和 slogan", document.title === "LaterOn - 有价值的网页，留给 LaterOn。", document.title);
+  check("首次打开标签页显示品牌名和 slogan", document.title === "LeafMoor - 让有价值的网页，有处停泊。", document.title);
   check("打开就是图板视图（全部项目 = 图板）", !boardGrid().hidden && cardGrid().hidden);
   check("不恢复上次停留的具体项目，默认打开“全部项目”首页", document.querySelector('.project-nav[data-project="all"]').classList.contains("active"));
   check("已经没有手动切换的视图按钮", !document.querySelector("#viewSwitch") && !document.querySelector(".view-btn"));
@@ -192,11 +192,11 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   click(inbox);
   await tick(30);
   check("等待整理使用卡片视图", cardGrid().hidden === false && boardGrid().hidden);
-  check("进入等待整理后标签页显示对应名称", document.title === "LaterOn - 等待整理", document.title);
+  check("进入等待整理后标签页显示对应名称", document.title === "LeafMoor - 等待整理", document.title);
   check("等待整理中显示项目列表，卡片可以直接拖拽归类", document.querySelector(".projects-section").classList.contains("is-visible"));
   click(document.querySelector('.project-nav[data-project="all"]'));
   await tick(30);
-  check("进入全部项目后标签页显示对应名称", document.title === "LaterOn - 全部项目", document.title);
+  check("进入全部项目后标签页显示对应名称", document.title === "LeafMoor - 全部项目", document.title);
   check("回到全部项目后列表继续显示", document.querySelector(".projects-section").classList.contains("is-visible"));
 
   console.log("\n── 组合封面 ──");
@@ -236,9 +236,9 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   field.dispatchEvent(new window.Event("input", { bubbles: true }));
   click(dialog().querySelector(".lod-ok"));
   await tick(320);   // 弹窗有一段关闭动画，等它真正 resolve
-  check("简介写进了存储", store.laterOnProjects.find((p) => p.id === "work").note === "工作相关的长文和工具", JSON.stringify(store.laterOnProjects[0].note));
+  check("简介写进了存储", store.leafMoorProjects.find((p) => p.id === "work").note === "工作相关的长文和工具", JSON.stringify(store.leafMoorProjects[0].note));
   check("只改简介时不会把自动封面「固化」成项目自己的封面",
-    !store.laterOnProjects.find((p) => p.id === "work").cover, String(store.laterOnProjects.find((p) => p.id === "work").cover));
+    !store.leafMoorProjects.find((p) => p.id === "work").cover, String(store.leafMoorProjects.find((p) => p.id === "work").cover));
   const savedNote = boardOf("work").querySelector(".board-note");
   check("图板上显示的是自己写的那句", savedNote.textContent === "工作相关的长文和工具", savedNote.textContent);
   check("手写简介不再标成自动生成", !savedNote.classList.contains("is-auto"));
@@ -252,7 +252,7 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   check("有了自定义封面，「移除封面」就可点了", dialog().querySelectorAll(".lod-cover-btn")[1].disabled === false);
   click(dialog().querySelector(".lod-ok"));
   await tick(320);
-  const workProject = () => store.laterOnProjects.find((p) => p.id === "work");
+  const workProject = () => store.leafMoorProjects.find((p) => p.id === "work");
   check("封面写进了项目", workProject().cover === FAKE_COVER, String(workProject().cover).slice(0, 40));
   const customCover = boardOf("work").querySelector(".board-cover");
   check("图板整块铺满这张封面（不再拼多篇）", customCover.dataset.count === "1" &&
@@ -275,8 +275,8 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   console.log("\n── 点图板进类目 ──");
   click(boardOf("work"));
   await tick(30);
-  check("切到了「工作」项目", store.laterOnActiveProject === "work", store.laterOnActiveProject);
-  check("进入具体项目后标签页显示项目名", document.title === "LaterOn - 工作", document.title);
+  check("切到了「工作」项目", store.leafMoorActiveProject === "work", store.leafMoorActiveProject);
+  check("进入具体项目后标签页显示项目名", document.title === "LeafMoor - 工作", document.title);
   check("进类目后回到卡片视图", cardGrid().hidden === false && boardGrid().hidden);
   check("卡片只剩这个类目里的 4 篇", cardGrid().querySelectorAll(".card").length === 4, String(cardGrid().querySelectorAll(".card").length));
   check("进入具体项目后，项目列表保持显示", document.querySelector(".projects-section").classList.contains("is-visible"));
@@ -307,8 +307,8 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   searchBox.value = "zzz查不到的东西";
   searchBox.dispatchEvent(new window.Event("input", { bubbles: true }));
   await tick(160);
-  check("（准备）已经钻进了「阅读」这个项目", store.laterOnActiveProject === "read", String(store.laterOnActiveProject));
-  check("（准备）筛选在「未读」、搜索框里有字", store.laterOnFilter === "unread" && searchBox.value === "zzz查不到的东西");
+  check("（准备）已经钻进了「阅读」这个项目", store.leafMoorActiveProject === "read", String(store.leafMoorActiveProject));
+  check("（准备）筛选在「未读」、搜索框里有字", store.leafMoorFilter === "unread" && searchBox.value === "zzz查不到的东西");
 
   // jsdom 不实现 window.scrollTo（会往 virtualConsole 里塞「Not implemented」错误，
   // 而本文件末尾断言「整个过程没有未捕获的错误」），所以这里换个替身，顺便记下滚动请求。
@@ -316,13 +316,13 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   window.scrollTo = (options) => scrollCalls.push(options);
 
   const brand = document.querySelector("#homeBrand");
-  check("左上角的品牌标识是个可点的链接", brand?.tagName === "A" && brand.getAttribute("aria-label") === "LaterOn 首页", brand?.outerHTML?.slice(0, 50));
+  check("左上角的品牌标识是个可点的链接", brand?.tagName === "A" && brand.getAttribute("aria-label") === "LeafMoor 首页", brand?.outerHTML?.slice(0, 50));
   click(brand);
   await tick(60);
-  check("回到「全部项目」", store.laterOnActiveProject === "all", String(store.laterOnActiveProject));
-  check("点 Logo 回首页后标签页恢复品牌名和 slogan", document.title === "LaterOn - 有价值的网页，留给 LaterOn。", document.title);
+  check("回到「全部项目」", store.leafMoorActiveProject === "all", String(store.leafMoorActiveProject));
+  check("点 Logo 回首页后标签页恢复品牌名和 slogan", document.title === "LeafMoor - 让有价值的网页，有处停泊。", document.title);
   check("视图跟着变回图板", !boardGrid().hidden && cardGrid().hidden);
-  check("筛选复到默认的「未读」", store.laterOnFilter === "unread", String(store.laterOnFilter));
+  check("筛选复到默认的「未读」", store.leafMoorFilter === "unread", String(store.leafMoorFilter));
   check("搜索词被清空", searchBox.value === "");
   check("搜索没有残留（图板上又看得见类目了）", boardGrid().querySelectorAll(".board-card").length > 0,
     String(boardGrid().querySelectorAll(".board-card").length));

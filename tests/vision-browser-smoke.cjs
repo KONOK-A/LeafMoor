@@ -168,7 +168,7 @@ async function exercise({ context, id, worker }, { calls, failures, port }) {
   assert.equal(await ai.locator("#aiVisionProfile").inputValue(), vision.id);
   console.log("PASS rejects a text-only probe and selects the separate vision model");
 
-  const items = () => library.evaluate(async () => (await chrome.storage.local.get("laterOnItems")).laterOnItems || []);
+  const items = () => library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems || []);
   const urlFor = key => `http://${host}:${port}/${key}?private_query=fixture`;
   const item = async key => (await items()).find(entry => entry.url === urlFor(key));
   const waitDraft = key => eventually(`generated title for ${key}`, async () => {
@@ -193,7 +193,7 @@ async function exercise({ context, id, worker }, { calls, failures, port }) {
     if (key === "batchA") {
       const saved = await item(key);
       cachedCount = await eventually("images cached on save", () => worker.evaluate(async page =>
-        (await LaterOnMaterials.cached(page))?.images?.length, saved), 12000);
+        (await LeafMoorMaterials.cached(page))?.images?.length, saved), 12000);
       await source.close();
     }
   }
@@ -257,7 +257,7 @@ async function run() {
   const [, , archive, browser = "msedge"] = process.argv;
   if (!archive) throw new Error("Usage: node tests/vision-browser-smoke.cjs <release.zip> [msedge | chrome]");
   const tempRoot = fs.realpathSync(os.tmpdir());
-  const temp = fs.mkdtempSync(path.join(tempRoot, "lateron-vision-browser-"));
+  const temp = fs.mkdtempSync(path.join(tempRoot, "leafmoor-vision-browser-"));
   const extension = path.join(temp, "extension");
   let session;
   let fixture;
@@ -275,7 +275,7 @@ async function run() {
     try { await session?.close(); } finally {
       await fixture?.close();
       const resolved = fs.realpathSync(temp);
-      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("lateron-vision-browser-")) {
+      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("leafmoor-vision-browser-")) {
         fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
       }
     }

@@ -5,10 +5,10 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const PENDING_KEY = "laterOnPendingTabPacks";
-const WATCHES_KEY = "laterOnTabPackCloseWatches";
-const ITEMS_KEY = "laterOnItems";
-const PROJECTS_KEY = "laterOnProjects";
+const PENDING_KEY = "leafMoorPendingTabPacks";
+const WATCHES_KEY = "leafMoorTabPackCloseWatches";
+const ITEMS_KEY = "leafMoorItems";
+const PROJECTS_KEY = "leafMoorProjects";
 const extensionUrl = (file) => `chrome-extension://fixture/${file}`;
 const readScript = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 
@@ -25,7 +25,7 @@ function sourceTab(id, url, properties = {}) {
 }
 
 function harness(tabs = []) {
-  const local = { [ITEMS_KEY]: [], [PROJECTS_KEY]: [], laterOnSettings: { language: "en" } };
+  const local = { leafMoorStorageVersion: 1, [ITEMS_KEY]: [], [PROJECTS_KEY]: [], leafMoorSettings: { language: "en" } };
   const session = {};
   const operations = [];
   const browser = { tabs, local, session, operations, picked: [], menus: [], removeErrors: new Set(), createErrors: new Set() };
@@ -100,7 +100,7 @@ function harness(tabs = []) {
 
   browser.restart = bootstrap;
   browser.open = async (windowId = 1) => {
-    await browser.context.LaterOnTabPacks.open(windowId);
+    await browser.context.LeafMoorTabPacks.open(windowId);
     return browser.picked.at(-1);
   };
   browser.request = (type, sender, patch = {}) => new Promise(resolve => {
@@ -123,7 +123,7 @@ test("context menu captures ordered web tabs privately and closes only safe tabs
   browser.local[PROJECTS_KEY] = [{ id: "work", name: "Work" }, { id: "archived", name: "Archived", archived: true }];
   browser.removeErrors.add(6);
   await new Promise(resolve => setImmediate(resolve));
-  const menu = browser.menus.find(item => item.id === "lateron-save-tab-pack");
+  const menu = browser.menus.find(item => item.id === "leafmoor-save-tab-pack");
   assert.equal(menu.title, "Save window as a tab pack");
   assert.deepEqual(Array.from(menu.contexts), ["page", "action"]);
   browser.chrome.contextMenus.onClicked.emit({ menuItemId: menu.id }, { windowId: 1 });

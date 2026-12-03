@@ -11,7 +11,7 @@ function openView(t, view, language) {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => consoleErrors.push(error));
   const { window } = new JSDOM(read(`${view}.html`), {
-    url: `https://lateron.test/${view}.html`, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole
+    url: `https://leafmoor.test/${view}.html`, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole
   });
   t.after(() => { window.close(); assert.deepEqual(consoleErrors, []); });
   window.scrollTo = () => {};
@@ -39,9 +39,9 @@ function openView(t, view, language) {
   ];
   const pack = { id: "pack", title: "Work session", kind: "tabs", tabs, url: "", projectId: "work", status: "unread", savedAt };
   const store = {
-    laterOnItems: [page, pack],
-    laterOnProjects: [{ id: "work", name: "Work" }, { id: "later", name: "Later" }],
-    laterOnActiveProject: "work", laterOnFilter: "all", laterOnFilterChosen: true, laterOnSettings: { language }
+    leafMoorItems: [page, pack],
+    leafMoorProjects: [{ id: "work", name: "Work" }, { id: "later", name: "Later" }],
+    leafMoorActiveProject: "work", leafMoorFilter: "all", leafMoorFilterChosen: true, leafMoorSettings: { language }
   };
   const listeners = [];
   const restoreCalls = [];
@@ -78,7 +78,7 @@ function openView(t, view, language) {
       create: async ({ url }) => { openedWindows.push([...url]); return { id: 54 }; }
     },
     runtime: {
-      getURL: (file) => `https://lateron.test/${file}`,
+      getURL: (file) => `https://leafmoor.test/${file}`,
       onMessage: { addListener() {} },
       sendMessage: async (message) => {
         if (message.type !== "RESTORE_TAB_PACK") return { ok: false };
@@ -87,7 +87,7 @@ function openView(t, view, language) {
       }
     }
   };
-  window.LaterOnDialog = {
+  window.LeafMoorDialog = {
     prompt: async (options) => { dialogs.push(options); return { ok: true, values: { title: "Renamed pack" } }; },
     confirm: async (options) => { dialogs.push(options); return true; }
   };
@@ -133,8 +133,8 @@ test("library treats tab packs as saved items and keeps page and pack bulk actio
   await tick();
   assert.deepEqual(restoreCalls, [{ type: "RESTORE_TAB_PACK", id: "pack", windowId: 13 }]);
   assert.equal($("#toast").textContent, "Opened 1 · Skipped 1 · Failed 1");
-  assert.equal(store.laterOnItems.find(({ id }) => id === "pack").status, "unread");
-  assert.notEqual(store.laterOnCurrentItem, "pack");
+  assert.equal(store.leafMoorItems.find(({ id }) => id === "pack").status, "unread");
+  assert.notEqual(store.leafMoorCurrentItem, "pack");
 
   await search("");
   click($("#selectMode"));
@@ -159,7 +159,7 @@ test("library treats tab packs as saved items and keeps page and pack bulk actio
 
 test("library source sort handles missing sources and preserves the order of ties", async (t) => {
   const { window, $, tick, click, store, pack, page } = openView(t, "library", "en");
-  store.laterOnItems = [page, pack, { ...pack, id: "second-pack", title: "Second pack" }];
+  store.leafMoorItems = [page, pack, { ...pack, id: "second-pack", title: "Second pack" }];
   await tick(60);
   click($(".board-card[data-project='work'] .board-open"));
   const sort = $("#sortSelect");
@@ -192,7 +192,7 @@ test("library shortcuts resume only after the tab pack preview closes", async (t
 for (const view of ["library", "sidepanel"]) {
   test(`${view} search ignores omitted metadata but finds literal matches`, async (t) => {
     const { $, tick, search, store, page, pack } = openView(t, view, "en");
-    store.laterOnItems = [page, pack, { ...page, id: "literal", title: "An undefined value" }];
+    store.leafMoorItems = [page, pack, { ...page, id: "literal", title: "An undefined value" }];
     await tick(75);
     await search("undefined");
     const list = $(view === "library" ? "#cardGrid" : "#items");
@@ -210,12 +210,12 @@ test("side panel project choices follow external moves and renames during and af
   assert.equal(select.value, "work");
   assert.equal(select.options.length, 3);
 
-  await window.chrome.storage.local.set({ laterOnItems: store.laterOnItems.map((item) => item.id === "pack" ? { ...item, projectId: "later" } : item) });
+  await window.chrome.storage.local.set({ leafMoorItems: store.leafMoorItems.map((item) => item.id === "pack" ? { ...item, projectId: "later" } : item) });
   await tick();
   assert.equal(window.document.activeElement, select);
   assert.equal(select.value, "later");
   assert.equal(select.selectedOptions[0].textContent, "Later");
-  await window.chrome.storage.local.set({ laterOnProjects: [{ id: "work", name: "New Work" }, { id: "later", name: "New Later" }] });
+  await window.chrome.storage.local.set({ leafMoorProjects: [{ id: "work", name: "New Work" }, { id: "later", name: "New Later" }] });
   await tick();
   assert.deepEqual(Array.from(select.options, (option) => option.textContent), ["Inbox", "New Work", "New Later"]);
   assert.equal(select.selectedOptions[0].textContent, "New Later");
@@ -229,7 +229,7 @@ test("side panel project choices follow external moves and renames during and af
   select.dispatchEvent(new window.Event("change", { bubbles: true }));
   select.blur();
   await tick();
-  assert.equal(store.laterOnItems.find(({ id }) => id === "pack").projectId, "work");
+  assert.equal(store.leafMoorItems.find(({ id }) => id === "pack").projectId, "work");
   assert.deepEqual(Array.from(select.options, (option) => [option.value, option.textContent]), [["work", "New Work"]]);
 });
 
@@ -257,7 +257,7 @@ test("side panel restores, searches, renames, moves, and deletes a localized tab
   await tick();
   assert.deepEqual(restoreCalls, [{ type: "RESTORE_TAB_PACK", id: "pack", windowId: 9 }]);
   assert.equal($("#status").textContent, "已打开 1 个标签页 · 跳过 1 个 · 失败 1 个");
-  assert.notEqual(store.laterOnCurrentItem, "pack");
+  assert.notEqual(store.leafMoorCurrentItem, "pack");
   assert.deepEqual(openedTabs, []);
   setRestoreResult({ ok: false, error: "windowUnavailable" });
   click(card().querySelector(".restore-tab-pack"));
@@ -268,14 +268,14 @@ test("side panel restores, searches, renames, moves, and deletes a localized tab
   await tick();
   assert.deepEqual(Array.from(dialogs[0].fields, ({ name }) => name), ["title"]);
   assert.equal(card().querySelector("h2").textContent, "Renamed pack");
-  assert.deepEqual(store.laterOnItems.find(({ id }) => id === "pack").tabs, pack.tabs);
+  assert.deepEqual(store.leafMoorItems.find(({ id }) => id === "pack").tabs, pack.tabs);
 
   const project = card().querySelector(".tab-pack-project");
   project.focus();
   project.value = "later";
   project.dispatchEvent(new window.Event("change", { bubbles: true }));
   await tick();
-  assert.equal(store.laterOnItems.find(({ id }) => id === "pack").projectId, "later");
+  assert.equal(store.leafMoorItems.find(({ id }) => id === "pack").projectId, "later");
   await search("");
   assert.equal(card(), null);
   click($("#projectFilters .project-filter:last-child"));
@@ -283,6 +283,6 @@ test("side panel restores, searches, renames, moves, and deletes a localized tab
   click(card().querySelector(".delete"));
   await tick();
   assert.equal(card(), null);
-  assert.equal(store.laterOnItems.some(({ id }) => id === "pack"), false);
+  assert.equal(store.leafMoorItems.some(({ id }) => id === "pack"), false);
   assert.equal($("#status").textContent, "已删除标签包");
 });

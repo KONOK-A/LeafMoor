@@ -30,7 +30,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -39,17 +39,17 @@ const { document } = window;
 // ── 假的 chrome API ─────────────────────────────────────────
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "摘要一", image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, read: false },
     { id: "i2", title: "文章二", description: "摘要二", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com/2", savedAt: now - 1000, read: true },
     { id: "i3", title: "文章三", description: "摘要三", image: "", favicon: "", source: "c.com", projectId: "work", url: "https://c.com/3", savedAt: now - 2000, read: false }
   ],
   // 「工作」带一个封面：用来验证侧栏项目行左侧显示的是缩略图（图板风格），不是文件夹图标。
-  laterOnProjects: [{ id: "work", name: "工作", createdAt: 1, cover: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }],
-  laterOnActiveProject: "all",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true,
+  leafMoorProjects: [{ id: "work", name: "工作", createdAt: 1, cover: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }],
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true,
 };
 const changeListeners = [];
 const createdTabs = [];
@@ -84,7 +84,7 @@ window.chrome = {
     create: (options) => { createdTabs.push(options); return Promise.resolve({ id: 2 }); }
   },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -122,7 +122,7 @@ window.eval(librarySource);
 
 const projectRows = () => [...document.querySelectorAll("#projectList .project-row")];
 const rowOf = (id) => projectRows().find((row) => row.dataset.id === id);
-const folderByName = (name) => store.laterOnProjects.find((project) => project.name === name);
+const folderByName = (name) => store.leafMoorProjects.find((project) => project.name === name);
 const menuItems = () => [...document.querySelectorAll(".folder-menu .folder-menu-item")];
 // 按名字找菜单项：菜单项会随功能增加，写死下标（menuItems()[1]）会一加功能就错位。
 const menuItem = (label) => menuItems().find((item) => item.textContent === label);
@@ -157,11 +157,11 @@ const cardFolderOptions = () => {
   click(document.querySelector(".lod-root:not([hidden]) .lod-ok"));
   await tick(300);
   const design = folderByName("设计灵感");
-  check("项目真的写进了存储，且名称去了空格", !!design, JSON.stringify(store.laterOnProjects.map((p) => p.name)));
+  check("项目真的写进了存储，且名称去了空格", !!design, JSON.stringify(store.leafMoorProjects.map((p) => p.name)));
   check("侧栏里多出这一行", projectRows().length === 2);
   // 新项目还没有任何封面：缩略图位置退回「项目名首字 + 暖色底」的占位块，不是空白。
   check("没有封面的项目用首字占位缩略图", rowOf(design?.id)?.querySelector(".project-thumb .project-ph")?.textContent === "设", rowOf(design?.id)?.querySelector(".project-thumb")?.innerHTML);
-  check("新建后自动跳到该项目", store.laterOnActiveProject === design?.id && rowOf(design?.id)?.querySelector(".project-nav").classList.contains("active"));
+  check("新建后自动跳到该项目", store.leafMoorActiveProject === design?.id && rowOf(design?.id)?.querySelector(".project-nav").classList.contains("active"));
   check("给了「已新建」的提示", /已新建项目/.test(toastText()), toastText());
   // 回到「等待整理」——新项目是空的，只有切到卡片视图（等待整理 / 某个项目）下拉里才看得到。
   click(document.querySelector('.project-nav[data-project="unfiled"]'));
@@ -177,8 +177,8 @@ const cardFolderOptions = () => {
   duplicateNameInput.value = "工作";
   click(document.querySelector(".lod-root:not([hidden]) .lod-ok"));
   await tick(300);
-  check("重名不会再建一个", store.laterOnProjects.filter((p) => p.name === "工作").length === 1);
-  check("给出同名提示并跳到已有的那个", /已有同名项目/.test(toastText()) && store.laterOnActiveProject === "work", toastText());
+  check("重名不会再建一个", store.leafMoorProjects.filter((p) => p.name === "工作").length === 1);
+  check("给出同名提示并跳到已有的那个", /已有同名项目/.test(toastText()) && store.leafMoorActiveProject === "work", toastText());
 
   console.log("\n── 就地改名 ──");
   dblclick(rowOf("work").querySelector(".project-nav"));
@@ -190,7 +190,7 @@ const cardFolderOptions = () => {
   renameInput.value = "工作资料";
   pressKey(renameInput, "Enter");
   await tick(10);
-  check("回车保存新名字", folderByName("工作资料")?.id === "work", JSON.stringify(store.laterOnProjects.map((p) => p.name)));
+  check("回车保存新名字", folderByName("工作资料")?.id === "work", JSON.stringify(store.leafMoorProjects.map((p) => p.name)));
   check("侧栏文字同步更新", rowOf("work")?.querySelector(".project-name").textContent === "工作资料");
   check("改名结束后输入框消失", !document.querySelector(".project-rename"));
   check("给了「已重命名」的提示", /已重命名/.test(toastText()), toastText());
@@ -203,7 +203,7 @@ const cardFolderOptions = () => {
   escInput.value = "这个名字不要";
   pressKey(escInput, "Escape");
   await tick(10);
-  check("Esc 取消，名字保持不变", store.laterOnProjects.find((p) => p.id === "work").name === "工作资料");
+  check("Esc 取消，名字保持不变", store.leafMoorProjects.find((p) => p.id === "work").name === "工作资料");
   check("Esc 后输入框消失", !document.querySelector(".project-rename"));
 
   console.log("\n── 改名：点到别处自动保存 ──");
@@ -214,7 +214,7 @@ const cardFolderOptions = () => {
   pointerdown(document.querySelector("main"));
   blurInput.blur();
   await tick(10);
-  check("点到别处会把新名字存下来", store.laterOnProjects.find((p) => p.id === "work").name === "工作与灵感");
+  check("点到别处会把新名字存下来", store.leafMoorProjects.find((p) => p.id === "work").name === "工作与灵感");
 
   console.log("\n── 改名：重名被拒绝 ──");
   dblclick(rowOf("work").querySelector(".project-nav"));
@@ -223,7 +223,7 @@ const cardFolderOptions = () => {
   dupInput.value = "设计灵感";
   dupInput.blur();
   await tick(10);
-  check("重名不会被改写", store.laterOnProjects.find((p) => p.id === "work").name === "工作与灵感");
+  check("重名不会被改写", store.leafMoorProjects.find((p) => p.id === "work").name === "工作与灵感");
   check("给出同名提示", /已有同名项目/.test(toastText()), toastText());
 
   console.log("\n── 右键菜单 ──");
@@ -246,7 +246,7 @@ const cardFolderOptions = () => {
   console.log("\n── 删除项目 ──");
   click(rowOf("work").querySelector(".project-nav"));
   await tick(10);
-  check("先选中这个项目", store.laterOnActiveProject === "work", store.laterOnActiveProject);
+  check("先选中这个项目", store.leafMoorActiveProject === "work", store.leafMoorActiveProject);
 
   const dialog = () => document.querySelector(".lod-root:not([hidden])");
   const dialogText = (selector) => dialog()?.querySelector(selector)?.textContent || "";
@@ -282,10 +282,10 @@ const cardFolderOptions = () => {
   await tick(20);
   click(dialog().querySelector(".lod-ok"));
   await tick(300);
-  check("确认后项目被删除", !store.laterOnProjects.some((p) => p.id === "work"));
-  check("删除项目内的两篇，保留待整理资料", store.laterOnItems.length === 1 && store.laterOnItems[0].id === "i2", `${store.laterOnItems.length} 条`);
-  check("已删除项目没有残留收藏", store.laterOnItems.every((item) => item.projectId !== "work"), store.laterOnItems.map((i) => i.projectId).join(","));
-  check("删除后自动切回「全部收藏」", store.laterOnActiveProject === "all", store.laterOnActiveProject);
+  check("确认后项目被删除", !store.leafMoorProjects.some((p) => p.id === "work"));
+  check("删除项目内的两篇，保留待整理资料", store.leafMoorItems.length === 1 && store.leafMoorItems[0].id === "i2", `${store.leafMoorItems.length} 条`);
+  check("已删除项目没有残留收藏", store.leafMoorItems.every((item) => item.projectId !== "work"), store.leafMoorItems.map((i) => i.projectId).join(","));
+  check("删除后自动切回「全部收藏」", store.leafMoorActiveProject === "all", store.leafMoorActiveProject);
   check("侧栏里已经没有这一行", !projectRows().some((row) => row.dataset.id === "work"));
   check("「等待整理」计数同步更新", document.querySelector("#unfiledCount").textContent === "1", document.querySelector("#unfiledCount").textContent);
   check("删除后菜单关闭", !document.querySelector(".folder-menu"));
@@ -297,7 +297,7 @@ const cardFolderOptions = () => {
   check("拖到整行上会高亮", designRow.classList.contains("drop-target"));
   dragEvent(designRow, "drop", dataTransfer);
   await tick(20);
-  check("放下后收藏进入该项目", store.laterOnItems.find((item) => item.id === "i2")?.projectId === design.id, String(store.laterOnItems.find((item) => item.id === "i2")?.projectId));
+  check("放下后收藏进入该项目", store.leafMoorItems.find((item) => item.id === "i2")?.projectId === design.id, String(store.leafMoorItems.find((item) => item.id === "i2")?.projectId));
   check("高亮已经清掉", !designRow.classList.contains("drop-target"));
 
   console.log("\n── 项目行的视觉规矩（静态锁，jsdom 看不出排版）──");

@@ -22,7 +22,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -36,21 +36,21 @@ const item = (id, extra) => ({
   source: "未知", url: `https://example.com/${id}`, savedAt: now, read: false, ...extra
 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     item("a1", { title: "Alpha 深度工作法", projectId: "work" }),
     item("a2", { title: "Beta 不相干", projectId: "work", savedAt: now - 1000 }),
     item("b1", { title: "Gamma 深度工作笔记", projectId: "read", savedAt: now - 2000 }),
     item("u1", { title: "Delta 有深度的思考", projectId: null, savedAt: now - 3000 }),
     item("d1", { title: "Epsilon 深度已完成", projectId: "read", savedAt: now - 4000, status: "done", read: true })
   ],
-  laterOnProjects: [
+  leafMoorProjects: [
     { id: "work", name: "工作", createdAt: 1 },
     { id: "read", name: "阅读", createdAt: 2 }
   ],
-  laterOnActiveProject: "all",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true,
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true,
 };
 
 const changeListeners = [];
@@ -84,7 +84,7 @@ window.chrome = {
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -159,7 +159,7 @@ async function search(word) {
   await search("");
   check("回到「阅读」项目的卡片列表", cardIds().join(",") === "b1,d1", cardIds().join(","));
   check("计数回到项目的说法", /2 篇网页 · 1 篇没看完/.test(countText()), countText());
-  check("侧栏还在「阅读」上", store.laterOnActiveProject === "read", String(store.laterOnActiveProject));
+  check("侧栏还在「阅读」上", store.leafMoorActiveProject === "read", String(store.leafMoorActiveProject));
 
   console.log("\n── 在「等待整理」里搜索也一样 ──");
   click(document.querySelector('.project-nav[data-project="unfiled"]'));

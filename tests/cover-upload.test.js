@@ -80,7 +80,7 @@ async function partDialog() {
   console.log("\n── ① 弹窗里的封面上传区 ──");
   const dom = new JSDOM(
     `<!doctype html><html><head><style>${DIALOG_CSS}</style></head><body></body></html>`,
-    { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://lateron/library.html" }
+    { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://leafmoor/library.html" }
   );
   const { window } = dom;
   const { document } = window;
@@ -94,7 +94,7 @@ async function partDialog() {
 
   // ── 没传 cover 配置：不显示封面区（老的调用方式不受影响）──
   let plain;
-  window.LaterOnDialog.prompt({ title: "只改文字", fields: [{ name: "title", label: "标题", value: "A" }] })
+  window.LeafMoorDialog.prompt({ title: "只改文字", fields: [{ name: "title", label: "标题", value: "A" }] })
     .then((value) => { plain = value; });
   await tick();
   check("不传 cover 时不显示封面区", visible().querySelector(".lod-cover").hidden === true);
@@ -104,7 +104,7 @@ async function partDialog() {
 
   // ── 有封面：显示预览 ──
   let withCover;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑收藏",
     fields: [{ name: "title", label: "标题", value: "A" }],
     cover: { name: "cover", label: "封面", value: "https://site.com/a.jpg" }
@@ -121,7 +121,7 @@ async function partDialog() {
 
   // ── 上传一张 1600×900 的图 ──
   let uploaded;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑收藏",
     fields: [{ name: "title", label: "标题", value: "A" }],
     cover: { name: "cover", label: "封面", value: "" }
@@ -147,7 +147,7 @@ async function partDialog() {
 
   // ── 移除封面 ──
   let removed;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑收藏",
     fields: [{ name: "title", label: "标题", value: "A" }],
     cover: { name: "cover", label: "封面", value: "https://site.com/a.jpg" }
@@ -162,7 +162,7 @@ async function partDialog() {
 
   // ── 取消时不返回任何值 ──
   let cancelled;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑收藏",
     fields: [{ name: "title", label: "标题", value: "A" }],
     cover: { name: "cover", label: "封面", value: "https://site.com/a.jpg" }
@@ -176,7 +176,7 @@ async function partDialog() {
   // 项目图板就是这么用的（项目没设过封面时，显示集合里第一篇的封面）。
   // 这种封面照样要显示出来（不能写「无封面」），但「移除」没有意义 → 按钮先禁用。
   let derived;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑项目",
     fields: [{ name: "name", label: "项目名称", value: "视频创作" }],
     cover: {
@@ -202,7 +202,7 @@ async function partDialog() {
 
   // ── derived 的封面被换掉 / 清掉之后 ──
   let derived2;
-  window.LaterOnDialog.prompt({
+  window.LeafMoorDialog.prompt({
     title: "编辑项目",
     fields: [{ name: "name", label: "项目名称", value: "视频创作" }],
     cover: {
@@ -297,16 +297,16 @@ async function partLibrary() {
     }
   ];
   const store = {
-    laterOnItems: JSON.parse(JSON.stringify(ITEMS)),
-    laterOnProjects: [],
-    laterOnActiveProject: "unfiled",
-    laterOnSettings: {}
+    leafMoorItems: JSON.parse(JSON.stringify(ITEMS)),
+    leafMoorProjects: [],
+    leafMoorActiveProject: "unfiled",
+    leafMoorSettings: {}
   };
 
   const dom = new JSDOM(LIBRARY_HTML, {
     runScripts: "outside-only",
     pretendToBeVisual: true,
-    url: "chrome-extension://lateron/library.html"
+    url: "chrome-extension://leafmoor/library.html"
   });
   const { window } = dom;
   const { document } = window;
@@ -335,7 +335,7 @@ async function partLibrary() {
       create: async () => ({}),
       onCreated: { addListener() {} }
     },
-    runtime: { getURL: (file) => `chrome-extension://lateron/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
+    runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} } },
     windows: { getCurrent: async () => ({ id: 3 }) },
     sidePanel: { open: async () => ({}), close: async () => ({}) }
   };
@@ -367,11 +367,11 @@ async function partLibrary() {
   click(visible().querySelector(".lod-ok"));
   await tick(300);
 
-  let saved = store.laterOnItems.find((entry) => entry.id === "item-1");
+  let saved = store.leafMoorItems.find((entry) => entry.id === "item-1");
   check("移除封面写进了库（image 变空）", saved?.image === "", String(saved?.image).slice(0, 30));
   check("标记为「封面由用户定过」", saved?.imageEdited === true, String(saved?.imageEdited));
   check("卡片上的封面图被撤掉", coverSrc("item-1") === "", coverSrc("item-1"));
-  check("退回 LaterOn 的 Logo 占位", !!card("item-1")?.querySelector(".cover .cover-placeholder"));
+  check("退回 LeafMoor 的 Logo 占位", !!card("item-1")?.querySelector(".cover .cover-placeholder"));
 
   // ── 上传一张自己的图 ──
   click(card("item-1").querySelector(".edit"));
@@ -381,18 +381,18 @@ async function partLibrary() {
   click(visible().querySelector(".lod-ok"));
   await tick(300);
 
-  saved = store.laterOnItems.find((entry) => entry.id === "item-1");
+  saved = store.leafMoorItems.find((entry) => entry.id === "item-1");
   check("条目里只记 local:// 指针，不存 base64 大图", saved?.image === "local://item-1", String(saved?.image).slice(0, 40));
-  check("封面本体存进了单独的 laterOnCovers 键", store.laterOnCovers?.["item-1"] === FAKE_DATA_URL, String(store.laterOnCovers?.["item-1"]).slice(0, 40));
+  check("封面本体存进了单独的 leafMoorCovers 键", store.leafMoorCovers?.["item-1"] === FAKE_DATA_URL, String(store.leafMoorCovers?.["item-1"]).slice(0, 40));
   check("卡片立刻显示新封面（不用刷新页面）", coverSrc("item-1") === FAKE_DATA_URL, coverSrc("item-1").slice(0, 40));
 
   // ── 没动封面就保存：不该写库 ──
-  const before = JSON.stringify(store.laterOnItems);
+  const before = JSON.stringify(store.leafMoorItems);
   click(card("item-1").querySelector(".edit"));
   await tick();
   click(visible().querySelector(".lod-ok"));
   await tick(300);
-  check("没改任何东西就保存 → 不写库", JSON.stringify(store.laterOnItems) === before);
+  check("没改任何东西就保存 → 不写库", JSON.stringify(store.leafMoorItems) === before);
   check("会提示「没有改动」", /没有改动/.test(document.querySelector("#toast").textContent), document.querySelector("#toast").textContent);
 }
 

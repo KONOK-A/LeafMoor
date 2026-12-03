@@ -10,8 +10,8 @@ const { eventually, launchBrowser, send, stopWorker } = require("./ai-browser-sm
 
 const publicHost = "reading.example.com";
 const excludedHost = "excluded.example.com";
-const modelKey = "lateron-writing-fake-provider-key";
-const sessionCookie = "lateron_smoke_session=fictional-browser-login";
+const modelKey = "leafmoor-writing-fake-provider-key";
+const sessionCookie = "leafmoor_smoke_session=fictional-browser-login";
 const privateCanary = "PRIVATE-ARTICLE-CANARY";
 const hiddenCanary = "HIDDEN-ARTICLE-CANARY";
 const project = "Engineering";
@@ -56,11 +56,12 @@ const xPosts = {
   xAutoHistory: { id: "1928000000000000006", text: "The observatory moved its open night.", public: true },
   xEditorHistory: { id: "1928000000000000007", text: "The museum extended its opening hours.", public: true }
 };
-const xAuthor = "lateron_fixture";
+const xAuthor = "leafmoor_test";
 const xReply = "UNRELATED-POST-CANARY";
 const xHidden = "HIDDEN-POST-CANARY";
 const xDate = "2025-05-29T09:00:00.000Z";
 const xUrl = (key) => `https://${xPosts[key].host || "x.com"}/${xAuthor}/status/${xPosts[key].id}?s=20`;
+assert.match(xAuthor, /^[a-z0-9_]{1,15}$/i, "the fixture must use a valid X handle");
 const bodyMarker = (key) => `ARTICLE-BODY-${key}`;
 const draft = (key) => ({
   title: `Reliable services: ${key}`,
@@ -102,7 +103,7 @@ function articleHtml(key, body) {
 function postHtml(key) {
   const { text, quote } = xPosts[key];
   const post = (url, body, quoted) => `<article data-testid="tweet">
-    <div data-testid="User-Name"><a href="/${xAuthor}">LaterOn Fixture</a></div>
+    <div data-testid="User-Name"><a href="/${xAuthor}">LeafMoor Fixture</a></div>
     <a href="${url}"><time datetime="${xDate}">May 29</time></a>
     <div data-testid="tweetText">${body}<span hidden>${xHidden}</span></div>
     ${quoted ? `<div data-testid="quoteTweet" role="link" tabindex="0">
@@ -132,9 +133,9 @@ async function routeXPosts(context) {
     if (!key || !xPosts[key].public) return route.fulfill({ status: 404 });
     const canonical = `https://x.com/${xAuthor}/status/${xPosts[key].id}`;
     await route.fulfill({ json: {
-      url: canonical, author_name: "LaterOn Fixture", author_url: `https://x.com/${xAuthor}`,
+      url: canonical, author_name: "LeafMoor Fixture", author_url: `https://x.com/${xAuthor}`,
       provider_name: "X", type: "rich", version: "1.0",
-      html: `<blockquote class="twitter-tweet"><p>${xPosts[key].text}</p>— LaterOn Fixture (@${xAuthor}) <a href="${canonical}">May 29, 2025</a></blockquote>`
+      html: `<blockquote class="twitter-tweet"><p>${xPosts[key].text}</p>— LeafMoor Fixture (@${xAuthor}) <a href="${canonical}">May 29, 2025</a></blockquote>`
     } });
   });
   return lookups;
@@ -180,7 +181,7 @@ async function startModel() {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      assert.equal(input.model, "lateron-fake-writing-model");
+      assert.equal(input.model, "leafmoor-fake-writing-model");
       const payload = JSON.parse(input.messages.find(({ role }) => role === "user").content);
       const key = Object.keys(fixtures).find((key) => {
         const { title, manualTitle } = fixtures[key];
@@ -238,7 +239,7 @@ async function smoke({ context, worker, id }, articles, model) {
   const configureAI = (config) => send(ai, "AI_CONFIG_UPDATE", { config });
   const currentConfig = async () => (await send(ai, "AI_CONFIG_GET")).config;
   const store = () => library.evaluate(() => chrome.storage.local.get(null));
-  const matches = async (key) => (await store()).laterOnItems?.filter(({ url }) => url?.split("?", 1)[0] === articles.url(key)) || [];
+  const matches = async (key) => (await store()).leafMoorItems?.filter(({ url }) => url?.split("?", 1)[0] === articles.url(key)) || [];
   const item = async (key) => (await matches(key))[0];
   const saved = (key) => eventually(`saved ${key}`, () => item(key), 10000);
   const seen = (key) => model.requests.filter((request) => request.key === key).map(({ payload }) => payload);
@@ -281,8 +282,13 @@ async function smoke({ context, worker, id }, articles, model) {
   } });
   const card = (itemId) => library.locator(`.card[data-id="${itemId}"]`);
   const edit = async (itemId) => {
+    // A settings or source tab may still be active. Reveal the button in the
+    // foreground before hovering so a scroll during the click cannot lose hover.
+    await library.bringToFront();
+    const button = card(itemId).locator(".edit");
+    await button.scrollIntoViewIfNeeded();
     await card(itemId).hover();
-    await card(itemId).locator(".edit").click();
+    await button.click();
   };
   const writingAction = (action, field) => library.locator(`.lod-writing [data-writing-action="${action}"]${field ? `[data-writing-field="${field}"]` : ""}`);
   const editorField = (field) => library.locator(`.lod-root [data-field="${field}"]`);
@@ -308,7 +314,7 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.equal(await template.inputValue(), "deepseek");
   await template.selectOption("");
   await ai.locator("#aiProfileName").fill("Local writing smoke profile");
-  await ai.locator("#aiProfileModel").fill("lateron-fake-writing-model");
+  await ai.locator("#aiProfileModel").fill("leafmoor-fake-writing-model");
   await ai.locator("#aiProfileEndpoint").fill(model.endpoint);
   await ai.locator("#aiProfileKey").fill(modelKey);
   const connectAuto = ai.locator("#aiConnectAuto");
@@ -341,7 +347,7 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.equal((await configureAI({ writingLanguage: "en", autoApply: true, bodyDomains: [], excludedDomains: [excludedHost] })).ok, true);
 
   await context.addCookies([
-    { name: "lateron_smoke_session", value: "fictional-browser-login", url: articles.url("combined") }
+    { name: "leafmoor_smoke_session", value: "fictional-browser-login", url: articles.url("combined") }
   ]);
   const noCandidatesPage = await openFixture("noCandidates");
   await saveFromPanel(noCandidatesPage);
@@ -452,8 +458,8 @@ async function smoke({ context, worker, id }, articles, model) {
     source: publicHost, projectId: manualId, read: false
   }));
   await library.evaluate(async (entries) => {
-    const { laterOnItems } = await chrome.storage.local.get("laterOnItems");
-    await chrome.storage.local.set({ laterOnItems: [...laterOnItems, ...entries] });
+    const { leafMoorItems } = await chrome.storage.local.get("leafMoorItems");
+    await chrome.storage.local.set({ leafMoorItems: [...leafMoorItems, ...entries] });
   }, entries);
   assert.equal((await configureAI({ bodyDomains: [] })).ok, true);
   const pastedMarker = "PASTED-EXCERPT";
@@ -567,8 +573,8 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
     url: articles.url("quickBatchSparse"), source: publicHost, projectId: manualId, status: "unread", savedAt: Date.now()
   };
   await library.evaluate(async (entry) => {
-    const { laterOnItems } = await chrome.storage.local.get("laterOnItems");
-    await chrome.storage.local.set({ laterOnItems: [...laterOnItems, entry] });
+    const { leafMoorItems } = await chrome.storage.local.get("leafMoorItems");
+    await chrome.storage.local.set({ leafMoorItems: [...leafMoorItems, entry] });
   }, saved.quickBatchSparse);
   for (const [key, projectId] of Object.entries({ defaultOff: engineeringId, quickPanel: manualId, ...batchProjects })) {
     if (saved[key].projectId === projectId) continue;
@@ -863,11 +869,11 @@ async function smokeClosedArticles({ library, context, origin, articles, model, 
     const preview = async (key) => {
       const { id: itemId } = await item(key);
       const expected = await library.evaluate(async (id) => {
-        const { laterOnItems, laterOnCollectionGeneration } = await chrome.storage.local.get(["laterOnItems", "laterOnCollectionGeneration"]);
-        const page = laterOnItems.find((entry) => entry.id === id);
+        const { leafMoorItems, leafMoorCollectionGeneration } = await chrome.storage.local.get(["leafMoorItems", "leafMoorCollectionGeneration"]);
+        const page = leafMoorItems.find((entry) => entry.id === id);
         return {
           url: page.url, source: page.source, kind: page.kind, savedAt: page.savedAt,
-          ...window.LaterOnWriting.snapshot(page), generation: laterOnCollectionGeneration ?? 0
+          ...window.LeafMoorWriting.snapshot(page), generation: leafMoorCollectionGeneration ?? 0
         };
       }, itemId);
       return send(library, "AI_WRITE_PREVIEW", { itemId, expected });
@@ -908,10 +914,10 @@ async function smokeClosedArticles({ library, context, origin, articles, model, 
 
 async function smokeXPosts({ context, open, library, ai, model, configureAI, currentConfig, saveFromPanel, openWindowPicker, edit, writingAction, card, seen }) {
   const lookups = await routeXPosts(context);
-  await context.addCookies([{ name: "lateron_smoke_session", value: "fictional-browser-login", url: "https://publish.x.com" }]);
+  await context.addCookies([{ name: "leafmoor_smoke_session", value: "fictional-browser-login", url: "https://publish.x.com" }]);
   const item = (key) => library.evaluate(async (url) => {
-    const { laterOnItems } = await chrome.storage.local.get("laterOnItems");
-    return laterOnItems.find((item) => item.url?.split("?")[0] === url.split("?")[0]);
+    const { leafMoorItems } = await chrome.storage.local.get("leafMoorItems");
+    return leafMoorItems.find((item) => item.url?.split("?")[0] === url.split("?")[0]);
   }, xUrl(key));
   const saved = (key) => eventually(`saved X item ${key}`, () => item(key));
   const cardFor = async (key) => card((await saved(key)).id);
@@ -961,8 +967,8 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
 
   const historyKeys = ["xLocalHistory", "xPublicHistory", "xUnavailable", "xAutoHistory", "xEditorHistory"];
   await library.evaluate(async (entries) => {
-    const { laterOnItems } = await chrome.storage.local.get("laterOnItems");
-    await chrome.storage.local.set({ laterOnItems: [...laterOnItems, ...entries] });
+    const { leafMoorItems } = await chrome.storage.local.get("leafMoorItems");
+    await chrome.storage.local.set({ leafMoorItems: [...leafMoorItems, ...entries] });
   }, historyKeys.map((key) => ({ id: key, url: xUrl(key), title: "X", description: "", source: xPosts[key].host || "x.com",
     projectId: null, status: "unread", read: false, savedAt: Date.now() })));
   const localHistory = await open(xUrl("xLocalHistory"));
@@ -1011,7 +1017,7 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   assert.equal(count(), baseline);
   await closeEditor();
   await ai.evaluate(() => new Promise((resolve, reject) => {
-    const openConfig = indexedDB.open("LaterOnAI", 1);
+    const openConfig = indexedDB.open("LeafMoorAI", 1);
     openConfig.onerror = () => reject(openConfig.error);
     openConfig.onsuccess = () => {
       const database = openConfig.result;
@@ -1106,7 +1112,7 @@ async function run() {
   const [, , archive, browser = "msedge"] = process.argv;
   if (!archive) throw new Error("Usage: node tests/ai-writing-browser-smoke.cjs <release.zip> [msedge | chrome | path/to/chrome-for-testing]");
   const tempRoot = fs.realpathSync(os.tmpdir());
-  const temp = fs.mkdtempSync(path.join(tempRoot, "lateron-writing-browser-"));
+  const temp = fs.mkdtempSync(path.join(tempRoot, "leafmoor-writing-browser-"));
   const extension = path.join(temp, "extension");
   let articles;
   let model;
@@ -1130,7 +1136,7 @@ async function run() {
     try { await session?.close(); } finally {
       await Promise.all([articles?.close(), model?.close()]);
       const resolved = fs.realpathSync(temp);
-      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("lateron-writing-browser-")) {
+      if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("leafmoor-writing-browser-")) {
         fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
       }
     }

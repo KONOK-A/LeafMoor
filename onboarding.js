@@ -1,9 +1,10 @@
 (function () {
   "use strict";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 
-  const SEEN_KEY = "laterOnOnboardingSeen";
+  const SEEN_KEY = "leafMoorOnboardingSeen";
 
-  const t = (key, vars) => window.LaterOnI18n?.t(key, vars) || key;
+  const t = (key, vars) => window.LeafMoorI18n?.t(key, vars) || key;
 
   function shouldForceOpen() {
     try { return new URLSearchParams(window.location.search).get("guide") === "1"; }
@@ -11,7 +12,7 @@
   }
 
   async function markSeen() {
-    try { await chrome.storage.local.set({ [SEEN_KEY]: true }); } catch {}
+    try { await localStore.set({ [SEEN_KEY]: true }); } catch {}
   }
 
   function open() {
@@ -29,7 +30,7 @@
     root.innerHTML = `
       <div class="lon-guide-backdrop"></div>
       <section class="lon-guide-card" role="dialog" aria-modal="true" aria-labelledby="lon-guide-title" tabindex="-1">
-        <div class="lon-guide-brand"><img src="icon128.png" alt="" />LaterOn</div>
+        <div class="lon-guide-brand"><img src="icon128.png" alt="" />LeafMoor</div>
         <div class="lon-guide-progress" aria-hidden="true"></div>
         <div class="lon-guide-page">
           <div class="lon-guide-icon" aria-hidden="true"></div>
@@ -95,13 +96,13 @@
   }
 
   async function init() {
-    await window.LaterOnI18n?.ready;
+    await window.LeafMoorI18n?.ready;
     let seen = false;
-    try { seen = !!(await chrome.storage.local.get(SEEN_KEY))[SEEN_KEY]; } catch {}
+    try { seen = !!(await localStore.get(SEEN_KEY))[SEEN_KEY]; } catch {}
     if (!seen || shouldForceOpen()) window.setTimeout(open, 220);
   }
 
-  window.LaterOnOnboarding = { open, markSeen };
+  window.LeafMoorOnboarding = { open, markSeen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 })();

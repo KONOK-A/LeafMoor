@@ -47,9 +47,9 @@ function harness({ indexedDB = fakeIndexedDB(), failStorage = false, shortTimeou
   vm.runInContext(siteSources, context);
   vm.runInContext(xPostSource, context);
   vm.runInContext(source, context);
-  const model = context.LaterOnAIModel;
+  const model = context.LeafMoorAIModel;
   const send = (type, payload) => model.handleSettings({ type, ...payload });
-  return { model, xPost: context.LaterOnX, calls, send, indexedDB, mockFetch: response => { fixtureFetch = response; } };
+  return { model, xPost: context.LeafMoorX, calls, send, indexedDB, mockFetch: response => { fixtureFetch = response; } };
 }
 
 async function activate(h, profile = fixtureProfile, patch = {}) {
@@ -896,7 +896,7 @@ test("settings isolate persisted keys, require a synthetic test, and invalidate 
   assert.equal(saved.config.profiles[0].endpoint, "https://provider.example.com/v1");
   assert.equal(JSON.stringify(saved).includes(fixtureProfile.key), false);
   assert.equal(h.indexedDB.records.get("current").profiles[0].key, fixtureProfile.key);
-  assert.deepEqual([...h.indexedDB.names], ["LaterOnAI"]);
+  assert.deepEqual([...h.indexedDB.names], ["LeafMoorAI"]);
   assert.deepEqual(plain(await h.send("AI_CONFIG_UPDATE", { config: { activeId: saved.id } })),
     { ok: false, error: "PROFILE_UNTESTED" });
 

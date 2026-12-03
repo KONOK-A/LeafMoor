@@ -10,13 +10,13 @@ function extractPageMetadataForShortcut() {
     }
   };
   const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
-  const cleaner = globalThis.LaterOnPageContent;
+  const cleaner = globalThis.LeafMoorPageContent;
   const meaningfulSummary = value => cleaner?.cleanDescription(value) ?? value;
   const ignored = node => cleaner?.ignored(node) === true;
   const usableSummary = (text) => !!text && !/^(暂无摘要|no summary)[.!。！]?$/i.test(squeeze(text));
 
   const host = location.hostname.replace(/^www\./, "");
-  const site = globalThis.LaterOnSites?.match(location.href);
+  const site = globalThis.LeafMoorSites?.match(location.href);
   if (site?.adapter.metadata) {
     const { title, description, image, body } = site.adapter.metadata(document, location.href);
     const publicRepo = site.name === "github" && meta('meta[name="octolytics-dimension-repository_public"]') === "true";
@@ -332,7 +332,7 @@ function extractPageMetadataForShortcut() {
   const biliVideo = site?.name === "bilibili";
   const allowBodyDescription = !isDouyin && !biliVideo;
   let description = biliVideo
-    ? globalThis.LaterOnBili.descriptionFromDocument(document, location.href)
+    ? globalThis.LeafMoorBili.descriptionFromDocument(document, location.href)
     : metaDescriptions.find(usableSummary) || "";
   if (!description && allowBodyDescription) {
     const scope = document.querySelector("main article, article, main, [role='main']") || document.body;
@@ -532,10 +532,10 @@ function extractPageMetadataForShortcut() {
 
   const headline = headlineFromDom() || headlineFromClass();
   // On multi-part Bilibili pages the main heading often names the whole series.
-  const part = biliVideo && globalThis.LaterOnBili.video(location.href);
+  const part = biliVideo && globalThis.LeafMoorBili.video(location.href);
   const sharedUrl = meta('meta[property="og:url"]') || document.querySelector('link[rel="canonical"]')?.href;
-  const partTitle = part?.part > 1 && (!sharedUrl || globalThis.LaterOnBili.video(absolute(sharedUrl))?.key === part.key)
-    ? globalThis.LaterOnBili.cleanTitle(meta('meta[property="og:title"]') || document.title) : "";
+  const partTitle = part?.part > 1 && (!sharedUrl || globalThis.LeafMoorBili.video(absolute(sharedUrl))?.key === part.key)
+    ? globalThis.LeafMoorBili.cleanTitle(meta('meta[property="og:title"]') || document.title) : "";
   // 抖音的文案（h1）常常很长——带一堆话题标签和 @提及，卡片上放不下，
   // 所以给它单独限长到 140 字并加省略号。先剥后缀、再截断，避免把「 - 抖音」切一半留着。
   const clipTitle = (text, max) => (max && text.length > max ? `${text.slice(0, max).trim()}…` : text);

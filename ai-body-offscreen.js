@@ -50,15 +50,15 @@
   }
 
   function readArticle(source, deadline, visible) {
-    const text = globalThis.__laterOnReadArticle(source, MAX_ARTICLE_CHARS, deadline, visible);
+    const text = globalThis.__leafMoorReadArticle(source, MAX_ARTICLE_CHARS, deadline, visible);
     return !SHELL_TEXT.test(text) && Date.now() < deadline ? text : "";
   }
 
   function readSiteArticle(source, url, deadline, visible) {
-    const github = globalThis.LaterOnGitHub;
+    const github = globalThis.LeafMoorGitHub;
     const text = github?.kind(url)
       ? github.publicBody(source, url, visible)
-      : globalThis.LaterOnSites.readBody(source, url, MAX_ARTICLE_CHARS);
+      : globalThis.LeafMoorSites.readBody(source, url, MAX_ARTICLE_CHARS);
     return Date.now() < deadline ? text : "";
   }
 
@@ -69,7 +69,7 @@
     const bitmap = await createImageBitmap(blob);
     try {
       if (Date.now() >= deadline) return "";
-      const image = await globalThis.LaterOnPageContent.encodeImage(bitmap, bitmap.width, bitmap.height, maxBytes);
+      const image = await globalThis.LeafMoorPageContent.encodeImage(bitmap, bitmap.width, bitmap.height, maxBytes);
       return Date.now() < deadline ? image : "";
     } finally {
       bitmap.close();
@@ -82,14 +82,14 @@
     const { type, html, fragment, deadline } = event.data || {};
     let result = "";
     try {
-      if (type === "lateron-compress-image" && Number.isFinite(deadline) && Date.now() < deadline) {
+      if (type === "leafmoor-compress-image" && Number.isFinite(deadline) && Date.now() < deadline) {
         result = await compressImage(event.data.blob, event.data.maxBytes, deadline);
-      } else if (type === "lateron-x-embed" && Number.isFinite(deadline) && Date.now() < deadline) {
+      } else if (type === "leafmoor-x-embed" && Number.isFinite(deadline) && Date.now() < deadline) {
         const { data, url } = event.data;
-        result = globalThis.LaterOnX.fromEmbed(data, url);
+        result = globalThis.LeafMoorX.fromEmbed(data, url);
       } else if (typeof html === "string" && html.length <= MAX_HTML_CHARS && Number.isFinite(deadline) && Date.now() < deadline) {
-        const article = type === "lateron-anonymous-article" && typeof fragment === "string" && fragment.length <= 192;
-        const site = type === "lateron-site-article";
+        const article = type === "leafmoor-anonymous-article" && typeof fragment === "string" && fragment.length <= 192;
+        const site = type === "leafmoor-site-article";
         if (article || site) {
           // This document has no browsing context. Readability reads a second, sanitized copy.
           const source = new DOMParser().parseFromString(html, "text/html");
@@ -98,11 +98,11 @@
           if (hasFragment && !isAccessPage(source)) {
             const pageUrl = event.data.pageUrl;
             const includeImages = event.data.includeImages === true && typeof pageUrl === "string" && /^https?:\/\//i.test(pageUrl);
-            const visible = (article || includeImages || globalThis.LaterOnGitHub?.kind(event.data.url))
+            const visible = (article || includeImages || globalThis.LeafMoorGitHub?.kind(event.data.url))
               ? visibilityCheck(source, deadline) : undefined;
             const text = article ? readArticle(source, deadline, visible) : readSiteArticle(source, event.data.url, deadline, visible);
             result = includeImages && Date.now() < deadline
-              ? { text, imageCandidates: globalThis.LaterOnPageContent.images(source, pageUrl, "", visible) } : text;
+              ? { text, imageCandidates: globalThis.LeafMoorPageContent.images(source, pageUrl, "", visible) } : text;
           }
         }
       }

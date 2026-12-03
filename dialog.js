@@ -1,9 +1,9 @@
 // 共享的自定义弹窗：取代浏览器原生 confirm / alert，视觉与「选项目」浮层一致。
 // 页面需引入 dialog.css + dialog.js，然后：
-//   const ok = await LaterOnDialog.confirm({ title: "删除项目？", message: "…", tone: "danger", confirmText: "删除" });
-//   await LaterOnDialog.alert({ title: "已清空所有收藏", message: "…", tone: "success" });
+//   const ok = await LeafMoorDialog.confirm({ title: "删除项目？", message: "…", tone: "danger", confirmText: "删除" });
+//   await LeafMoorDialog.alert({ title: "已清空所有收藏", message: "…", tone: "success" });
 //   // 带输入框的（改标题 / 摘要就用的这个）：
-//   const result = await LaterOnDialog.prompt({
+//   const result = await LeafMoorDialog.prompt({
 //     title: "编辑收藏信息",
 //     fields: [
 //       { name: "title", label: "标题", value: "原标题" },
@@ -12,7 +12,7 @@
 //   });
 //   if (result.ok) save(result.values.title, result.values.description);
 //   // 额外加一块「封面上传」（选本地图片，自动压缩后作为该字段的值返回）：
-//   const result = await LaterOnDialog.prompt({
+//   const result = await LeafMoorDialog.prompt({
 //     title: "编辑收藏信息",
 //     fields: [ … ],
 //     cover: { name: "cover", label: "封面", value: item.image || "" }
@@ -21,7 +21,7 @@
 //   // 如果传入的 value 不是「用户自己的封面」而是按内容自动取的一张（项目图板就是这样），
 //   // 传 cover.derived = true：移除按钮会先禁用（没有自定义封面可移除），上传后自动放开。
 //   // 图板的「封面组合」再传 candidates + picks：
-//   const result = await LaterOnDialog.prompt({
+//   const result = await LeafMoorDialog.prompt({
 //     title: "编辑项目",
 //     cover: {
 //       name: "cover", label: "封面", value: 当前在用的那张, candidates: [{ id, src, title }],
@@ -30,11 +30,11 @@
 //   });
 //   // result.values.coverPick 是有序的收藏 id 数组（[] = 全部取消，回到按内容自动拼封面）。
 //   // 没传 candidates（或备选都不合法）时不会出现这个键，调用方据此保持原值。
-// 也支持字符串简写：LaterOnDialog.confirm("确定删除吗？")
+// 也支持字符串简写：LeafMoorDialog.confirm("确定删除吗？")
 // 交互：回车确认（多行输入框里 ⌘/Ctrl + 回车）、Esc 取消、点遮罩取消；
 // 同一时刻只显示一个弹窗（自动排队，不会互相叠加）。
 (function () {
-  const t = (key, vars) => window.LaterOnI18n?.t(key, vars) || key;
+  const t = (key, vars) => window.LeafMoorI18n?.t(key, vars) || key;
   const ICONS = {
     question: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.9 2.9 0 0 1 5.6 1c0 1.9-2.9 2.3-2.9 4.2M12 17.2h.01"/></svg>',
     danger: '<svg viewBox="0 0 24 24"><path d="M10.3 3.9 2.5 17.4A2 2 0 0 0 4.2 20.4h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9.4v4.4M12 17h.01"/></svg>',
@@ -674,7 +674,7 @@
     }));
   }
 
-  window.LaterOnDialog = {
+  window.LeafMoorDialog = {
     confirm: (input) => open(normalize(input, { tone: "question" })),
     alert: (input) => open(normalize(input, { tone: "info", cancelable: false, confirmText: t("gotIt") })),
     // 带输入框的弹窗。返回 { ok, values }：ok 表示点了确认，values 是 { 字段名: 内容 }。

@@ -29,7 +29,7 @@
 
   const english = () => document.documentElement.lang.toLowerCase().startsWith("en");
   const t = key => copy[key]?.[english() ? 1 : 0] || "";
-  const send = (type, payload) => window.LaterOnAIReview.send(type, payload);
+  const send = (type, payload) => window.LeafMoorAIReview.send(type, payload);
 
   function make(tag, className, text) {
     const element = document.createElement(tag);
@@ -52,7 +52,7 @@
       SEEK_FAILED: "seekFailed", SEEK_UNAVAILABLE: "seekFailed"
     }[result?.code];
     return key ? t(key) : result?.code
-      ? window.LaterOnAIReview?.writingError(result.code) || t(defaultKey) : t(defaultKey);
+      ? window.LeafMoorAIReview?.writingError(result.code) || t(defaultKey) : t(defaultKey);
   }
 
   function formatTime(seconds) {
@@ -76,8 +76,8 @@
     if (present?.itemId === item.id && present.generation === generation && present.url === item.url &&
         present.summaryId === item.videoSummaryId) return;
     unmount(host);
-    if ((item.kind === "tabs" || !window.LaterOnAIReview?.send) ||
-        !(window.LaterOnYouTube?.videoId(item.url) || window.LaterOnBili?.videoId(item.url))) {
+    if ((item.kind === "tabs" || !window.LeafMoorAIReview?.send) ||
+        !(window.LeafMoorYouTube?.videoId(item.url) || window.LeafMoorBili?.videoId(item.url))) {
       host.hidden = true;
       return;
     }
@@ -255,5 +255,5 @@
     void load();
   }
 
-  window.LaterOnDeepUI = { mount, unmount };
+  window.LeafMoorDeepUI = { mount, unmount };
 })();

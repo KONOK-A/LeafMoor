@@ -23,7 +23,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/sidepanel.html",
+  url: "chrome-extension://leafmoor/sidepanel.html",
   virtualConsole
 });
 const { window } = dom;
@@ -35,21 +35,21 @@ const item = (id, extra) => ({
   source: "未知", url: `https://example.com/${id}`, savedAt: now, read: false, ...extra
 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     item("a1", { title: "Alpha 深度工作法", projectId: "work", source: "Zebra" }),
     item("a2", { title: "Beta 不相干", projectId: "work", savedAt: now - 1000, source: "Acorn" }),
     item("b1", { title: "Gamma 深度工作笔记", projectId: "read", savedAt: now - 2000 }),
     item("u1", { title: "Delta 有深度的思考", projectId: null, savedAt: now - 3000 }),
     item("d1", { title: "Epsilon 深度已完成", projectId: "read", savedAt: now - 4000, status: "done", read: true })
   ],
-  laterOnProjects: [
+  leafMoorProjects: [
     { id: "work", name: "工作", createdAt: 1 },
     { id: "read", name: "阅读", createdAt: 2 }
   ],
-  laterOnActiveProject: "work",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true,
+  leafMoorActiveProject: "work",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true,
 };
 
 const changeListeners = [];
@@ -85,7 +85,7 @@ window.chrome = {
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ok: false, ready: true }),
     onMessage: { addListener() {} }
   }
@@ -145,7 +145,7 @@ window.eval(sidepanelSource);
   check("按完整网址跨项目搜索", ids().join(",") === "b1");
   await search("");
   for (const [mode, expected] of [["oldest", "a2,a1"], ["newest", "a1,a2"], ["source", "a2,a1"]]) {
-    await window.chrome.storage.local.set({ laterOnSettings: { defaultSort: mode } });
+    await window.chrome.storage.local.set({ leafMoorSettings: { defaultSort: mode } });
     await tick();
     const order = [...document.querySelectorAll("#items .item")].map(el => el.dataset.id).join(",");
     check(`共享排序 ${mode} 生效`, order === expected, order);

@@ -21,7 +21,7 @@ virtualConsole.on("jsdomError", (error) => errors.push(String(error?.message || 
 
 const dom = new JSDOM(
   `<!doctype html><html><head><style>${dialogCss}</style></head><body><button id="other">页面上的其它按钮</button></body></html>`,
-  { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://lateron/library.html", virtualConsole }
+  { runScripts: "outside-only", pretendToBeVisual: true, url: "chrome-extension://leafmoor/library.html", virtualConsole }
 );
 const { window } = dom;
 const { document } = window;
@@ -48,11 +48,11 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
 (async () => {
   console.log("── 懒创建 ──");
   check("还没用就先不往页面塞东西", !document.querySelector(".lod-root"));
-  check("导出了 confirm / alert 两个方法", typeof window.LaterOnDialog?.confirm === "function" && typeof window.LaterOnDialog?.alert === "function");
+  check("导出了 confirm / alert 两个方法", typeof window.LeafMoorDialog?.confirm === "function" && typeof window.LeafMoorDialog?.alert === "function");
 
   console.log("\n── 普通确认框 ──");
   let answer;
-  const first = window.LaterOnDialog.confirm({ title: "删除项目「工作」？", message: "里面的 2 篇收藏会移到「等待整理」。", confirmText: "删除项目" });
+  const first = window.LeafMoorDialog.confirm({ title: "删除项目「工作」？", message: "里面的 2 篇收藏会移到「等待整理」。", confirmText: "删除项目" });
   first.then((value) => { answer = value; });
   await tick();
   check("弹窗出现在页面上", !!visible());
@@ -70,7 +70,7 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
   check("收起来用的是「隐藏」而不是「禁用按钮」，下次还能正常用", document.querySelector(".lod-root").hidden === true && document.querySelector(".lod-root .lod-ok").disabled === false);
 
   console.log("\n── 危险操作主题 ──");
-  const dangerPromise = window.LaterOnDialog.confirm({ tone: "danger", title: "清空所有收藏？", message: "此操作无法撤销。", confirmText: "全部清空" });
+  const dangerPromise = window.LeafMoorDialog.confirm({ tone: "danger", title: "清空所有收藏？", message: "此操作无法撤销。", confirmText: "全部清空" });
   await tick();
   check("标成了危险主题", visible()?.dataset.tone === "danger", visible()?.dataset.tone);
   check("图标换成了警示三角", /M10.3 3.9/.test(visible().querySelector(".lod-icon").innerHTML));
@@ -79,27 +79,27 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
   check("点取消 → false", (await dangerPromise) === false);
 
   console.log("\n── 键盘操作 ──");
-  const escPromise = window.LaterOnDialog.confirm({ title: "按 Esc 试试" });
+  const escPromise = window.LeafMoorDialog.confirm({ title: "按 Esc 试试" });
   await tick();
   pressKey(visible(), "Escape");
   await tick(300);
   check("按 Esc → false", (await escPromise) === false);
 
-  const enterPromise = window.LaterOnDialog.confirm({ title: "按回车试试" });
+  const enterPromise = window.LeafMoorDialog.confirm({ title: "按回车试试" });
   await tick();
   pressKey(visible(), "Enter");
   await tick(300);
   check("按回车 → true", (await enterPromise) === true);
 
   console.log("\n── 点遮罩取消 ──");
-  const backdropPromise = window.LaterOnDialog.confirm({ title: "点背景试试" });
+  const backdropPromise = window.LeafMoorDialog.confirm({ title: "点背景试试" });
   await tick();
   click(visible().querySelector(".lod-backdrop"));
   await tick(300);
   check("点背景 → false", (await backdropPromise) === false);
 
   console.log("\n── 只告知、不需要选择的提示框 ──");
-  const infoPromise = window.LaterOnDialog.alert({ tone: "success", title: "导入完成", message: "当前共 12 篇收藏。" });
+  const infoPromise = window.LeafMoorDialog.alert({ tone: "success", title: "导入完成", message: "当前共 12 篇收藏。" });
   await tick();
   check("只有一个按钮，取消键被藏起来", visible().querySelector(".lod-cancel").hidden === true && !visible().querySelector(".lod-ok").hidden);
   check("按钮文案是「知道了」", text(".lod-ok") === "知道了", text(".lod-ok"));
@@ -115,8 +115,8 @@ const text = (selector) => visible()?.querySelector(selector)?.textContent || ""
 
   console.log("\n── 同时弹两个：排队而不是叠加 ──");
   let valueA, valueB;
-  window.LaterOnDialog.confirm({ title: "第一个", message: "A" }).then((v) => { valueA = v; });
-  window.LaterOnDialog.confirm({ title: "第二个", message: "B" }).then((v) => { valueB = v; });
+  window.LeafMoorDialog.confirm({ title: "第一个", message: "A" }).then((v) => { valueA = v; });
+  window.LeafMoorDialog.confirm({ title: "第二个", message: "B" }).then((v) => { valueB = v; });
   await tick(40);
   check("页面上只有一个弹窗", document.querySelectorAll(".lod-root").length === 1, `${document.querySelectorAll(".lod-root").length} 个`);
   check("先显示第一个", text(".lod-title") === "第一个", text(".lod-title"));

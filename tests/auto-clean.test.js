@@ -16,7 +16,7 @@ function check(label, ok, extra = "") {
 }
 
 const listeners = {};
-const store = { laterOnSettings: { autoCleanDays: 30 } };
+const store = { leafMoorSettings: { autoCleanDays: 30 } };
 const alarms = [];
 const storageReads = [];
 const mockChrome = {
@@ -43,7 +43,7 @@ const mockChrome = {
     onInstalled: { addListener() {} },
     onStartup: { addListener() {} },
     onMessage: { addListener(fn) { listeners.onMessage = fn; } },
-    getURL: (p) => `chrome-extension://lateron/${p}`
+    getURL: (p) => `chrome-extension://leafmoor/${p}`
   },
   tabs: {
     onUpdated: { addListener() {} },
@@ -61,7 +61,7 @@ const mockChrome = {
 
 const sandbox = {
   chrome: mockChrome, console, importScripts() {},
-  LaterOnUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } },
+  LeafMoorUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } },
   setTimeout, clearTimeout, setInterval, clearInterval,
   Promise, URL, Set, Map, RegExp, JSON, Object, Array, Math, Date,
   parseInt, parseFloat, isNaN, String, Number, Boolean, Symbol, Error
@@ -72,7 +72,7 @@ vm.runInContext(code, sandbox, { filename: "background.js" });
 
 // 触发一次清除：模拟「设置变了」→ 后台立刻按新设置扫一遍。
 async function purge() {
-  await listeners.onStorageChanged({ laterOnSettings: { newValue: store.laterOnSettings } }, "local");
+  await listeners.onStorageChanged({ leafMoorSettings: { newValue: store.leafMoorSettings } }, "local");
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
@@ -82,7 +82,7 @@ const item = (id, extra = {}) => ({ id, title: id, url: `https://x.com/${id}`, s
 async function run() {
   await sandbox.queueItemWrite(() => {});
   console.log("── ① 定时与触发器 ──");
-  check("后台注册了自动清除的定时任务", alarms.some((a) => a.name === "laterOnAutoClean"), JSON.stringify(alarms[0]?.info));
+  check("后台注册了自动清除的定时任务", alarms.some((a) => a.name === "leafMoorAutoClean"), JSON.stringify(alarms[0]?.info));
   check("监听了设置变化（改天数立即生效）", typeof listeners.onStorageChanged === "function");
   check("监听了定时任务触发", typeof listeners.onAlarm === "function");
 
@@ -91,28 +91,28 @@ async function run() {
     ["旧版仅保存了清理天数时保留过期已读", { autoCleanDays: 90 }],
     ["关闭自动清理后保留过期已读", { autoCleanEnabled: false, autoCleanDays: 30 }]
   ]) {
-    if (settings === undefined) delete store.laterOnSettings;
-    else store.laterOnSettings = settings;
-    store.laterOnItems = [item("kept", { status: "done", doneAt: ago(200) })];
+    if (settings === undefined) delete store.leafMoorSettings;
+    else store.leafMoorSettings = settings;
+    store.leafMoorItems = [item("kept", { status: "done", doneAt: ago(200) })];
     storageReads.length = 0;
     await purge();
-    listeners.onAlarm({ name: "laterOnAutoClean" });
+    listeners.onAlarm({ name: "leafMoorAutoClean" });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    check(label, store.laterOnItems[0]?.id === "kept");
-    check("自动清理关闭时不加载收藏和封面", !storageReads.includes("laterOnItems") && !storageReads.includes("laterOnCovers"));
+    check(label, store.leafMoorItems[0]?.id === "kept");
+    check("自动清理关闭时不加载收藏和封面", !storageReads.includes("leafMoorItems") && !storageReads.includes("leafMoorCovers"));
   }
 
   console.log("\n── ② 开启并使用默认 30 天：过期的删、没到期的留 ──");
   {
-    store.laterOnSettings = { autoCleanEnabled: true };
-    store.laterOnItems = [
+    store.leafMoorSettings = { autoCleanEnabled: true };
+    store.leafMoorItems = [
       item("old", { status: "done", doneAt: ago(31) }),
       item("fresh", { status: "done", doneAt: ago(29) }),
       item("reading", { status: "reading", savedAt: ago(200) }),
       item("unread", { status: "unread", savedAt: ago(300) })
     ];
     await purge();
-    const ids = store.laterOnItems.map((it) => it.id).join(",");
+    const ids = store.leafMoorItems.map((it) => it.id).join(",");
     check("超过 30 天的已读被清除", !ids.includes("old"), ids);
     check("29 天的已读保留", ids.includes("fresh"), ids);
     check("在读的不会被清掉（哪怕放了很久）", ids.includes("reading"), ids);
@@ -121,20 +121,20 @@ async function run() {
 
   console.log("\n── ③ 自定义顺序里的 id 也要跟着去掉 ──");
   {
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
-    store.laterOnItems = [item("a", { status: "done", doneAt: ago(60) }), item("b", { status: "done", doneAt: ago(1) })];
-    store.laterOnOrder = { all: ["a", "b"], p1: ["b", "a"] };
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
+    store.leafMoorItems = [item("a", { status: "done", doneAt: ago(60) }), item("b", { status: "done", doneAt: ago(1) })];
+    store.leafMoorOrder = { all: ["a", "b"], p1: ["b", "a"] };
     await purge();
-    check("全部收藏的顺序里去掉了已删除的", JSON.stringify(store.laterOnOrder.all) === JSON.stringify(["b"]), JSON.stringify(store.laterOnOrder.all));
-    check("项目的顺序也一并清理", JSON.stringify(store.laterOnOrder.p1) === JSON.stringify(["b"]), JSON.stringify(store.laterOnOrder.p1));
+    check("全部收藏的顺序里去掉了已删除的", JSON.stringify(store.leafMoorOrder.all) === JSON.stringify(["b"]), JSON.stringify(store.leafMoorOrder.all));
+    check("项目的顺序也一并清理", JSON.stringify(store.leafMoorOrder.p1) === JSON.stringify(["b"]), JSON.stringify(store.leafMoorOrder.p1));
   }
 
   console.log("\n── ④ 天数可调（最长 180 天）──");
   {
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 180 };
-    store.laterOnItems = [item("mid", { status: "done", doneAt: ago(100) }), item("veryold", { status: "done", doneAt: ago(200) })];
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 180 };
+    store.leafMoorItems = [item("mid", { status: "done", doneAt: ago(100) }), item("veryold", { status: "done", doneAt: ago(200) })];
     await purge();
-    const ids = store.laterOnItems.map((it) => it.id).join(",");
+    const ids = store.leafMoorItems.map((it) => it.id).join(",");
     check("设 180 天时，100 天的保留", ids.includes("mid"), ids);
     check("设 180 天时，200 天的清除", !ids.includes("veryold"), ids);
   }
@@ -142,49 +142,49 @@ async function run() {
   console.log("\n── ⑤ 越界的天数会被夹回 30–180 ──");
   {
     // 填 10 天（低于下限）：夹回 30 天，所以 20 天的已读不该被删。
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 10 };
-    store.laterOnItems = [item("y", { status: "done", doneAt: ago(20) }), item("z", { status: "done", doneAt: ago(40) })];
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 10 };
+    store.leafMoorItems = [item("y", { status: "done", doneAt: ago(20) }), item("z", { status: "done", doneAt: ago(40) })];
     await purge();
-    const ids = store.laterOnItems.map((it) => it.id).join(",");
+    const ids = store.leafMoorItems.map((it) => it.id).join(",");
     check("低于 30 天按 30 天算（20 天的保留）", ids.includes("y"), ids);
     check("40 天的照常清除", !ids.includes("z"), ids);
 
     // 填 999 天（高于上限）：夹回 180 天，所以 200 天的仍然该删。
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 999 };
-    store.laterOnItems = [item("w1", { status: "done", doneAt: ago(200) }), item("w2", { status: "done", doneAt: ago(150) })];
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 999 };
+    store.leafMoorItems = [item("w1", { status: "done", doneAt: ago(200) }), item("w2", { status: "done", doneAt: ago(150) })];
     await purge();
-    const ids2 = store.laterOnItems.map((it) => it.id).join(",");
+    const ids2 = store.leafMoorItems.map((it) => it.id).join(",");
     check("高于 180 天按 180 天算（200 天的清除）", !ids2.includes("w1"), ids2);
     check("150 天的保留", ids2.includes("w2"), ids2);
   }
 
   console.log("\n── ⑥ 老数据保护：没有标记时间的一律不动 ──");
   {
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
-    store.laterOnItems = [
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
+    store.leafMoorItems = [
       item("legacy1", { status: "done", doneAt: null, savedAt: ago(500) }),   // 新字段但没有时间
       { id: "legacy2", title: "legacy2", read: true, savedAt: ago(500) }       // 1.40 之前只有 read 布尔
     ];
     await purge();
-    const ids = store.laterOnItems.map((it) => it.id).join(",");
+    const ids = store.leafMoorItems.map((it) => it.id).join(",");
     check("已读但没有 doneAt 的不会被删", ids.includes("legacy1"), ids);
     check("只有旧 read 布尔的老收藏也不会被删", ids.includes("legacy2"), ids);
   }
 
   console.log("\n── ⑦ 归档已读资料遵循相同清理期限 ──");
   {
-    store.laterOnSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
-    store.laterOnProjects = [{ id: "archived", name: "归档项目", archived: true }];
-    store.laterOnItems = [
+    store.leafMoorSettings = { autoCleanEnabled: true, autoCleanDays: 30 };
+    store.leafMoorProjects = [{ id: "archived", name: "归档项目", archived: true }];
+    store.leafMoorItems = [
       item("archived-old", { projectId: "archived", status: "done", doneAt: ago(31) }),
       item("archived-fresh", { projectId: "archived", status: "done", doneAt: ago(29) }),
       item("archived-unread", { projectId: "archived" })
     ];
     await purge();
-    const ids = store.laterOnItems.map((it) => it.id);
+    const ids = store.leafMoorItems.map((it) => it.id);
     check("归档中到期已读仍删除", !ids.includes("archived-old"));
     check("归档中未到期和未读仍保留", ids.includes("archived-fresh") && ids.includes("archived-unread"));
-    check("自动清理不删除归档项目", store.laterOnProjects[0].archived === true);
+    check("自动清理不删除归档项目", store.leafMoorProjects[0].archived === true);
   }
 
   console.log(failures ? `\n❌ 有 ${failures} 项没通过` : "\n🎉 全部通过");

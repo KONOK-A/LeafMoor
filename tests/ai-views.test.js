@@ -23,7 +23,7 @@ function boot(t, view, { enabled = true, configured = true, language = "en", job
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => errors.push(error.message));
   const { window } = new JSDOM(read(`${view}.html`), {
-    url: `https://lateron.test/${view}.html${query}`, pretendToBeVisual: true, runScripts: "outside-only", virtualConsole
+    url: `https://leafmoor.test/${view}.html${query}`, pretendToBeVisual: true, runScripts: "outside-only", virtualConsole
   });
   t.after(() => { window.close(); assert.deepEqual(errors, []); });
   const $ = (selector) => window.document.querySelector(selector);
@@ -35,18 +35,18 @@ function boot(t, view, { enabled = true, configured = true, language = "en", job
   const now = Date.now();
   const page = (id, attrs) => ({ id, title: `Page ${id}`, url: `https://example.test/${id}`, source: "example.test", savedAt: now, status: "unread", projectId: null, ...attrs });
   const store = {
-    laterOnItems: [page("a", itemAttributes), page("b"), page("pack", { kind: "tabs", url: "", tabs: [] })],
-    laterOnProjects: [{ id: "docs", name: "Docs" }, { id: "design", name: "Design" }, { id: "other", name: "Other" }],
-    laterOnActiveProject: "unfiled", laterOnFilter: "all", laterOnFilterChosen: true, laterOnSettings: { language },
-    laterOnCollectionGeneration: generation
+    leafMoorItems: [page("a", itemAttributes), page("b"), page("pack", { kind: "tabs", url: "", tabs: [] })],
+    leafMoorProjects: [{ id: "docs", name: "Docs" }, { id: "design", name: "Design" }, { id: "other", name: "Other" }],
+    leafMoorActiveProject: "unfiled", leafMoorFilter: "all", leafMoorFilterChosen: true, leafMoorSettings: { language },
+    leafMoorCollectionGeneration: generation
   };
-  if (enabled) store.laterOnAIRevision = "initial";
-  if (jobs.length) store.laterOnAIJobs = jobs;
-  if (batches.length) store.laterOnAIJobBatches = batches;
+  if (enabled) store.leafMoorAIRevision = "initial";
+  if (jobs.length) store.leafMoorAIJobs = jobs;
+  if (batches.length) store.leafMoorAIJobBatches = batches;
   const messages = [];
   const activated = [];
   const changed = [];
-  const tab = { id: 1, windowId: 7, url: store.laterOnItems[0].url, active: true, status: "complete" };
+  const tab = { id: 1, windowId: 7, url: store.leafMoorItems[0].url, active: true, status: "complete" };
   const set = async (patch) => {
     const changes = {};
     for (const [key, newValue] of Object.entries(patch)) {
@@ -92,8 +92,8 @@ function boot(t, view, { enabled = true, configured = true, language = "en", job
   return {
     $, window, store, messages, set, scroll,
     click: (selector) => $(selector).click(),
-    async enable() { enabled = true; await set({ laterOnAIRevision: "enabled" }); },
-    async disable() { enabled = false; await set({ laterOnAIRevision: "disabled" }); },
+    async enable() { enabled = true; await set({ leafMoorAIRevision: "enabled" }); },
+    async disable() { enabled = false; await set({ leafMoorAIRevision: "disabled" }); },
     async activate(url) { tab.id++; tab.url = url; await Promise.all(activated.map((listener) => listener({ tabId: tab.id, windowId: tab.windowId }))); }
   };
 }
@@ -156,7 +156,7 @@ for (const view of ["library", "sidepanel"]) {
     await eventually(() => assert.equal(ui.$(`${card} .description`)?.textContent, snapshot.text));
     assert.equal(ui.$(`${card} .description img`), null);
     await ui.set({
-      laterOnItems: ui.store.laterOnItems.map((item) => item.id === "a" ? { ...item, descriptionEdited: true } : item)
+      leafMoorItems: ui.store.leafMoorItems.map((item) => item.id === "a" ? { ...item, descriptionEdited: true } : item)
     });
     assert.notEqual(ui.$(`${card} .description`).textContent, snapshot.text);
     ui.click(`${card} .edit`);
@@ -209,7 +209,7 @@ for (const view of ["library", "sidepanel"]) {
     assert.equal(ui.$(excerpt).value, "A different excerpt.");
     assert.equal(ui.$(writingAction("use-x-post")).disabled, true);
     assert.deepEqual(ui.messages.filter(({ type }) => type === "AI_FILL_X_POST"), [{
-      type: "AI_FILL_X_POST", itemId: "a", expected: expectedEditorItem(ui.store.laterOnItems[0], "x-collection")
+      type: "AI_FILL_X_POST", itemId: "a", expected: expectedEditorItem(ui.store.leafMoorItems[0], "x-collection")
     }]);
     assert.deepEqual(ui.messages.filter(writingMessage), []);
 
@@ -236,20 +236,20 @@ test("bulk X fill runs at most two original selections concurrently and reports 
           pending.delete(message.itemId);
           const snapshot = xPost(message.expected.url.split("/").at(-1), { source: "public" });
           if (found) await set({
-            laterOnItems: store.laterOnItems.map((item) => item.id === message.itemId ? { ...item, xPost: snapshot } : item)
+            leafMoorItems: store.leafMoorItems.map((item) => item.id === message.itemId ? { ...item, xPost: snapshot } : item)
           });
           resolve(found ? { success: true, added: true, xPost: snapshot } : { success: false, code: "X_POST_UNAVAILABLE" });
         });
       });
     }
   });
-  const base = ui.store.laterOnItems[0];
+  const base = ui.store.leafMoorItems[0];
   const selected = ["a", "b", "c", "d", "already", "excluded"].map((id, index) => ({
     ...base, id, url: `https://x.com/demo/status/${index + 200}`, description: "",
     ...(id === "already" && { xPost: xPost("204") }),
     ...(id === "excluded" && { aiExcluded: true })
   }));
-  await ui.set({ laterOnItems: [...selected, ui.store.laterOnItems[2]] });
+  await ui.set({ leafMoorItems: [...selected, ui.store.leafMoorItems[2]] });
   changeInput(ui, "#searchInput", "Page");
   await eventually(() => assert.ok(ui.$('[data-id="d"] .select-check')));
   ui.click("#selectMode");
@@ -310,13 +310,13 @@ for (const view of ["library", "sidepanel"]) {
       async onMessage({ type }, { store, set }) {
         if (type === "AI_QUICK_WRITE") {
           batches[0] = writingBatch();
-          await set({ laterOnAIJobBatches: [...batches] });
+          await set({ leafMoorAIJobBatches: [...batches] });
           return { success: true, batchId: "write-batch", total: 1, queued: 1, skipped: 0 };
         }
         if (type === "AI_UNDO_QUICK_WRITE") {
-          const [item, ...rest] = store.laterOnItems;
+          const [item, ...rest] = store.leafMoorItems;
           const restored = { ...item, description: "Saved summary", aiWriting: undefined };
-          await set({ laterOnItems: [restored, ...rest] });
+          await set({ leafMoorItems: [restored, ...rest] });
           return { success: true, undone: 1, skipped: 0, item: restored, fields: ["description"] };
         }
       }
@@ -329,8 +329,8 @@ for (const view of ["library", "sidepanel"]) {
     const quick = `${card} .ai-quick-write`;
     await eventually(() => assert.equal(ui.$(quick)?.hidden, false));
     assert.equal(ui.$('[data-id="pack"] .ai-quick-write').hidden, true);
-    const [first, second, ...rest] = ui.store.laterOnItems;
-    await ui.set({ laterOnItems: [first, { ...second, url: "file:///saved.html" }, ...rest] });
+    const [first, second, ...rest] = ui.store.leafMoorItems;
+    await ui.set({ leafMoorItems: [first, { ...second, url: "file:///saved.html" }, ...rest] });
     assert.equal(ui.$('[data-id="b"] .ai-quick-write').hidden, true);
     assert.equal(ui.$(quick).getAttribute("aria-label"), "Draft with AI");
     assert.equal(ui.$(`${card} .ai-card-actions`), null);
@@ -346,7 +346,7 @@ for (const view of ["library", "sidepanel"]) {
     });
 
     batches[0] = writingBatch({ queued: 0, applied: 1, done: 1, canUndoWriting: true });
-    await ui.set({ laterOnItems: [{ ...first, description: "New AI summary", aiWriting: { description: quickWritingReceipt("Saved summary") } }, ...ui.store.laterOnItems.slice(1)], laterOnAIJobBatches: [...batches] });
+    await ui.set({ leafMoorItems: [{ ...first, description: "New AI summary", aiWriting: { description: quickWritingReceipt("Saved summary") } }, ...ui.store.leafMoorItems.slice(1)], leafMoorAIJobBatches: [...batches] });
     await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated the title or summary"));
     assert.equal(ui.$("#aiWritingProgress").textContent, "");
     assert.equal(ui.$(quick).hidden, false);
@@ -405,8 +405,8 @@ for (const view of ["library", "sidepanel"]) {
     await eventually(() => assert.equal(ui.$(quick).hasAttribute("aria-busy"), false));
     assert.equal(requests().length, 0);
 
-    const [a, ...rest] = ui.store.laterOnItems;
-    await ui.set({ laterOnItems: [{ ...a, title: "Page a edited" }, ...rest] });
+    const [a, ...rest] = ui.store.leafMoorItems;
+    await ui.set({ leafMoorItems: [{ ...a, title: "Page a edited" }, ...rest] });
     ui.click(quick);
     await eventually(() => assert.equal(ui.$(option)?.checked, false));
     assert.equal(ui.$(".lod-ok").disabled, true);
@@ -463,7 +463,7 @@ test("bulk writing previews the original search selection, cancels without enque
       if (message.type === "AI_PREVIEW_QUICK_WRITE") return { success: true, eligible: 2, eligibleIds: ["a", "b"], total: 3, approval };
       if (message.type === "AI_ENQUEUE_QUICK_WRITE") {
         batches[0] = writingBatch({ queued: 1, skipped: 2, done: 2, total: 3 });
-        await set({ laterOnAIJobBatches: [...batches] });
+        await set({ leafMoorAIJobBatches: [...batches] });
         return { success: true, queued: 1, skipped: 2, total: 3, batchId: "write-batch" };
       }
     }
@@ -488,7 +488,7 @@ test("bulk writing previews the original search selection, cancels without enque
 
   ui.click("#bulkAIWrite");
   await eventually(() => assert.equal(ui.$(".lod-root").hidden, false));
-  await ui.set({ laterOnItems: ui.store.laterOnItems.filter((item) => item.id !== "b") });
+  await ui.set({ leafMoorItems: ui.store.leafMoorItems.filter((item) => item.id !== "b") });
   assert.equal(ui.$('[data-id="b"]'), null);
   ui.click(".lod-ok");
   await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /Skipped 2 before writing/));
@@ -503,7 +503,7 @@ test("bulk writing previews the original search selection, cancels without enque
   assert.equal(ui.$("#openAIWriting").hidden, false);
 
   batches[0] = writingBatch({ queued: 0, applied: 1, skipped: 2, done: 3, total: 3, needsText: 1 });
-  await ui.set({ laterOnAIJobBatches: [...batches] });
+  await ui.set({ leafMoorAIJobBatches: [...batches] });
   await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated 1 page · Skipped 2 · 1 of these can use more page text"));
   assert.equal(ui.$("#aiWritingProgress").textContent, "");
 });
@@ -676,7 +676,7 @@ test("moving a checked page out of the visible project cancels its pending writi
   ui.click("#bulkAIWrite");
   await eventually(() => assert.equal(ui.$(".lod-root")?.hidden, false));
 
-  await ui.set({ laterOnItems: ui.store.laterOnItems.map((item) => item.id === "a" ? { ...item, projectId: "design" } : item) });
+  await ui.set({ leafMoorItems: ui.store.leafMoorItems.map((item) => item.id === "a" ? { ...item, projectId: "design" } : item) });
   assert.equal(ui.$('[data-id="a"]'), null);
   assert.equal(ui.$(".lod-ok").disabled, true);
   ui.click(".lod-ok");
@@ -703,7 +703,7 @@ test("refining a bulk search keeps checked pages that still match and prunes the
 test("archived project cards can be selected for writing, while an unconfigured model stays hidden", async (t) => {
   const ui = boot(t, "library", { itemAttributes: { projectId: "docs" } });
   await eventually(() => assert.equal(ui.$(".board-card[data-project='docs']")?.hidden, false));
-  await ui.set({ laterOnProjects: ui.store.laterOnProjects.map((project) => project.id === "docs" ? { ...project, archived: true } : project) });
+  await ui.set({ leafMoorProjects: ui.store.leafMoorProjects.map((project) => project.id === "docs" ? { ...project, archived: true } : project) });
   ui.click("#openArchive");
   ui.click(".board-card[data-project='docs'] .board-open");
   await eventually(() => assert.equal(ui.$('[data-id="a"] .ai-quick-write')?.hidden, false));
@@ -734,7 +734,7 @@ test("reopened writing history exposes original pages and whole-batch undo with 
       if (type !== "AI_UNDO_QUICK_WRITE") return;
       batches[0] = { ...batches[0], applied: 0, undone: 1, canUndoWriting: false };
       jobs[0] = { ...jobs[0], status: "undone", code: undefined, writingApplied: true, canUndoWriting: false };
-      await set({ laterOnAIJobBatches: [...batches], laterOnAIJobs: [...jobs] });
+      await set({ leafMoorAIJobBatches: [...batches], leafMoorAIJobs: [...jobs] });
       return { success: true, undone: 1, skipped: 1 };
     }
   });
@@ -794,17 +794,17 @@ for (const view of ["library", "sidepanel"]) {
       onMessage(message, { store, set }) {
         if (message.type !== "AI_WRITE_RESTORE") return;
         if (message.fields.includes("description")) return { success: false, code: "STALE" };
-        const [item, ...rest] = store.laterOnItems;
+        const [item, ...rest] = store.leafMoorItems;
         const restored = { ...item, title: "Original keyword", description: "Newer summary",
           aiWriting: {
             title: { ...item.aiWriting.title, source: "restored", revision: 1 },
             description: { ...item.aiWriting.description, revision: 1 }
           } };
-        return set({ laterOnItems: [restored, ...rest] }).then(() => ({ success: true, fields: ["title"], item: restored }));
+        return set({ leafMoorItems: [restored, ...rest] }).then(() => ({ success: true, fields: ["title"], item: restored }));
       }
     });
     const card = '[data-id="a"]';
-    const expected = expectedEditorItem(ui.store.laterOnItems[0], 0);
+    const expected = expectedEditorItem(ui.store.leafMoorItems[0], 0);
     changeInput(ui, "#searchInput", "original keyword");
     await eventually(() => assert.equal(ui.$(`${card} h2`)?.textContent, "Polished title"));
     assert.equal(ui.$('[data-id="b"]'), null);
@@ -848,13 +848,13 @@ for (const view of ["library", "sidepanel"]) {
     await eventually(() => assert.equal(ui.$(`${card} h2`)?.textContent, "AI title"));
     ui.click(`${card} .edit`);
     await eventually(() => assert.ok(ui.$(writingAction("compare"))));
-    const [before, ...rest] = ui.store.laterOnItems;
+    const [before, ...rest] = ui.store.leafMoorItems;
     const after = view === "library"
       ? { ...before, title: "Newer manual title", aiWriting: { title: { ...before.aiWriting.title, source: "manual", revision: 2 } } }
       : { ...before, aiWriting: { title: { ...before.aiWriting.title, original: "Imported original" } } };
     await ui.set({
-      laterOnItems: [after, ...rest],
-      ...(view === "sidepanel" ? { laterOnCollectionGeneration: "replacement-backup" } : {})
+      leafMoorItems: [after, ...rest],
+      ...(view === "sidepanel" ? { leafMoorCollectionGeneration: "replacement-backup" } : {})
     });
     ui.click(writingAction("compare"));
     ui.click(writingAction("restore", "title"));
@@ -868,7 +868,7 @@ for (const view of ["library", "sidepanel"]) {
     ]);
     assert.equal(ui.$('[data-field="title"]').value, "AI title");
     assert.match(ui.$(".lod-writing-comparison").textContent, /Original pagePage title/);
-    assert.equal(ui.store.laterOnItems[0], after);
+    assert.equal(ui.store.leafMoorItems[0], after);
   });
 
   test(`${view} lets a historical bookmark use public text once or recover with a pasted excerpt`, async (t) => {
@@ -899,7 +899,7 @@ for (const view of ["library", "sidepanel"]) {
     assert.deepEqual(requests.map(({ allowPublicFetch }) => allowPublicFetch), [true, false]);
     assert.equal(requests[1].excerpt, excerpt);
     assert.match(ui.$(".lod-writing-status").textContent, /Draft ready/i);
-    assert.equal(ui.store.laterOnItems[0].title, "example.test/a");
+    assert.equal(ui.store.leafMoorItems[0].title, "example.test/a");
   });
 
   test(`${view} saving a manual title preserves an AI summary saved after opening the editor`, async (t) => {
@@ -907,8 +907,8 @@ for (const view of ["library", "sidepanel"]) {
       itemAttributes: { description: "Original summary" },
       onMessage(message, { store, set }) {
         if (message.type !== "MUTATE_ITEMS") return;
-        const [item, ...rest] = store.laterOnItems;
-        return set({ laterOnItems: [{ ...item, ...message.patch }, ...rest] }).then(() => ({ ok: true, affected: 1 }));
+        const [item, ...rest] = store.leafMoorItems;
+        return set({ leafMoorItems: [{ ...item, ...message.patch }, ...rest] }).then(() => ({ ok: true, affected: 1 }));
       }
     });
     const card = '[data-id="a"]';
@@ -916,8 +916,8 @@ for (const view of ["library", "sidepanel"]) {
     await eventually(() => assert.ok(ui.$(`${card} .edit`)));
     ui.click(`${card} .edit`);
     await eventually(() => assert.equal(ui.$('[data-field="description"]')?.value, "Original summary"));
-    const [saved, ...rest] = ui.store.laterOnItems;
-    await ui.set({ laterOnItems: [{ ...saved, description: "AI summary from background",
+    const [saved, ...rest] = ui.store.leafMoorItems;
+    await ui.set({ leafMoorItems: [{ ...saved, description: "AI summary from background",
       aiWriting: { description: { original: "Original summary", source: "ai", origin: "page", revision: 1 } } }, ...rest] });
     changeInput(ui, '[data-field="title"]', "My title");
     ui.click(".lod-ok");
@@ -938,9 +938,9 @@ for (const view of ["library", "sidepanel"]) {
 
     changeInput(ui, '[data-field="description"]', "");
     ui.click(".lod-ok");
-    await eventually(() => assert.equal(ui.store.laterOnItems[0].aiWriting?.description?.source, "manual"));
-    assert.equal(ui.store.laterOnItems[0].summary, summary);
-    assert.equal(ui.store.laterOnItems[0].aiWriting.description.original, summary);
+    await eventually(() => assert.equal(ui.store.leafMoorItems[0].aiWriting?.description?.source, "manual"));
+    assert.equal(ui.store.leafMoorItems[0].summary, summary);
+    assert.equal(ui.store.leafMoorItems[0].aiWriting.description.original, summary);
 
     ui.click(`${card} .edit`);
     await eventually(() => assert.equal(ui.$('[data-field="description"]')?.value, ""));
@@ -961,14 +961,14 @@ test("manual writing confirms transmission, presents a preview, and preserves lo
         return { success: true, token: "draft", draft: { title: "Draft title", description: "<img src=x onerror=alert(1)>" } };
       }
       if (message.type === "AI_WRITE_ADOPT") {
-        const [item, ...rest] = store.laterOnItems;
+        const [item, ...rest] = store.leafMoorItems;
         const [field] = message.fields;
         const value = field === "title" ? "Draft title" : "<img src=x onerror=alert(1)>";
         const adopted = { ...item, [field]: value, aiWriting: { ...item.aiWriting,
           [field]: { original: item[field], source: "ai", origin: "page" } } };
         return new Promise((resolve) => {
           completeAdoption = async () => {
-            await set({ laterOnItems: [adopted, ...rest] });
+            await set({ leafMoorItems: [adopted, ...rest] });
             resolve({ success: true, fields: [field], item: adopted });
           };
         });
@@ -1099,7 +1099,7 @@ test("review preserves alternative targets, previews groups, and reports bulk an
   select.value = "design";
   select.dispatchEvent(new ui.window.Event("change"));
   select.focus();
-  await ui.set({ laterOnAIJobs: jobs });
+  await ui.set({ leafMoorAIJobs: jobs });
   await tick();
   assert.equal(ui.$("[data-ai-job='j1'] select").value, "design");
   assert.equal(ui.window.document.activeElement, ui.$("[data-ai-job='j1'] select"));
@@ -1162,7 +1162,7 @@ test("a closed Inbox review skips enabled job progress and refreshes disabled hi
   await eventually(() => assert.equal(ui.$("#openAIReview").hidden, false));
   for (let i = 0; i < 15; i++) {
     jobs[0] = { ...jobs[0], status: i === 14 ? "applied" : "running", updatedAt: Date.now() };
-    await ui.set({ laterOnAIJobs: [...jobs], laterOnAIJobBatches: [{ id: "batch", open: true, planned: 15, total: i }] });
+    await ui.set({ leafMoorAIJobs: [...jobs], leafMoorAIJobBatches: [{ id: "batch", open: true, planned: 15, total: i }] });
   }
   assert.deepEqual(requests(), [{ type: "AI_REVIEW_STATE", summaryOnly: true }]);
 
@@ -1170,7 +1170,7 @@ test("a closed Inbox review skips enabled job progress and refreshes disabled hi
   await eventually(() => assert.equal(ui.$("#openAIReview").textContent, "AI sorting history"));
   assert.equal(ui.$("#openAIReview").hidden, false);
   jobs.length = 0;
-  await ui.set({ laterOnAIJobs: [] });
+  await ui.set({ leafMoorAIJobs: [] });
   await eventually(() => assert.equal(ui.$("#openAIReview").hidden, true));
   assert.equal(requests().every(({ summaryOnly }) => summaryOnly === true), true);
 });
@@ -1206,7 +1206,7 @@ test("reopening a review waits for fresh rows and renders progress during overla
   assert.equal(detailRequests(), 1);
 
   holdSummary = true;
-  await ui.set({ laterOnAIRevision: "config-changed" });
+  await ui.set({ leafMoorAIRevision: "config-changed" });
   await eventually(() => assert.equal(typeof releaseSummary, "function"));
   jobs[0] = { ...jobs[0], reason: "Refreshed row" };
   holdDetails = true;
@@ -1218,7 +1218,7 @@ test("reopening a review waits for fresh rows and renders progress during overla
   assert.match(ui.$("#aiReviewContent").textContent, /Loading/);
   for (let i = 0; i < 15; i++) {
     jobs[0] = { ...jobs[0], reason: `Progress ${i}` };
-    await ui.set({ laterOnAIJobs: [...jobs] });
+    await ui.set({ leafMoorAIJobs: [...jobs] });
   }
   assert.equal(detailRequests(), 2);
   pendingDetails.shift()();
@@ -1288,7 +1288,7 @@ test("side panel only reviews the current save and preserves project filters and
       }
       if (message.type !== "AI_APPLY") return;
       jobs[0] = { ...jobs[0], status: "applied", canApply: false, canDismiss: false, canUndo: true };
-      return set({ laterOnItems: store.laterOnItems.map((item) => item.id === "a" ? { ...item, projectId: "docs" } : item) })
+      return set({ leafMoorItems: store.leafMoorItems.map((item) => item.id === "a" ? { ...item, projectId: "docs" } : item) })
         .then(() => ({ success: true, projectId: "docs" }));
     }
   });
@@ -1296,21 +1296,21 @@ test("side panel only reviews the current save and preserves project filters and
   assert.equal(ui.$("[data-ai-job='second']"), null);
   const projectFilters = ui.$("#projectFilters");
   [...projectFilters.querySelectorAll("button")].find((button) => button.textContent.startsWith("Other")).click();
-  await eventually(() => assert.equal(ui.store.laterOnActiveProject, "other"));
+  await eventually(() => assert.equal(ui.store.leafMoorActiveProject, "other"));
   const scrollCalls = ui.scroll.length;
   projectFilters.scrollLeft = 58;
   ui.click("[data-ai-focus='current-aiApply']");
   await eventually(() => assert.ok(ui.$("[data-ai-focus='current-aiUndo']")));
-  assert.equal(ui.store.laterOnActiveProject, "other");
+  assert.equal(ui.store.leafMoorActiveProject, "other");
   assert.equal(projectFilters.scrollLeft, 58);
   assert.equal(ui.scroll.length, scrollCalls);
   holdNext = true;
-  await ui.set({ laterOnAIJobs: jobs });
+  await ui.set({ leafMoorAIJobs: jobs });
   await eventually(() => assert.equal(staleRequested, true));
   const currentRequests = ui.messages.filter(({ type, itemId }) => type === "AI_REVIEW_STATE" && itemId === "a").length;
-  for (let i = 0; i < 15; i++) await ui.set({ laterOnAIJobs: jobs });
+  for (let i = 0; i < 15; i++) await ui.set({ leafMoorAIJobs: jobs });
   assert.equal(ui.messages.filter(({ type, itemId }) => type === "AI_REVIEW_STATE" && itemId === "a").length, currentRequests);
-  await ui.activate(ui.store.laterOnItems[1].url);
+  await ui.activate(ui.store.leafMoorItems[1].url);
   await eventually(() => assert.ok(ui.$("[data-ai-job='second']")));
   hold();
   await tick();

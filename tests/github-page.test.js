@@ -3,7 +3,7 @@ const test = require("node:test");
 const { JSDOM } = require("jsdom");
 
 require("../github-page.js");
-const { kind, cleanDescription, fromMeta, metadata, publicRequest, publicBody } = globalThis.LaterOnGitHub;
+const { kind, cleanDescription, fromMeta, metadata, publicRequest, publicBody } = globalThis.LeafMoorGitHub;
 const repo = "https://github.com/Example/Vector-Docs";
 const issue = repo + "/issues/42";
 const pull = repo + "/pull/43";

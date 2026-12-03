@@ -1,11 +1,12 @@
 // Merge versioned backups in the same writer queue as saves, deletes and edits.
 (() => {
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
   const keys = {
-    items: "laterOnItems",
-    projects: "laterOnProjects",
-    covers: "laterOnCovers",
-    order: "laterOnOrder",
-    positions: "laterOnReadingPositions"
+    items: "leafMoorItems",
+    projects: "leafMoorProjects",
+    covers: "leafMoorCovers",
+    order: "leafMoorOrder",
+    positions: "leafMoorReadingPositions"
   };
   const statuses = new Set(["unread", "reading", "done"]);
   const reservedProjectIds = new Set(["all", "unfiled", "archive"]);
@@ -53,9 +54,13 @@
     return counts;
   }
 
-  function validBackup(value) {
+  async function validBackup(value) {
+    const type = value?.type;
+    const legacy = typeof type === "string" && /^([a-z]+)-backup$/.exec(type);
+    const supported = type === undefined || type === "leafmoor-backup" ||
+      (legacy && await globalThis.LeafMoorStorage?.legacyNamespace(legacy[1]));
     return isRecord(value) && Array.isArray(value.items) &&
-      (value.type === undefined || value.type === "lateron-backup") &&
+      supported &&
       (value.version === undefined || [1, 2, 3, 4, 5, 6].includes(value.version)) &&
       (value.projects === undefined || Array.isArray(value.projects)) &&
       ["covers", "order", "positions", "videoSummaries"].every((key) => value[key] === undefined || isRecord(value[key]));
@@ -97,11 +102,11 @@
     }
     // A restored bookmark can reuse an ID, but pending writes must recognize it as a new item.
     const aiWriting = tabs ? undefined : {
-      ...globalThis.LaterOnWriting?.portable(source), identityRevision: crypto.randomUUID()
+      ...globalThis.LeafMoorWriting?.portable(source), identityRevision: crypto.randomUUID()
     };
     const xPost = !tabs && isRecord(source.xPost)
-      ? globalThis.LaterOnX?.normalize({ ...source.xPost, source: "local" }, source.url) : null;
-    const githubText = !tabs && globalThis.LaterOnSites?.savedGitHubText(source);
+      ? globalThis.LeafMoorX?.normalize({ ...source.xPost, source: "local" }, source.url) : null;
+    const githubText = !tabs && globalThis.LeafMoorSites?.savedGitHubText(source);
     const originalMetadata = {};
     if (!tabs && isRecord(source.originalMetadata)) {
       for (const key of ["title", "description", "image", "favicon", "source"]) {
@@ -121,7 +126,7 @@
       ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),
       url: tabs ? "" : source.url,
       title: stringValue(source.title) || (tabs ? tabs[0].title : source.url),
-      description: globalThis.LaterOnWriting?.description?.(source) ?? stringValue(source.description ?? source.summary),
+      description: globalThis.LeafMoorWriting?.description?.(source) ?? stringValue(source.description ?? source.summary),
       source: stringValue(source.source),
       favicon: safeImage(source.favicon),
       image,
@@ -173,7 +178,7 @@
     const localProjects = stored[keys.projects] || [];
     const { projects, restored } = restoreProjects(backup.projects || [], localProjects);
     const pages = localItems.filter((item) => item.kind !== "tabs");
-    const urls = new Set(pages.map((item) => LaterOnUrl.normalize(item.url)));
+    const urls = new Set(pages.map((item) => LeafMoorUrl.normalize(item.url)));
     const packs = new Set(localItems.filter((item) => item.kind === "tabs")
       .map((item) => packKey(item, restoreTabs(item.tabs))));
     const localOrder = stored[keys.order] || {};
@@ -198,7 +203,7 @@
         continue;
       }
       const seen = tabs ? packs : urls;
-      const key = tabs ? packKey(item, tabs) : LaterOnUrl.normalize(item.url);
+      const key = tabs ? packKey(item, tabs) : LeafMoorUrl.normalize(item.url);
       if (seen.has(key)) {
         summary.duplicates += 1;
         continue;
@@ -207,7 +212,7 @@
       const summaryId = !tabs && backup.version === 6 && item.videoSummaryId;
       if (summaryId && (typeof summaryId !== "string" || !isRecord(backup.videoSummaries) ||
           !Object.hasOwn(backup.videoSummaries, summaryId) ||
-          !globalThis.LaterOnDeep.validImport(backup.videoSummaries[summaryId], item))) {
+          !globalThis.LeafMoorDeep.validImport(backup.videoSummaries[summaryId], item))) {
         return { error: "invalid-backup" };
       }
       summary.added += 1;
@@ -231,7 +236,7 @@
 
     if (!commit || (!summary.added && !summary.projects)) return { summary };
     for (const { entry, record } of summaries) {
-      entry.videoSummaryId = await globalThis.LaterOnDeep.importRecord(record, entry);
+      entry.videoSummaryId = await globalThis.LeafMoorDeep.importRecord(record, entry);
       if (!entry.videoSummaryId) throw new Error("Invalid video summary");
     }
     for (const { source, project } of restored) {
@@ -272,23 +277,23 @@
       const response = await fetch(message.file);
       if (response.ok) backup = await response.json();
     } catch { /* 播报统一的无效备份提示。 */ }
-    if (!validBackup(backup)) return { ok: false, error: "invalid-backup" };
+    if (!await validBackup(backup)) return { ok: false, error: "invalid-backup" };
 
     const commit = message.commit === true;
     const readAndMerge = async () => {
-      const stored = await chrome.storage.local.get(Object.values(keys));
+      const stored = await localStore.get(Object.values(keys));
       const { summary, write, error } = await merge(backup, stored, commit);
       if (error) return { ok: false, error };
-      if (write) await chrome.storage.local.set(write);
+      if (write) await localStore.set(write);
       return { ok: true, summary };
     };
     if (!commit) return readAndMerge();
     try {
       return await queueItemWrite(readAndMerge);
     } finally {
-      if (backup.videoSummaries) void globalThis.LaterOnDeep?.prune();
+      if (backup.videoSummaries) void globalThis.LeafMoorDeep?.prune();
     }
   }
 
-  globalThis.LaterOnCollectionBackup = { importFile };
+  globalThis.LeafMoorCollectionBackup = { importFile };
 })();

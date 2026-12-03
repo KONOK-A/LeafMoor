@@ -1,18 +1,19 @@
+const pickerStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 // The tab list stays within this extension page and its background worker.
 async function readFolderCovers(folders) {
-  const stored = await chrome.storage.local.get(["laterOnProjects", "laterOnItems"]);
+  const stored = await pickerStore.get(["leafMoorProjects", "leafMoorItems"]);
   const missing = new Set(folders.map(({ id }) => id));
   const coverByProject = new Map();
-  for (const project of stored.laterOnProjects || []) {
+  for (const project of stored.leafMoorProjects || []) {
     if (project.cover && missing.delete(project.id)) coverByProject.set(project.id, project.cover);
   }
   let uploaded;
-  for (const item of stored.laterOnItems || []) {
+  for (const item of stored.leafMoorItems || []) {
     const projectId = item.projectId || "";
     if (!missing.has(projectId) || typeof item.image !== "string" || !item.image) continue;
     let cover = item.image;
     if (cover.startsWith("local://")) {
-      uploaded ??= (await chrome.storage.local.get("laterOnCovers")).laterOnCovers || {};
+      uploaded ??= (await pickerStore.get("leafMoorCovers")).leafMoorCovers || {};
       cover = uploaded[cover.slice(8)];
     }
     if (!cover) continue;

@@ -13,11 +13,12 @@
   // This script paints before the regular i18n layer. Read only the saved
   // language so a slow first load does not leave English users with Chinese UI.
   try {
-    chrome.storage.local.get("laterOnSettings").then((stored) => {
-      english = stored?.laterOnSettings?.language === "en";
+    const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+    localStore.get("leafMoorSettings").then((stored) => {
+      english = stored?.leafMoorSettings?.language === "en";
       const opening = textOf("bootTipText");
       if (english && opening) opening.textContent = "Opening your saves…";
-    });
+    }).catch(() => {});
   } catch {}
 
   function textOf(id) {
@@ -65,7 +66,7 @@
       if (ms > 6000) {
         const hint = textOf("bootTipHint");
         if (hint) hint.textContent = english
-          ? "This is taking longer than usual. Close and reopen the side panel; if it keeps happening, reload LaterOn on the Extensions page."
+          ? "This is taking longer than usual. Close and reopen the side panel; if it keeps happening, reload LeafMoor on the Extensions page."
           : "加载比平时慢，可以先试试关掉侧栏再打开；一直这样就在扩展页点一下「重新加载」。";
       }
     }
@@ -73,12 +74,12 @@
     if (ms > 12000) reveal();
   }, 200);
 
-  window.LaterOnBoot = {
+  window.LeafMoorBoot = {
     t0,
     // 切换提示语：告诉用户现在卡在读数据还是画界面。
     stage(label) {
       marks.push([label, elapsed()]);
-      try { console.info(`[LaterOn] ${label} +${elapsed()}ms`); } catch {}
+      try { console.info(`[LeafMoor] ${label} +${elapsed()}ms`); } catch {}
       const el = textOf("bootTipText");
       if (el) el.textContent = label;
     },

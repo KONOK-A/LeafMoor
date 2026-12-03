@@ -25,7 +25,7 @@
           if (Date.now() >= deadline || window !== window.top || document.prerendering
             || location.href !== expectedUrl || globalThis.navigation?.transition
             || (globalThis.navigation?.currentEntry?.id || "") !== expectedEntry) return null;
-          const post = globalThis.LaterOnX?.extract(document, expectedUrl);
+          const post = globalThis.LeafMoorX?.extract(document, expectedUrl);
           if (post) return post;
           if (Date.now() >= end) return null;
           await new Promise(resolve => setTimeout(resolve, pollMs));
@@ -46,12 +46,12 @@
     if (!isDocument(current, documentId) || current.result?.[0] !== url || current.result?.[1] !== navigationEntryId) {
       return null;
     }
-    return globalThis.LaterOnX.normalize({ ...capture.result, source: "local" }, url);
+    return globalThis.LeafMoorX.normalize({ ...capture.result, source: "local" }, url);
   }
 
   async function capture(reference, { signal, waitMs = 0 } = {}) {
     const { tabId, windowId, url, documentId, navigationEntryId = "", incognito } = reference || {};
-    if (incognito || !globalThis.LaterOnX?.id(url) || !Number.isInteger(tabId) || tabId < 0
+    if (incognito || !globalThis.LeafMoorX?.id(url) || !Number.isInteger(tabId) || tabId < 0
       || !Number.isInteger(windowId) || windowId < 0 || typeof documentId !== "string" || !documentId
       || typeof navigationEntryId !== "string" || signal?.aborted) return null;
     const tab = { tabId, windowId, url, documentId, navigationEntryId };
@@ -83,7 +83,7 @@
     const handle = /^\/([A-Za-z0-9_]{1,15})\/status\//i.exec(new URL(url).pathname)?.[1];
     const account = handle && handle.toLowerCase() !== "i" ? `@${handle}` : "X";
     if (post) return account;
-    return `${account} · #${globalThis.LaterOnX.id(url)}`;
+    return `${account} · #${globalThis.LeafMoorX.id(url)}`;
   }
 
   function cachedTitle(tab) {
@@ -92,7 +92,7 @@
     const title = tab.title.trim().slice(0, 512);
     // A cached title can contain X's original post text. Check for summary evidence
     // to distinguish it from a plain tab label that only names the site or account.
-    return globalThis.LaterOnAIModel?.hasWritingEvidence({ url: tab.url, title }, "", ["description"]) ? title : "";
+    return globalThis.LeafMoorAIModel?.hasWritingEvidence({ url: tab.url, title }, "", ["description"]) ? title : "";
   }
 
   async function metadata(tab, result) {
@@ -108,12 +108,12 @@
   }
 
   function remember(item, candidate) {
-    if (!candidate || globalThis.LaterOnX?.normalize(item.xPost, item.url)) return false;
-    const post = globalThis.LaterOnX?.normalize(candidate, item.url);
+    if (!candidate || globalThis.LeafMoorX?.normalize(item.xPost, item.url)) return false;
+    const post = globalThis.LeafMoorX?.normalize(candidate, item.url);
     if (!post) return false;
     item.xPost = post;
     return true;
   }
 
-  globalThis.LaterOnXSave = { capture, metadata, remember };
+  globalThis.LeafMoorXSave = { capture, metadata, remember };
 })();

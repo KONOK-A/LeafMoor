@@ -1,13 +1,14 @@
-const settings = window.LaterOnSettings;
+const settingsStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+const settings = window.LeafMoorSettings;
 // 翻译助手：设置页的动态文字（拼出来的句子、对话框、诊断行）统一走 i18n 词典。
 // 兜底：个别环境（如测试）没加载 i18n.js 时，直接返回词条 key，不让页面崩掉。
-const t = (...args) => (window.LaterOnI18n ? window.LaterOnI18n.t(...args) : String(args[0] ?? ""));
+const t = (...args) => (window.LeafMoorI18n ? window.LeafMoorI18n.t(...args) : String(args[0] ?? ""));
 // 当前是不是英文界面（影响标点全角/半角和日期格式这类细节）。
 const isEn = () => document.documentElement.lang === "en";
 
-window.LaterOnTabs?.bindBackLink(document.querySelector("#back"));
+window.LeafMoorTabs?.bindBackLink(document.querySelector("#back"));
 document.querySelector("#openAiSettings")?.addEventListener("click", (event) => {
-  window.LaterOnTabs?.rememberPage(event);
+  window.LeafMoorTabs?.rememberPage(event);
 });
 
 // 「已读收藏自动清除」的天数：最短 30 天、最长 180 天，默认 30 天。
@@ -21,10 +22,10 @@ function clampDays(value) {
 }
 
 async function init() {
-  await window.LaterOnI18n?.getLanguage();
-  window.LaterOnI18n?.applyStatic();
+  await window.LeafMoorI18n?.getLanguage();
+  window.LeafMoorI18n?.applyStatic();
   // 浏览器标签页的标题也跟着语言走（HTML 里的 <title> 只是中文默认值）。
-  document.title = `LaterOn · ${t("settings")}`;
+  document.title = `LeafMoor · ${t("settings")}`;
   const current = await settings.get();
 
   function showCurrentSettings(current) {
@@ -47,7 +48,7 @@ async function init() {
     } catch {
       const saved = await settings.get().catch(() => current);
       showCurrentSettings(saved);
-      await LaterOnDialog.alert({ tone: "danger", title: t("settings"), message: t("operationFailed") });
+      await LeafMoorDialog.alert({ tone: "danger", title: t("settings"), message: t("operationFailed") });
       return false;
     }
   }
@@ -100,7 +101,7 @@ async function init() {
 
   document.querySelector("#openShortcuts").addEventListener("click", () => {
     chrome.tabs.create({ url: "chrome://extensions/shortcuts" }).catch(() => {
-      LaterOnDialog.alert({
+      LeafMoorDialog.alert({
         title: t("openShortcutsFailTitle"),
         message: t("openShortcutsFailMsg")
       });
@@ -130,7 +131,7 @@ async function init() {
       return;
     }
     try {
-      await chrome.storage.local.set({ laterOnActiveProject: "all" });
+      await settingsStore.set({ leafMoorActiveProject: "all" });
     } catch {
       // 存不下也得让人回得去：跳过去就是了，大不了还是上次那个项目。
     }
@@ -142,13 +143,13 @@ async function init() {
   // 导出收藏
   document.querySelector("#exportBtn").addEventListener("click", async () => {
     try {
-      const data = await chrome.storage.local.get([
-        "laterOnItems", "laterOnProjects", "laterOnCovers", "laterOnOrder", "laterOnReadingPositions"
+      const data = await settingsStore.get([
+        "leafMoorItems", "leafMoorProjects", "leafMoorCovers", "leafMoorOrder", "leafMoorReadingPositions"
       ]);
-      const items = (data.laterOnItems || []).map((item) => {
+      const items = (data.leafMoorItems || []).map((item) => {
         if (!item || (item.aiRevision === undefined && !item.aiWriting && !item.originalMetadataRevision)) return item;
         const { aiRevision, aiWriting, originalMetadataRevision, ...exported } = item;
-        const provenance = globalThis.LaterOnWriting?.portable(item);
+        const provenance = globalThis.LeafMoorWriting?.portable(item);
         if (provenance) exported.aiWriting = provenance;
         return exported;
       });
@@ -162,26 +163,26 @@ async function init() {
         Object.assign(videoSummaries, result.records);
       }
       const payload = {
-        type: "lateron-backup",
+        type: "leafmoor-backup",
         version: 6,
         ...(summaries.length && { videoSummaries }),
         exportedAt: Date.now(),
         items,
-        projects: data.laterOnProjects || [],
-        covers: data.laterOnCovers || {},
-        order: data.laterOnOrder || {},
-        positions: data.laterOnReadingPositions || {}
+        projects: data.leafMoorProjects || [],
+        covers: data.leafMoorCovers || {},
+        order: data.leafMoorOrder || {},
+        positions: data.leafMoorReadingPositions || {}
       };
       const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `lateron-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `leafmoor-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       // 给浏览器一次事件循环去接管下载，再释放 URL。
       window.setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch {
-      await LaterOnDialog.alert({ tone: "danger", title: t("exportFailTitle"), message: t("exportFailMsg") });
+      await LeafMoorDialog.alert({ tone: "danger", title: t("exportFailTitle"), message: t("exportFailMsg") });
     }
   });
 
@@ -202,10 +203,10 @@ async function init() {
       const message = t("importSummary", preview.summary);
       const title = t("importPreviewTitle");
       if (!preview.summary.added && !preview.summary.projects) {
-        await LaterOnDialog.alert({ title, message });
+        await LeafMoorDialog.alert({ title, message });
         return;
       }
-      const confirmed = await LaterOnDialog.confirm({
+      const confirmed = await LeafMoorDialog.confirm({
         title,
         message: `${message}\n\n${t("importPreservesLocal")}`,
         confirmText: t("import")
@@ -213,13 +214,13 @@ async function init() {
       if (!confirmed) return;
       const result = await chrome.runtime.sendMessage({ ...request, commit: true });
       if (!result?.ok) throw new Error(result?.error);
-      await LaterOnDialog.alert({
+      await LeafMoorDialog.alert({
         tone: "success",
         title: t("importDoneTitle"),
         message: t("importSummary", result.summary)
       });
     } catch (error) {
-      await LaterOnDialog.alert({
+      await LeafMoorDialog.alert({
         tone: "danger",
         title: t("importFailTitle"),
         message: t(error?.message === "invalid-backup" ? "importBadFile" : "importWriteFailed")
@@ -233,7 +234,7 @@ async function init() {
 
   // 清空所有收藏
   document.querySelector("#wipeBtn").addEventListener("click", async () => {
-    const confirmed = await LaterOnDialog.confirm({
+    const confirmed = await LeafMoorDialog.confirm({
       tone: "danger",
       title: t("wipeConfirmTitle"),
       message: t("wipeConfirmMsg"),
@@ -242,11 +243,11 @@ async function init() {
     if (!confirmed) return;
     const result = await chrome.runtime.sendMessage({ type: "CLEAR_COLLECTION" }).catch(() => null);
     if (!result?.ok) {
-      await LaterOnDialog.alert({ tone: "danger", title: t("wipe"), message: t("operationFailed") });
+      await LeafMoorDialog.alert({ tone: "danger", title: t("wipe"), message: t("operationFailed") });
       return;
     }
-    try { localStorage.removeItem("laterOnPanelCache"); } catch { /* 清缓存失败不影响清空收藏 */ }
-    await LaterOnDialog.alert({
+    try { localStorage.removeItem("leafMoorPanelCache"); } catch { /* 清缓存失败不影响清空收藏 */ }
+    await LeafMoorDialog.alert({
       tone: "success",
       title: t("wipeDoneTitle"),
       message: t("wipeDoneMsg")
@@ -300,13 +301,13 @@ function relativeTime(timestamp) {
 }
 
 async function renderDiag() {
-  const stored = await chrome.storage.local.get(["laterOnDiag", "laterOnPanelDiag", "laterOnLocateDiag"]);
-  const diag = stored.laterOnDiag || {};
+  const stored = await settingsStore.get(["leafMoorDiag", "leafMoorPanelDiag", "leafMoorLocateDiag"]);
+  const diag = stored.leafMoorDiag || {};
 
   // 侧栏打开速度：分段耗时慢在哪一步，看这一行就知道（排查「打开慢」用）。
   const speedEl = document.querySelector("#diagPanelSpeed");
   if (speedEl) {
-    const panel = stored.laterOnPanelDiag;
+    const panel = stored.leafMoorPanelDiag;
     if (!panel?.at) {
       speedEl.textContent = t("panelNever");
     } else {
@@ -342,7 +343,7 @@ async function renderDiag() {
   // 侧栏「滚到正在读那篇」的诊断：到底找没找到那张卡、滚没滚、滚完在不在视野里。
   const locateEl = document.querySelector("#diagLocate");
   if (locateEl) {
-    const loc = stored.laterOnLocateDiag;
+    const loc = stored.leafMoorLocateDiag;
     if (!loc?.at) {
       locateEl.textContent = t("locateNever");
     } else {

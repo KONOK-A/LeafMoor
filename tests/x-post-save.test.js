@@ -26,7 +26,7 @@ function postHtml(url, content = text) {
 function fixture(t) {
   const tabs = new Map();
   const captures = [];
-  const store = { laterOnCleanupV165: true, laterOnItems: [], laterOnSettings: {} };
+  const store = { leafMoorStorageVersion: 1, leafMoorCleanupV165: true, leafMoorItems: [], leafMoorSettings: {} };
   let beforeProbe;
   let backup;
   const chrome = {
@@ -103,8 +103,8 @@ function fixture(t) {
   const save = tab => context.quickSave(tab, "shortcut");
   const mutate = (id, patch) => context.mutateItems({ operation: "update", ids: [id], patch });
   const importBackup = (items) => {
-    backup = { type: "lateron-backup", version: 5, items };
-    return context.LaterOnCollectionBackup.importFile({ file: "blob:chrome-extension://fixture/backup", commit: true },
+    backup = { type: "leafmoor-backup", version: 5, items };
+    return context.LeafMoorCollectionBackup.importFile({ file: "blob:chrome-extension://fixture/backup", commit: true },
       { id: chrome.runtime.id, url: chrome.runtime.getURL("settings.html") });
   };
   return { context, captures, store, open, save, mutate, importBackup, onProbe: fn => { beforeProbe = fn; } };
@@ -119,7 +119,7 @@ test("ordinary X saves and whole-window saves capture just the correct post with
   assert.equal(preview.metadata.xPost, undefined);
   assert.deepEqual(captures, []);
   assert.equal((await save(tab)).ok, true);
-  const saved = store.laterOnItems.find(item => item.url === postUrl);
+  const saved = store.leafMoorItems.find(item => item.url === postUrl);
   assert.equal(saved.title, "@fixture");
   assert.equal(saved.description, "");
   assert.equal(saved.source, "X");
@@ -129,20 +129,20 @@ test("ordinary X saves and whole-window saves capture just the correct post with
   const batch = await context.runBatchSave({ tabs: [tab, closedThread] });
   assert.equal(batch.added, 1);
   assert.equal(batch.duplicated, 1);
-  assert.equal(store.laterOnItems.find(item => item.url === otherUrl).xPost.text, text);
+  assert.equal(store.leafMoorItems.find(item => item.url === otherUrl).xPost.text, text);
 });
 
 test("repeat saves complete a historical bookmark without replacing hand-written fields", async t => {
   const { store, open, save, mutate } = fixture(t);
   const { tab } = open(postUrl);
-  store.laterOnItems.push({
+  store.leafMoorItems.push({
     id: "original", url: postUrl, projectId: "work", status: "done",
     title: "My title", description: "My notes", titleEdited: true, descriptionEdited: true
   });
   const saved = await save(tab);
   assert.equal(saved.duplicated, true);
   assert.equal(saved.refreshed, true);
-  const [record] = store.laterOnItems;
+  const [record] = store.leafMoorItems;
   assert.equal(record.title, "My title");
   assert.equal(record.description, "My notes");
   assert.equal(record.projectId, "work");
@@ -150,9 +150,9 @@ test("repeat saves complete a historical bookmark without replacing hand-written
   assert.equal(record.xPost.text, text);
   // Only validated captures and imports may write to this field.
   await mutate(record.id, { xPost: { ...record.xPost, text: "Forged" }, url: `${postUrl}?s=20` });
-  assert.equal(store.laterOnItems[0].xPost.text, text);
+  assert.equal(store.leafMoorItems[0].xPost.text, text);
   await mutate(record.id, { url: otherUrl });
-  assert.equal(store.laterOnItems[0].xPost, undefined);
+  assert.equal(store.leafMoorItems[0].xPost, undefined);
 });
 
 test("capture waits briefly for rendering and drops results if the active document was replaced", async t => {
@@ -161,11 +161,11 @@ test("capture waits briefly for rendering and drops results if the active docume
   const render = setTimeout(() => { dom.window.document.body.innerHTML = postHtml(postUrl); }, 150);
   t.after(() => clearTimeout(render));
   assert.equal((await save(tab)).ok, true);
-  assert.equal(store.laterOnItems[0].xPost.text, text);
+  assert.equal(store.leafMoorItems[0].xPost.text, text);
   const replacement = open(otherUrl);
   onProbe(() => { replacement.documentId = "reloaded-same-url"; });
   assert.equal((await save(replacement.tab)).ok, true);
-  const saved = store.laterOnItems.find(item => item.url === otherUrl);
+  const saved = store.leafMoorItems.find(item => item.url === otherUrl);
   assert.equal(saved.xPost, undefined);
   assert.equal(saved.title, "@fixture · #223456789012345678");
 });
@@ -177,8 +177,8 @@ test("discarded X tabs preserve a post-shaped browser title without waking the t
   const { tab: generic } = open(otherUrl, { discarded: true, title: "Log in to X" });
   await save(tab);
   await save(generic);
-  assert.equal(store.laterOnItems.find(item => item.url === postUrl).title, title);
-  assert.equal(store.laterOnItems.find(item => item.url === otherUrl).title, "@fixture · #223456789012345678");
+  assert.equal(store.leafMoorItems.find(item => item.url === postUrl).title, title);
+  assert.equal(store.leafMoorItems.find(item => item.url === otherUrl).title, "@fixture · #223456789012345678");
   assert.deepEqual(captures, []);
 });
 
@@ -186,9 +186,9 @@ test("incognito bookmarks do not collect a snapshot and backup import only resto
   const { captures, store, open, save, importBackup } = fixture(t);
   const { tab } = open(postUrl, { incognito: true });
   await save(tab);
-  assert.equal(store.laterOnItems[0].xPost, undefined);
-  assert.equal(store.laterOnItems[0].aiExcluded, true);
-  assert.equal(store.laterOnItems[0].description, "");
+  assert.equal(store.leafMoorItems[0].xPost, undefined);
+  assert.equal(store.leafMoorItems[0].aiExcluded, true);
+  assert.equal(store.leafMoorItems[0].description, "");
   assert.deepEqual(captures, []);
   const xPost = { id: "223456789012345678", text, author: "@fixture", publishedAt: date, source: "public" };
   const result = await importBackup([
@@ -198,6 +198,6 @@ test("incognito bookmarks do not collect a snapshot and backup import only resto
     { id: "pack", kind: "tabs", tabs: [{ url: otherUrl }], xPost }
   ]);
   assert.equal(result.summary.added, 4);
-  assert.deepEqual(store.laterOnItems.find(item => item.id === "good").xPost, { ...xPost, source: "local" });
-  for (const id of ["wrong-post", "other-site", "pack"]) assert.equal(store.laterOnItems.find(item => item.id === id).xPost, undefined);
+  assert.deepEqual(store.leafMoorItems.find(item => item.id === "good").xPost, { ...xPost, source: "local" });
+  for (const id of ["wrong-post", "other-site", "pack"]) assert.equal(store.leafMoorItems.find(item => item.id === id).xPost, undefined);
 });

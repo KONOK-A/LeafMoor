@@ -22,14 +22,14 @@ function makeVirtualConsole() {
 const now = Date.now();
 // 两个视图共享的「存储」——这就相当于浏览器里那一份 chrome.storage.local。
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "a", title: "A 未读", description: "da", image: "", favicon: "", source: "a.com", projectId: null, url: "https://a.com", savedAt: now, status: "unread" },
     { id: "b", title: "B 在读", description: "db", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com", savedAt: now, status: "reading" },
     { id: "c", title: "C 已读", description: "dc", image: "", favicon: "", source: "c.com", projectId: null, url: "https://c.com", savedAt: now, status: "done" }
   ],
-  laterOnProjects: [],
-  laterOnActiveProject: "unfiled",
-  laterOnSettings: {}
+  leafMoorProjects: [],
+  leafMoorActiveProject: "unfiled",
+  leafMoorSettings: {}
 };
 
 // 所有视图的 onChanged 回调都挂到这里，任何一边写存储，另一边都会收到通知。
@@ -66,7 +66,7 @@ const makeChrome = (window) => ({
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   sidePanel: { open: () => Promise.resolve() },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ok: false, ready: true }),
     onMessage: { addListener() {} }
   }
@@ -105,8 +105,8 @@ const check = (label, ok, extra = "") => {
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 两个视图同时跑起来（模拟：全屏页和侧栏一起开着）
-const libWin = mount(libraryHtml, librarySource, "chrome-extension://lateron/library.html");
-const panelWin = mount(panelHtml, panelSource, "chrome-extension://lateron/sidepanel.html");
+const libWin = mount(libraryHtml, librarySource, "chrome-extension://leafmoor/library.html");
+const panelWin = mount(panelHtml, panelSource, "chrome-extension://leafmoor/sidepanel.html");
 
 const click = (win, el) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
 const libNav = (f) => libWin.document.querySelector(`.nav-item[data-filter="${f}"]`);
@@ -135,7 +135,7 @@ const activePanelNav = () => panelWin.document.querySelector(".filters .filter.a
   check("全屏按钮高亮切到「未读」", activeLibNav() === "unread");
   check("侧栏：也只剩 a、b", panelIds() === "a,b", `可见=${panelIds()}`);
   check("侧栏按钮高亮也跟着切到「未读」", activePanelNav() === "unread", `高亮=${activePanelNav()}`);
-  check("筛选已写进共享存储", store.laterOnFilter === "unread", `存储=${store.laterOnFilter}`);
+  check("筛选已写进共享存储", store.leafMoorFilter === "unread", `存储=${store.leafMoorFilter}`);
 
   console.log("\n── 第 3 步：反过来，侧栏点「已读」→ 全屏跟着切 ──");
   click(panelWin, panelNav("done"));
@@ -144,7 +144,7 @@ const activePanelNav = () => panelWin.document.querySelector(".filters .filter.a
   check("侧栏按钮高亮切到「已读」", activePanelNav() === "done");
   check("全屏：也只剩 c", libIds() === "c", `可见=${libIds()}`);
   check("全屏按钮高亮也跟着切到「已读」", activeLibNav() === "done", `高亮=${activeLibNav()}`);
-  check("共享存储跟着更新成 done", store.laterOnFilter === "done", `存储=${store.laterOnFilter}`);
+  check("共享存储跟着更新成 done", store.leafMoorFilter === "done", `存储=${store.leafMoorFilter}`);
 
   console.log("\n── 第 4 步：切回「全部」也是双向的 ──");
   click(libWin, libNav("all"));
@@ -157,7 +157,7 @@ const activePanelNav = () => panelWin.document.querySelector(".filters .filter.a
   // 关掉旧侧栏、重新开一个（模拟重新打开侧栏面板）
   panelWin.close();
   await tick(10);
-  const freshPanel = mount(panelHtml, panelSource, "chrome-extension://lateron/sidepanel.html");
+  const freshPanel = mount(panelHtml, panelSource, "chrome-extension://leafmoor/sidepanel.html");
   await tick(80);
   const freshActive = freshPanel.document.querySelector(".filters .filter.active")?.dataset.filter;
   const freshIds = [...freshPanel.document.querySelectorAll("#items .item")].map((i) => i.dataset.id).sort().join();

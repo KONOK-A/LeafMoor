@@ -14,7 +14,7 @@
     "[role~='navigation']", "[role~='complementary']", "[role~='contentinfo']", "[role~='banner']",
     "[role~='dialog']", "[role~='alertdialog']", "[role~='form']", "[role~='button']", "[role~='textbox']",
     "[role~='toolbar']", "[role~='menu']", "[role~='search']", "[role~='tablist']",
-    ".sr-only", ".visually-hidden", ".screen-reader-text", "[id^='lateron-']", ".lateron-inline-translation"
+    ".sr-only", ".visually-hidden", ".screen-reader-text", "[id^='leafmoor-']", ".leafmoor-inline-translation"
   ].join(", ");
   const blocks = new Set([
     "article", "blockquote", "caption", "dd", "div", "dl", "dt", "figcaption", "figure", "h1", "h2", "h3",
@@ -29,7 +29,7 @@
 
   function copyVisiblePage(source, expiresAt, getVisibility) {
     const isVisible = node => node.namespaceURI === HTML_NAMESPACE && !node.matches(excluded)
-      && !globalThis.LaterOnPageContent?.ignored(node) && getVisibility(node);
+      && !globalThis.LeafMoorPageContent?.ignored(node) && getVisibility(node);
     if (!source.body || !isVisible(source.documentElement) || !isVisible(source.body)) return null;
     const copy = source.implementation.createHTMLDocument(source.title.slice(0, 512));
     let visited = 0;
@@ -63,7 +63,7 @@
     return copy;
   }
 
-  globalThis.__laterOnReadArticle = function (source, limit, expiresAt, getVisibility) {
+  globalThis.__leafMoorReadArticle = function (source, limit, expiresAt, getVisibility) {
     if (typeof Readability !== "function") return "";
     try {
       const copy = copyVisiblePage(source, expiresAt, getVisibility);
@@ -74,20 +74,20 @@
         serializer: () => ""
       }).parse();
       if (!article || Date.now() >= expiresAt) return "";
-      const text = globalThis.LaterOnPageContent?.cleanDescription(article.textContent) ?? article.textContent;
+      const text = globalThis.LeafMoorPageContent?.cleanDescription(article.textContent) ?? article.textContent;
       return text.replace(/\s+/g, " ").trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
     } catch {
       return "";
     }
   };
 
-  globalThis.__laterOnExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
+  globalThis.__leafMoorExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
     if (window !== window.top || document.prerendering || location.href !== expectedUrl || Date.now() >= expiresAt
       || globalThis.navigation?.transition || (globalThis.navigation?.currentEntry?.id || "") !== entryId) return "";
-    if (globalThis.LaterOnSites?.match(expectedUrl)) {
-      const text = globalThis.LaterOnSites.readBody(document, expectedUrl, limit);
+    if (globalThis.LeafMoorSites?.match(expectedUrl)) {
+      const text = globalThis.LeafMoorSites.readBody(document, expectedUrl, limit);
       return Date.now() < expiresAt ? text : "";
     }
-    return globalThis.__laterOnReadArticle(document, limit, expiresAt, node => isDisplayed(getComputedStyle(node)));
+    return globalThis.__leafMoorReadArticle(document, limit, expiresAt, node => isDisplayed(getComputedStyle(node)));
   };
 })();

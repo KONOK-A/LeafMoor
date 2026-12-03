@@ -65,7 +65,7 @@
 
     const { tabId, documentId, url, navigationEntryId } = tabRef;
     const target = { tabId, documentIds: [documentId] };
-    const site = globalThis.LaterOnSites?.match(url);
+    const site = globalThis.LeafMoorSites?.match(url);
     // Mozilla Readability 0.6.0, commit 04fd32f72b448c12b02ba6c40928b67e510bac49.
     // https://github.com/mozilla/readability/tree/0.6.0
     const [setup] = await chrome.scripting.executeScript({
@@ -79,7 +79,7 @@
     const [body] = await chrome.scripting.executeScript({
       target, world: "ISOLATED", injectImmediately: true,
       func: (expectedUrl, entryId, limit, expiresAt) =>
-        globalThis.__laterOnExtractArticle?.(expectedUrl, entryId, limit, expiresAt) || "",
+        globalThis.__leafMoorExtractArticle?.(expectedUrl, entryId, limit, expiresAt) || "",
       args: [url, navigationEntryId, MAX_BODY_CHARS, deadline]
     });
     if (!isSourceDocument(body, documentId) || signal.aborted
@@ -112,24 +112,24 @@
   }
 
   function sameAllowedVideo(item, url, config) {
-    const youtube = globalThis.LaterOnYouTube;
+    const youtube = globalThis.LeafMoorYouTube;
     const id = youtube?.videoId(item.url);
     if (id) {
       if (youtube.videoId(url) !== id) return false;
     } else {
-      const video = globalThis.LaterOnBili?.video(item.url);
-      if (!video || globalThis.LaterOnBili.video(url)?.key !== video.key) return false;
+      const video = globalThis.LeafMoorBili?.video(item.url);
+      if (!video || globalThis.LeafMoorBili.video(url)?.key !== video.key) return false;
     }
     if (new URL(item.url).hostname === new URL(url).hostname) return true;
-    const model = globalThis.LaterOnAIModel;
+    const model = globalThis.LeafMoorAIModel;
     return Boolean(config && model.liveBodyAllowed(item, config) && model.liveBodyAllowed({ url }, config));
   }
 
   async function findOpen(item, signal, config) {
     if (!isPage(item)) return null;
     const { url } = item;
-    const postId = globalThis.LaterOnX?.id(url);
-    const matchesAlias = postId ? candidate => globalThis.LaterOnX.id(candidate) === postId &&
+    const postId = globalThis.LeafMoorX?.id(url);
+    const matchesAlias = postId ? candidate => globalThis.LeafMoorX.id(candidate) === postId &&
       new URL(candidate).hostname === new URL(url).hostname
       : candidate => sameAllowedVideo(item, candidate, config);
     return withDeadline(signal, null, cancellation => findSourceDocument(url, cancellation, matchesAlias));
@@ -141,9 +141,9 @@
       || !Number.isInteger(windowId) || windowId < 0 || typeof documentId !== "string" || !documentId) return "";
     if (url !== item.url && !sameAllowedVideo(item, url, config)) return "";
 
-    if (globalThis.LaterOnX?.id(url)) {
-      const post = await globalThis.LaterOnXSave.capture(tabRef, { signal });
-      return post ? globalThis.LaterOnX.text(post) : "";
+    if (globalThis.LeafMoorX?.id(url)) {
+      const post = await globalThis.LeafMoorXSave.capture(tabRef, { signal });
+      return post ? globalThis.LeafMoorX.text(post) : "";
     }
     return withDeadline(signal, "", (cancellation, deadline) =>
       readBody({ tabId, windowId, url, documentId, navigationEntryId }, cancellation, deadline));
@@ -188,9 +188,9 @@
 
   async function tabImages(item, ref, config, signal, encode) {
     if (!isPage(item) || !ref?.documentId || !Number.isInteger(ref.tabId) ||
-        !globalThis.LaterOnAIModel.liveBodyAllowed(item, config)) return [];
-    const post = globalThis.LaterOnX?.id(item.url);
-    if (ref.url !== item.url && !(post && globalThis.LaterOnX.id(ref.url) === post &&
+        !globalThis.LeafMoorAIModel.liveBodyAllowed(item, config)) return [];
+    const post = globalThis.LeafMoorX?.id(item.url);
+    if (ref.url !== item.url && !(post && globalThis.LeafMoorX.id(ref.url) === post &&
         new URL(ref.url).hostname === new URL(item.url).hostname) && !sameAllowedVideo(item, ref.url, config)) return [];
 
     return withDeadline(signal, [], async (cancellation, deadline) => {
@@ -198,15 +198,15 @@
       const { tabId, documentId, url, navigationEntryId = "" } = ref;
       const files = ["page-content.js"];
       if (post) files.unshift("x-post.js");
-      if (globalThis.LaterOnYouTube?.videoId(url)) files.unshift("youtube-page.js");
-      if (globalThis.LaterOnBili?.videoId(url)) files.unshift("bilibili.js");
-      if (globalThis.LaterOnGitHub?.kind(url)) files.unshift("github-page.js");
+      if (globalThis.LeafMoorYouTube?.videoId(url)) files.unshift("youtube-page.js");
+      if (globalThis.LeafMoorBili?.videoId(url)) files.unshift("bilibili.js");
+      if (globalThis.LeafMoorGitHub?.kind(url)) files.unshift("github-page.js");
       const target = { tabId, documentIds: [documentId] };
       const [setup] = await chrome.scripting.executeScript({ target, files, world: "ISOLATED", injectImmediately: true });
       if (!isSourceDocument(setup, documentId) || cancellation.aborted) return [];
       const [result] = await chrome.scripting.executeScript({
         target, world: "ISOLATED", injectImmediately: true,
-        func: (...args) => globalThis.LaterOnPageContent.collectImages(...args),
+        func: (...args) => globalThis.LeafMoorPageContent.collectImages(...args),
         args: [url, navigationEntryId, deadline, item.imageEdited ? "" : item.image || "", encode]
       });
       if (!isSourceDocument(result, documentId) || cancellation.aborted || !await isCurrentTab(ref) ||
@@ -248,7 +248,7 @@
           reader.releaseLock();
         }
         if (!bytes || cancellation.aborted) return "";
-        return parseOffscreen({ type: "lateron-compress-image", blob: new Blob(chunks, { type: mime }), maxBytes }, deadline, cancellation);
+        return parseOffscreen({ type: "leafmoor-compress-image", blob: new Blob(chunks, { type: mime }), maxBytes }, deadline, cancellation);
       } finally {
         if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
       }
@@ -358,14 +358,14 @@
   }
 
   async function fetchPublic(item, signal, deadline, config, includeImages = false) {
-    const postId = globalThis.LaterOnX?.id(item.url);
+    const postId = globalThis.LeafMoorX?.id(item.url);
     const target = anonymousTarget(item.url);
     if (!target || signal.aborted) return "";
     let format = "html";
     let accept = "text/html, application/xhtml+xml";
-    const github = globalThis.LaterOnGitHub?.publicRequest(item.url);
-    const videoId = globalThis.LaterOnYouTube?.videoId(item.url);
-    const biliUrl = globalThis.LaterOnBili?.watchUrl(item.url);
+    const github = globalThis.LeafMoorGitHub?.publicRequest(item.url);
+    const videoId = globalThis.LeafMoorYouTube?.videoId(item.url);
+    const biliUrl = globalThis.LeafMoorBili?.watchUrl(item.url);
     if (github) {
       target.url = github.url;
       format = github.kind === "repo" ? "readme" : "thread";
@@ -375,7 +375,7 @@
     } else if (biliUrl) {
       target.url = biliUrl;
     }
-    if ((github || videoId || biliUrl) && globalThis.LaterOnAIModel.blocked({ url: target.url }, config)) return "";
+    if ((github || videoId || biliUrl) && globalThis.LeafMoorAIModel.blocked({ url: target.url }, config)) return "";
     const postUrl = postId && "https://x.com/i/status/" + postId;
     if (postUrl) {
       format = "embed";
@@ -398,19 +398,19 @@
       const payload = await readPayload(response, signal, format);
       if (!payload || signal.aborted) return "";
       if (postUrl) {
-        const post = await parseOffscreen({ type: "lateron-x-embed", data: payload, url: postUrl }, deadline, signal);
-        return globalThis.LaterOnX.normalize(post, postUrl);
+        const post = await parseOffscreen({ type: "leafmoor-x-embed", data: payload, url: postUrl }, deadline, signal);
+        return globalThis.LeafMoorX.normalize(post, postUrl);
       }
       let html = payload;
       if (format === "thread") {
-        const actual = globalThis.LaterOnGitHub.publicRequest(payload.html_url);
+        const actual = globalThis.LeafMoorGitHub.publicRequest(payload.html_url);
         if (actual?.kind !== github.kind || actual.url.toLowerCase() !== github.url.toLowerCase() ||
             String(payload.number) !== github.url.split("/").at(-1) || typeof payload.body_html !== "string") return "";
         html = payload.body_html;
       }
-      const message = globalThis.LaterOnSites?.match(item.url)
-        ? { type: "lateron-site-article", html, url: github ? item.url.split(/[?#]/)[0] : target.url }
-        : { type: "lateron-anonymous-article", html, fragment: target.fragment };
+      const message = globalThis.LeafMoorSites?.match(item.url)
+        ? { type: "leafmoor-site-article", html, url: github ? item.url.split(/[?#]/)[0] : target.url }
+        : { type: "leafmoor-anonymous-article", html, fragment: target.fragment };
       if (includeImages) Object.assign(message, { includeImages, pageUrl: item.url });
       const parsed = await parseOffscreen(message, deadline, signal);
       if (typeof parsed === "string") return parsed.length <= MAX_BODY_CHARS ? parsed : "";
@@ -423,8 +423,8 @@
   }
 
   async function postMaterial(item, tabRef, config, signal, allowPublic, localFill = false) {
-    const posts = globalThis.LaterOnX;
-    const model = globalThis.LaterOnAIModel;
+    const posts = globalThis.LeafMoorX;
+    const model = globalThis.LeafMoorAIModel;
     const saved = posts.normalize(item.xPost, item.url);
     const canRead = localFill || model.liveBodyAllowed(item, config);
     if (saved?.source === "public" && allowPublic) {
@@ -439,7 +439,7 @@
           new URL(url).hostname === new URL(item.url).hostname;
         const ref = tabRef === undefined ? await findSourceDocument(item.url, cancellation, samePost) : tabRef;
         if (!ref || !samePost(ref.url)) return null;
-        return globalThis.LaterOnXSave.capture(ref, { signal: cancellation, waitMs: 650 });
+        return globalThis.LeafMoorXSave.capture(ref, { signal: cancellation, waitMs: 650 });
       });
       if (live && !signal?.aborted) return { text: posts.text(live), source: "live", xPost: live };
     }
@@ -450,17 +450,17 @@
   }
 
   async function fillXPost(item, config) {
-    if (!isPage(item) || !globalThis.LaterOnX.id(item.url) || globalThis.LaterOnAIModel.blocked(item, config)) return null;
+    if (!isPage(item) || !globalThis.LeafMoorX.id(item.url) || globalThis.LeafMoorAIModel.blocked(item, config)) return null;
     // Backfilling stores a snapshot without starting an AI job.
     const material = await postMaterial(item, undefined, config, undefined, true, true);
     return material.xPost || null;
   }
 
   async function forWriting(item, tabRef, config, signal, options = {}) {
-    const model = globalThis.LaterOnAIModel;
+    const model = globalThis.LeafMoorAIModel;
     if (!isPage(item) || tabRef?.incognito || signal?.aborted || model.blocked(item, config)) return METADATA;
     const allowPublicFetch = options.manual === true ? options.allowPublicFetch ?? config.autoWrite : config.autoWrite;
-    if (globalThis.LaterOnX?.id(item.url)) {
+    if (globalThis.LeafMoorX?.id(item.url)) {
       return postMaterial(item, tabRef, config, signal, allowPublicFetch === true);
     }
 
@@ -468,13 +468,13 @@
       const reference = tabRef === undefined ? await findOpen(item, signal, config) : tabRef;
       const text = await extract(item, reference, signal, config);
       if (text && !signal?.aborted) return { text, source: "live" };
-      const saved = globalThis.LaterOnSites?.savedGitHubText(item);
+      const saved = globalThis.LeafMoorSites?.savedGitHubText(item);
       if (saved && !signal?.aborted) return { text: saved, source: "snapshot" };
     }
     if (allowPublicFetch !== true) return METADATA;
 
     // 已保存的完整视频简介可以直接拟写。旧版截断的简介仍尝试公开补全。
-    const youtube = globalThis.LaterOnYouTube;
+    const youtube = globalThis.LeafMoorYouTube;
     if (youtube?.videoId(item.url)) {
       const saved = youtube.cleanDescription(item.description ?? item.summary);
       if (saved && !/(?:…|\.\.\.)$/.test(saved)) return METADATA;
@@ -486,7 +486,7 @@
     return { ...result, source: "public" };
   }
 
-  globalThis.LaterOnAIBody = Object.freeze({
+  globalThis.LeafMoorAIBody = Object.freeze({
     findOpen, extract, forWriting, fillXPost, tabImages, publicImage,
     anonymousTarget, responseRequiresPrivacy, supportsPublicFetch
   });

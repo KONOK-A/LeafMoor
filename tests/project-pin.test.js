@@ -1,6 +1,6 @@
 // 把真实的 library.js 放进一个假 DOM 里跑一遍，检查「项目置顶」：
 //  1) 「⋯」/ 右键菜单里第一项是「置顶项目」，置顶后同一项变成「取消置顶」
-//  2) 置顶的项目真的排到侧栏最前面，并且写进了 laterOnProjects
+//  2) 置顶的项目真的排到侧栏最前面，并且写进了 leafMoorProjects
 //  3) 置顶的行有图钉角标；置顶区和其余项目之间有一条分隔线
 //  4) 取消置顶后回到普通位置，图钉和分隔线跟着消失
 //  5) 多个置顶：按置顶先后排在前面（后置顶的排在后面），彼此也能再拖
@@ -27,7 +27,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -37,15 +37,15 @@ const { document } = window;
 const now = Date.now();
 const mkProject = (id, name) => ({ id, name, createdAt: Number(id.slice(1)) || 1 });
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "一", image: "", favicon: "", source: "a.com", projectId: "p3", url: "https://a.com/1", savedAt: now, read: false },
     { id: "i2", title: "文章二", description: "二", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com/2", savedAt: now - 1000, read: true }
   ],
-  laterOnProjects: [mkProject("p1", "工作"), mkProject("p2", "设计灵感"), mkProject("p3", "稍后细读")],
-  laterOnActiveProject: "all",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true
+  leafMoorProjects: [mkProject("p1", "工作"), mkProject("p2", "设计灵感"), mkProject("p3", "稍后细读")],
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true
 };
 const changeListeners = [];
 const projectsWrites = [];
@@ -66,7 +66,7 @@ window.chrome = {
         for (const [key, value] of Object.entries(patch)) {
           changes[key] = { oldValue: store[key], newValue: value };
           store[key] = value;
-          if (key === "laterOnProjects") projectsWrites.push(value.map((project) => project.id));
+          if (key === "leafMoorProjects") projectsWrites.push(value.map((project) => project.id));
         }
         window.setTimeout(() => changeListeners.forEach((fn) => fn(changes, "local")), 0);
         return Promise.resolve();
@@ -79,7 +79,7 @@ window.chrome = {
     create: () => Promise.resolve({ id: 2 })
   },
   runtime: {
-    getURL: (p) => `chrome-extension://lateron/${p}`,
+    getURL: (p) => `chrome-extension://leafmoor/${p}`,
     sendMessage: () => Promise.resolve({ ready: true }),
     onMessage: { addListener() {} }
   }
@@ -123,10 +123,10 @@ const dragEvent = (el, type, dataTransfer, point = {}) => {
   return event;
 };
 const folderTransfer = (id) => ({
-  types: ["application/x-lateron-folder"],
+  types: ["application/x-leafmoor-folder"],
   dropEffect: "",
   effectAllowed: "",
-  getData: (type) => (type === "application/x-lateron-folder" ? id : ""),
+  getData: (type) => (type === "application/x-leafmoor-folder" ? id : ""),
   setData() {},
   setDragImage() {}
 });
@@ -134,8 +134,8 @@ const folderTransfer = (id) => ({
 const projectRows = () => [...document.querySelectorAll("#projectList .project-row")];
 const rowOf = (id) => projectRows().find((row) => row.dataset.id === id);
 const domOrder = () => projectRows().map((row) => row.dataset.id);
-const storeOrder = () => store.laterOnProjects.map((project) => project.id);
-const pinnedIds = () => store.laterOnProjects.filter((project) => project.pinned).map((project) => project.id);
+const storeOrder = () => store.leafMoorProjects.map((project) => project.id);
+const pinnedIds = () => store.leafMoorProjects.filter((project) => project.pinned).map((project) => project.id);
 const menuItems = () => [...document.querySelectorAll(".folder-menu .folder-menu-item")];
 const menuItem = (label) => menuItems().find((item) => item.textContent === label);
 const toastText = () => document.querySelector("#toast").textContent;
@@ -170,7 +170,7 @@ window.eval(librarySource);
   click(menuItem("取消置顶"));
   await tick(20);
   check("取消后回到原来的第 2 个（不是留在最上面）", storeOrder().join(",") === "p1,p2,p3", storeOrder().join(","));
-  check("置顶用的临时标记也一并清掉了", store.laterOnProjects.find((p) => p.id === "p2")?.pinFrom === undefined, JSON.stringify(store.laterOnProjects.find((p) => p.id === "p2")));
+  check("置顶用的临时标记也一并清掉了", store.leafMoorProjects.find((p) => p.id === "p2")?.pinFrom === undefined, JSON.stringify(store.leafMoorProjects.find((p) => p.id === "p2")));
 
   console.log("\n── 置顶「稍后细读」（原本最后一个）──");
   await openMenu("p3");
@@ -269,7 +269,7 @@ window.eval(librarySource);
 
   console.log("\n── 位置没变时不写库 ──");
   const writesBefore = projectsWrites.length;
-  const pinsBefore = store.laterOnProjects.map((project) => String(project.pinned)).join(",");
+  const pinsBefore = store.leafMoorProjects.map((project) => String(project.pinned)).join(",");
   const dt4 = folderTransfer("p3");
   const p3Row2 = rowOf("p3");
   dragEvent(p3Row2, "dragstart", dt4, { clientX: 20, clientY: midOf(2) });
@@ -277,18 +277,18 @@ window.eval(librarySource);
   dragEvent(list, "drop", dt4);
   await tick(20);
   check("原地放下不写存储", projectsWrites.length === writesBefore, `写了 ${projectsWrites.length - writesBefore} 次`);
-  check("拖拽不会改动任何项目的置顶状态", store.laterOnProjects.map((project) => String(project.pinned)).join(",") === pinsBefore, pinsBefore);
+  check("拖拽不会改动任何项目的置顶状态", store.leafMoorProjects.map((project) => String(project.pinned)).join(",") === pinsBefore, pinsBefore);
   dragEvent(p3Row2, "dragend", dt4);
 
   console.log("\n── 别处把存储写成了「置顶不在最前面」──");
   // 「显示顺序 = 存储顺序」是这个功能的地基：读取时先把置顶的提到前面，
   // 否则拖拽算出来的下标就会和屏幕上的行错位。
-  store.laterOnProjects = [
+  store.leafMoorProjects = [
     { id: "p1", name: "工作" },
     { id: "p2", name: "设计灵感", pinned: true },
     { id: "p3", name: "稍后细读" }
   ];
-  changeListeners.forEach((fn) => fn({ laterOnProjects: { oldValue: [], newValue: store.laterOnProjects } }, "local"));
+  changeListeners.forEach((fn) => fn({ leafMoorProjects: { oldValue: [], newValue: store.leafMoorProjects } }, "local"));
   await tick(20);
   check("读回来时置顶的项目被提到最前面", domOrder().join(",") === "p2,p1,p3", domOrder().join(","));
   check("图钉角标跟着出现在正确的那一行", !!rowOf("p2")?.querySelector(".project-pin-badge") && !rowOf("p1")?.querySelector(".project-pin-badge"));

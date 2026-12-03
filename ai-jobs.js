@@ -1,13 +1,14 @@
 (() => {
-  const JOBS = "laterOnAIJobs";
-  const BATCHES = "laterOnAIJobBatches";
-  const ITEMS = "laterOnItems";
-  const PROJECTS = "laterOnProjects";
-  const GENERATION = "laterOnCollectionGeneration";
-  const CONFIG_REVISION = "laterOnAIRevision";
-  const PREVIEWS = "laterOnAIWritingPreviews";
-  const QUICK_APPROVALS = "laterOnAIQuickWriteApprovals";
-  const ALARM = "laterOnAIJobsRecovery";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+  const JOBS = "leafMoorAIJobs";
+  const BATCHES = "leafMoorAIJobBatches";
+  const ITEMS = "leafMoorItems";
+  const PROJECTS = "leafMoorProjects";
+  const GENERATION = "leafMoorCollectionGeneration";
+  const CONFIG_REVISION = "leafMoorAIRevision";
+  const PREVIEWS = "leafMoorAIWritingPreviews";
+  const QUICK_APPROVALS = "leafMoorAIQuickWriteApprovals";
+  const ALARM = "leafMoorAIJobsRecovery";
   const HISTORY_LIMIT = 100;
   const HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
   const PARALLEL_LIMIT = 2;
@@ -55,8 +56,8 @@
   let pumping;
   let wakeAgain = false;
 
-  const model = () => globalThis.LaterOnAIModel;
-  const writing = () => globalThis.LaterOnWriting;
+  const model = () => globalThis.LeafMoorAIModel;
+  const writing = () => globalThis.LeafMoorWriting;
   const evidenceItem = item => writing()?.evidence(item) ?? item;
   const success = (result = {}) => ({ success: true, ...result });
   const failure = code => ({ success: false, code });
@@ -161,11 +162,11 @@
   }
 
   async function load({ selection = false, pump = false, itemId } = {}) {
-    const stored = await chrome.storage.local.get([JOBS, BATCHES]);
+    const stored = await localStore.get([JOBS, BATCHES]);
     const jobs = stored[JOBS] || [];
     const needCollection = selection || jobs.some(job => pump ? pending.has(job.status) : !itemId || job.itemId === itemId) ||
       (!pump && !itemId && stored[BATCHES]?.some(batch => batch.kind === "writing" && batch.applied > 0));
-    if (needCollection) Object.assign(stored, await chrome.storage.local.get([ITEMS, PROJECTS, GENERATION]));
+    if (needCollection) Object.assign(stored, await localStore.get([ITEMS, PROJECTS, GENERATION]));
     return fromStorage(stored, needCollection || !pump ? await getConfig() : null);
   }
 
@@ -327,7 +328,7 @@
 
   async function save(state) {
     prune(state);
-    if (Object.keys(state.write).length) await chrome.storage.local.set(state.write);
+    if (Object.keys(state.write).length) await localStore.set(state.write);
   }
 
   async function marker(state, item, source, batchId, intent, stamp) {
@@ -354,7 +355,7 @@
       const config = await getConfig();
       if (!ready(config) || (batchId ? !matchesApproval(approval, config, generation) : config.autoOnSave === false)) return 0;
       const items = uniqueIndex(write[ITEMS] || []);
-      const stored = await chrome.storage.local.get(batchId ? [JOBS, BATCHES] : JOBS);
+      const stored = await localStore.get(batchId ? [JOBS, BATCHES] : JOBS);
       const jobs = write[JOBS] || stored[JOBS] || [];
       const batches = write[BATCHES] || stored[BATCHES] || [];
       const batch = batchId && batches.find(entry => entry.id === batchId);
@@ -395,13 +396,13 @@
     if (!batchId) return;
     try {
       await queueItemWrite(async () => {
-        const stored = await chrome.storage.local.get([BATCHES, GENERATION]);
+        const stored = await localStore.get([BATCHES, GENERATION]);
         if ((stored[GENERATION] ?? 0) !== generation) return;
         const batch = stored[BATCHES]?.find(entry => entry.id === batchId);
         if (!batch?.open) return;
         delete batch.open;
         batch.updatedAt = Date.now();
-        await chrome.storage.local.set({ [BATCHES]: stored[BATCHES] });
+        await localStore.set({ [BATCHES]: stored[BATCHES] });
       });
     } catch {
       // The recovery pump can close the progress row after the library write is available again.
@@ -435,7 +436,7 @@
       manualRequests.get(id)?.controller.abort();
     }
     await savePreviews();
-    const stored = await chrome.storage.local.get([JOBS, BATCHES, QUICK_APPROVALS]);
+    const stored = await localStore.get([JOBS, BATCHES, QUICK_APPROVALS]);
     const approvals = stored[QUICK_APPROVALS] || [];
     if (approvals.some(entry => entry.stamps.some(stamp => ids.has(stamp.id)))) {
       write[QUICK_APPROVALS] = approvals.map(entry => ({
@@ -590,7 +591,7 @@
   function addMissingPost(state, item, post) {
     if (!post) return null;
     const updated = { ...item };
-    if (!globalThis.LaterOnXSave.remember(updated, post)) return null;
+    if (!globalThis.LeafMoorXSave.remember(updated, post)) return null;
     replaceItem(state, item, updated);
     return updated.xPost;
   }
@@ -713,9 +714,9 @@
   async function run(job, item, config, controller, hasProjects, write, generation) {
     if (controller.signal.aborted) return;
     const ref = tabRefs.get(job.itemId);
-    const capture = globalThis.LaterOnAIBody;
+    const capture = globalThis.LeafMoorAIBody;
     let body;
-    if (write || (globalThis.LaterOnMaterials && hasProjects && !writingOnly(job))) {
+    if (write || (globalThis.LeafMoorMaterials && hasProjects && !writingOnly(job))) {
       const quick = isQuickWrite(job);
       const tab = ref?.jobId === job.id ? ref.tab : job.source === "selected" ? undefined : null;
       body = await writingExcerpt(item, tab, config, controller.signal, {
@@ -723,10 +724,10 @@
       });
     } else if (!writingOnly(job) && hasProjects && model().bodyAllowed(evidenceItem(item), config)) {
       try {
-        const post = item.xPost && globalThis.LaterOnX.normalize(item.xPost, item.url);
+        const post = item.xPost && globalThis.LeafMoorX.normalize(item.xPost, item.url);
         if (post) {
-          body = { text: globalThis.LaterOnX.text(post), source: "snapshot" };
-        } else if (globalThis.LaterOnSites?.savedGitHubText(item)) {
+          body = { text: globalThis.LeafMoorX.text(post), source: "snapshot" };
+        } else if (globalThis.LeafMoorSites?.savedGitHubText(item)) {
           body = { text: item.githubText, source: "snapshot" };
         } else {
           const tab = ref?.jobId === job.id ? ref.tab
@@ -746,7 +747,7 @@
   }
 
   async function writingExcerpt(item, tab, config, signal, options) {
-    const collect = globalThis.LaterOnMaterials?.collect ?? globalThis.LaterOnAIBody?.forWriting;
+    const collect = globalThis.LeafMoorMaterials?.collect ?? globalThis.LeafMoorAIBody?.forWriting;
     try { return await collect?.(evidenceItem(item), tab, config, signal, options); }
     catch { return null; }
   }
@@ -971,13 +972,13 @@
   }
 
   async function postTarget(itemId, expected) {
-    const stored = await chrome.storage.local.get([ITEMS, GENERATION]);
+    const stored = await localStore.get([ITEMS, GENERATION]);
     const state = fromStorage(stored, await getConfig());
     const item = state.itemById.get(itemId);
     if (!item || !matchesViewedFields(state, item, writing().snapshot(item), [], expected)) return failure("STALE");
     if (!state.config) return failure("STORAGE_UNAVAILABLE");
-    if (!writingEligible(item, state.config) || !globalThis.LaterOnX.id(item.url)) return failure("AI_EXCLUDED");
-    const xPost = globalThis.LaterOnX.normalize(item.xPost, item.url);
+    if (!writingEligible(item, state.config) || !globalThis.LeafMoorX.id(item.url)) return failure("AI_EXCLUDED");
+    const xPost = globalThis.LeafMoorX.normalize(item.xPost, item.url);
     return xPost ? success({ xPost, added: false }) : { state, item };
   }
 
@@ -989,7 +990,7 @@
       const target = await postTarget(itemId, expected);
       if (!target.item) return target;
       // Network and tab reads stay outside the writer. Recheck identity and exclusions before merging.
-      const post = await globalThis.LaterOnAIBody.fillXPost(target.item, target.state.config);
+      const post = await globalThis.LeafMoorAIBody.fillXPost(target.item, target.state.config);
       if (!post) return failure("X_POST_UNAVAILABLE");
       return await queueItemWrite(async () => {
         const current = await postTarget(itemId, expected);
@@ -999,7 +1000,7 @@
         }
         const xPost = addMissingPost(current.state, current.item, post);
         if (!xPost) return failure("X_POST_UNAVAILABLE");
-        await chrome.storage.local.set(current.state.write);
+        await localStore.set(current.state.write);
         return success({ xPost, added: true });
       });
     } finally {
@@ -1097,7 +1098,7 @@
   }
 
   async function getQuickApprovals() {
-    const stored = await chrome.storage.local.get(QUICK_APPROVALS);
+    const stored = await localStore.get(QUICK_APPROVALS);
     // An older preview did not capture the fields it allowed. A fresh preview supplies that scope.
     return (stored[QUICK_APPROVALS] || []).filter(entry => Object.hasOwn(entry, "withHandwrittenToken") && entry.expiresAt > Date.now());
   }
@@ -1122,7 +1123,7 @@
       const stored = (await getQuickApprovals()).slice(-9);
       stored.push({ token: approval, withHandwrittenToken, expiresAt: Date.now() + PREVIEW_MS,
         ...approvalForConfig(state.config, state.generation), ids, stamps });
-      await chrome.storage.local.set({ [QUICK_APPROVALS]: stored });
+      await localStore.set({ [QUICK_APPROVALS]: stored });
     }
     return success({ total: ids.length, eligible: eligibleIds.length, eligibleIds, approval,
       ...visionBudget(state.config, eligibleIds.length),
@@ -1174,7 +1175,7 @@
       const queued = await queueQuickWriting(state, entries, selected.size, "selected", batchId);
       if (queued.queued) state.batches.find(batch => batch.id === batchId).accepted = queued.queued;
       const receipt = { ok: true, queued: queued.queued, skipped: queued.skipped, batchId: queued.batchId };
-      if (globalThis.LaterOnRefresh && !await globalThis.LaterOnRefresh.recordEnqueue(state.write, batchId, generation, receipt)) {
+      if (globalThis.LeafMoorRefresh && !await globalThis.LeafMoorRefresh.recordEnqueue(state.write, batchId, generation, receipt)) {
         return { ok: false, error: "STALE" };
       }
       await save(state);
@@ -1370,7 +1371,7 @@
   }
 
   async function reviewSummary() {
-    const [stored, config] = await Promise.all([chrome.storage.local.get([JOBS, BATCHES]), getConfig()]);
+    const [stored, config] = await Promise.all([localStore.get([JOBS, BATCHES]), getConfig()]);
     const batches = stored[BATCHES] || [];
     const jobs = stored[JOBS] || [];
     const latest = lastWritingBatch(batches);
@@ -1491,7 +1492,7 @@
     } catch { return failure("STORAGE_UNAVAILABLE"); }
   }
 
-  globalThis.LaterOnAIJobs = {
+  globalThis.LeafMoorAIJobs = {
     approvalFor, stageNew, closeBatch, purgeItems, wake, configChanged: wake, handle,
     withModelSlot, enqueueRefreshed, hasPendingTab: id => tabRefs.has(id)
   };

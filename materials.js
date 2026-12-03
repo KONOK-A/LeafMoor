@@ -7,10 +7,10 @@
   let warming = false;
   let lastCapture = 0;
 
-  const body = () => globalThis.LaterOnAIBody;
-  const model = () => globalThis.LaterOnAIModel;
-  const cache = () => globalThis.LaterOnMaterialCache;
-  const pageContent = () => globalThis.LaterOnPageContent;
+  const body = () => globalThis.LeafMoorAIBody;
+  const model = () => globalThis.LeafMoorAIModel;
+  const cache = () => globalThis.LeafMoorMaterialCache;
+  const pageContent = () => globalThis.LeafMoorPageContent;
 
   function eligible(item, config) {
     return Boolean(item && config && !config.unavailable && !item.incognito && !item.aiExcluded &&
@@ -23,7 +23,7 @@
     if (/(?:截图|操作界面|screenshot)/i.test(text)) return "screenshot";
     if (/(?:架构图|流程图|线框|diagram|flowchart|wireframe)/i.test(text)) return "diagram";
     if (/(?:美术|设计|插画|artstation\.com|behance\.net|dribbble\.com|illustration|design)/i.test(text)) return "design";
-    if (globalThis.LaterOnCaptions?.identity(item.url)) return "video";
+    if (globalThis.LeafMoorCaptions?.identity(item.url)) return "video";
     return "image";
   }
 
@@ -63,7 +63,7 @@
     if (signal.aborted) return [];
     const candidates = [...live, ...candidateUrls.slice(0, 8).map(url => ({ url }))];
     // A saved stock preview may be stale or belong to another X post.
-    if (item.image && !item.imageEdited && !globalThis.LaterOnX?.id(item.url)) candidates.push({ url: item.image });
+    if (item.image && !item.imageEdited && !globalThis.LeafMoorX?.id(item.url)) candidates.push({ url: item.image });
 
     const seen = new Set();
     const images = [];
@@ -113,15 +113,15 @@
     const local = model().liveBodyAllowed(item, config);
     const localText = local && (!options.classificationOnly || model().bodyAllowed(item, config));
     const publicText = !options.classificationOnly && (options.allowPublicFetch ?? config.autoWrite);
-    const captionIdentity = globalThis.LaterOnCaptions?.identity(item.url);
+    const captionIdentity = globalThis.LeafMoorCaptions?.identity(item.url);
     const canCaption = local && Boolean(captionIdentity);
     const oldCaptions = canCaption ? cachedCaption(old?.captions, captionIdentity) : null;
     let captions = oldCaptions;
     let material = options.captionsOnly ? EMPTY : cachedText(old, localText, publicText);
     if (!options.captionsOnly && options.classificationOnly && localText && !material.text) {
-      const post = item.xPost && globalThis.LaterOnX?.normalize(item.xPost, item.url);
-      const githubText = globalThis.LaterOnSites?.savedGitHubText(item);
-      if (post) material = { text: globalThis.LaterOnX.text(post), source: "snapshot" };
+      const post = item.xPost && globalThis.LeafMoorX?.normalize(item.xPost, item.url);
+      const githubText = globalThis.LeafMoorSites?.savedGitHubText(item);
+      if (post) material = { text: globalThis.LeafMoorX.text(post), source: "snapshot" };
       else if (githubText) material = { text: githubText, source: "snapshot" };
     }
     let fetched;
@@ -140,7 +140,7 @@
     if (needsCaption && tabRef !== null) {
       // A player can be ready while the general body reader still sees a loading tab.
       // Let the caption adapter verify the video and document itself. Explicit null stays offline.
-      const track = cachedCaption(await globalThis.LaterOnCaptions.collect(item, reference ?? undefined, signal, config)
+      const track = cachedCaption(await globalThis.LeafMoorCaptions.collect(item, reference ?? undefined, signal, config)
         .catch(() => null), captionIdentity);
       if (track && (track.coverage === "full" || oldCaptions?.coverage !== "full")) captions = track;
     }
@@ -181,7 +181,7 @@
         text: Boolean(fetched?.text && ["live", "public"].includes(fetched.source)),
         images: Boolean(newImages?.length), captions: Boolean(captions && captions !== oldCaptions)
       } }),
-      ...(captions && { captions, captionText: globalThis.LaterOnCaptions.sample(captions, 8000) }),
+      ...(captions && { captions, captionText: globalThis.LeafMoorCaptions.sample(captions, 8000) }),
       ...(useImages && imageCache.length && { images: imageCache.map(image => image.data) })
     };
     if ((fetched?.text || captions !== oldCaptions || newImages) && !signal.aborted) {
@@ -245,7 +245,7 @@
         warmQueue.delete(id);
         const { item, reference, metadata, generation } = entry;
         if (!config.enabled || !eligible(item, config) ||
-          (!globalThis.LaterOnCaptions?.identity(item.url) && !model().visionReady?.(config))) continue;
+          (!globalThis.LeafMoorCaptions?.identity(item.url) && !model().visionReady?.(config))) continue;
         await collect(item, reference, config, undefined, { metadata, generation, allowPublicFetch: false });
       }
     } finally {
@@ -272,7 +272,7 @@
     return cache()?.clear();
   }
 
-  globalThis.LaterOnMaterials = {
+  globalThis.LeafMoorMaterials = {
     collect, warm, invalidate, clear,
     cached: (item, generation = 0) => cache()?.get(item, generation),
     prune: () => cache()?.prune()

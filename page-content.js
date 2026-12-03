@@ -7,7 +7,7 @@
     ".cookie-banner", ".cookie-notice", ".consent-banner", ".paywall", ".newsletter-signup", ".adsbygoogle",
     ".related-posts", ".related-articles", ".recommendations", ".recommended-content",
     "#comments", "#disqus_thread", ".comments-area", ".comment-list", '[data-testid="reply"]',
-    '[id^="lateron-"]', ".lateron-inline-translation"
+    '[id^="leafmoor-"]', ".leafmoor-inline-translation"
   ].join(", ");
   const imageNoise = /(?:^|[\/_.-])(?:logo|favicon|avatar|sprite|placeholder|spacer|blank|qrcode|qr-code|default-cover)(?:[\/_.-]|$)/i;
   const knownThumbnail = /^\/(?:vi|vi_webp|an_webp)\/([^/]+)\//;
@@ -47,7 +47,7 @@
           imageNoise.test(url.pathname) || /\.svgz?$/i.test(url.pathname) ||
           /^avatars\d*\.githubusercontent\.com$/i.test(url.hostname) ||
           /\/(?:profile_images|profile_banners|fe-platform|fe-static)\//i.test(url.pathname)) return "";
-      const videoId = globalThis.LaterOnYouTube?.videoId(pageUrl);
+      const videoId = globalThis.LeafMoorYouTube?.videoId(pageUrl);
       if (videoId && (thumbnailHost.test(url.hostname) ? knownThumbnail.exec(url.pathname)?.[1] !== videoId : true)) return "";
       url.hash = "";
       return url.href;
@@ -70,22 +70,22 @@
   }
 
   function selectedPost(doc, pageUrl) {
-    const id = globalThis.LaterOnX?.id(pageUrl);
+    const id = globalThis.LeafMoorX?.id(pageUrl);
     if (!id) return null;
     for (const article of Array.from(doc.querySelectorAll('article[data-testid="tweet"]')).slice(0, 30)) {
       const link = article.querySelector("a[href*='/status/'] time")?.closest("a");
       if (!link) continue;
       try {
-        if (globalThis.LaterOnX.id(new URL(link.getAttribute("href"), pageUrl).href) === id) return article;
+        if (globalThis.LeafMoorX.id(new URL(link.getAttribute("href"), pageUrl).href) === id) return article;
       } catch {}
     }
     return null;
   }
 
   function imageEntries(doc, pageUrl, cover, isVisible) {
-    const video = globalThis.LaterOnYouTube?.videoId(pageUrl) || globalThis.LaterOnBili?.videoId(pageUrl);
-    const post = globalThis.LaterOnX?.id(pageUrl);
-    const github = globalThis.LaterOnGitHub?.kind(pageUrl);
+    const video = globalThis.LeafMoorYouTube?.videoId(pageUrl) || globalThis.LeafMoorBili?.videoId(pageUrl);
+    const post = globalThis.LeafMoorX?.id(pageUrl);
+    const github = globalThis.LeafMoorGitHub?.kind(pageUrl);
     const candidates = [];
     const imageRoot = post ? selectedPost(doc, pageUrl)
       : github ? doc.querySelector(github === "repo" ? "#readme .markdown-body, article.markdown-body" : '[data-testid="issue-body-viewer"], .js-comment-body')
@@ -199,5 +199,5 @@
     return current() ? result : [];
   }
 
-  globalThis.LaterOnPageContent = { ignored, cleanDescription, invalidTitle, imageUrl, imageKey, images, encodeImage, collectImages };
+  globalThis.LeafMoorPageContent = { ignored, cleanDescription, invalidTitle, imageUrl, imageKey, images, encodeImage, collectImages };
 })();

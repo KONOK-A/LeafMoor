@@ -57,7 +57,7 @@
       failed: "操作失败，请重试。"
     };
 
-    const HOST_ID = "lateron-folder-picker";
+    const HOST_ID = "leafmoor-folder-picker";
     const stale = document.getElementById(HOST_ID);
     if (stale) stale.remove();
 
@@ -84,23 +84,23 @@
     style.textContent = buildStyle();
     shadow.appendChild(style);
 
-    // 品牌标识（图标 + LaterOn）只在「整屏弹窗」里出现——这是快捷键收藏时打开的扩展窗口，
+    // 品牌标识（图标 + LeafMoor）只在「整屏弹窗」里出现——这是快捷键收藏时打开的扩展窗口，
     // 用户需要它说明这是谁弹的窗。贴按钮的浮层（收藏库卡片上点「所属项目」）不出这一行：
     // 人已经在收藏库里了，顶部再写一遍品牌纯属重复，还把项目列表往下挤了一截。
     const brandIcon = safeRuntimeUrl("icon128.png");
     const brandHtml = isPopover
       ? ""
-      : `<div class="lon-brand">${brandIcon ? `<img class="lon-logo" src="${brandIcon}" width="34" height="34" alt="" />` : ""}LaterOn</div>`;
+      : `<div class="lon-brand">${brandIcon ? `<img class="lon-logo" src="${brandIcon}" width="34" height="34" alt="" />` : ""}LeafMoor</div>`;
 
     const root = document.createElement("div");
     root.className = "lon-root" + (isPopover ? " lon-popover" : "");
     if (dark) root.setAttribute("data-dark", "1");
     root.innerHTML = `
       <div class="lon-backdrop"></div>
-      <div class="lon-panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="lateron-picker-title">
+      <div class="lon-panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="leafmoor-picker-title">
         <header>
           ${brandHtml}
-          <h2 class="lon-title" id="lateron-picker-title"></h2>
+          <h2 class="lon-title" id="leafmoor-picker-title"></h2>
           <p class="lon-summary"></p>
         </header>
         <details class="lon-pages">

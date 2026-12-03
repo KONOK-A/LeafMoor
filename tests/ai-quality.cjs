@@ -1,6 +1,6 @@
 // node tests/ai-quality.cjs            Offline, scripted answers exercise the gates.
 // node tests/ai-quality.cjs --live     Explicit opt-in. One synthetic connection test plus one call per case.
-// Set LATERON_EVAL_ENDPOINT, LATERON_EVAL_MODEL and optionally LATERON_EVAL_KEY for --live.
+// Set LEAFMOOR_EVAL_ENDPOINT, LEAFMOOR_EVAL_MODEL and optionally LEAFMOOR_EVAL_KEY for --live.
 // All examples are hand-labelled fixtures. No user profile or collection is opened.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -24,11 +24,11 @@ async function evaluate(live) {
     indexedDB: fakeIndexedDB(), crypto: webcrypto, URL, AbortController, TextDecoder, setTimeout, clearTimeout, fetch: fetcher
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../ai-model.js"), "utf8"), context);
-  const api = context.LaterOnAIModel;
+  const api = context.LeafMoorAIModel;
   const profile = live
-    ? { name: "Evaluation", endpoint: process.env.LATERON_EVAL_ENDPOINT, model: process.env.LATERON_EVAL_MODEL, key: process.env.LATERON_EVAL_KEY }
+    ? { name: "Evaluation", endpoint: process.env.LEAFMOOR_EVAL_ENDPOINT, model: process.env.LEAFMOOR_EVAL_MODEL, key: process.env.LEAFMOOR_EVAL_KEY }
     : { name: "Fixture", endpoint: "https://model.example.org/v1", model: "mock" };
-  if (!profile.endpoint || !profile.model) throw new Error("Set LATERON_EVAL_ENDPOINT and LATERON_EVAL_MODEL before opting into live requests.");
+  if (!profile.endpoint || !profile.model) throw new Error("Set LEAFMOOR_EVAL_ENDPOINT and LEAFMOOR_EVAL_MODEL before opting into live requests.");
   const request = async (type, payload) => {
     const result = await api.handleSettings({ type, ...payload });
     if (!result.ok) throw new Error(result.error);

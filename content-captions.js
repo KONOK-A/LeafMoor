@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. Player data stays within its first-party page.
 (() => {
-  if (globalThis.__laterOnCaptions) return;
+  if (globalThis.__leafMoorCaptions) return;
   const TAKEOVER = ["pointerdown", "touchstart", "keydown", "wheel"];
   const MAX_CUES = 18000;
   const MAX_BYTES = 2 * 1024 * 1024;
@@ -353,7 +353,7 @@
     return true;
   }
 
-  globalThis.__laterOnCaptions = Object.freeze({
+  globalThis.__leafMoorCaptions = Object.freeze({
     read, jump,
     cancel(id) {
       if (active?.id === id) active.controller.abort();

@@ -8,9 +8,9 @@
     try {
       const url = new URL(value);
       if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.port) return null;
-      const youtube = globalThis.LaterOnYouTube?.videoId(url.href);
+      const youtube = globalThis.LeafMoorYouTube?.videoId(url.href);
       if (youtube) return { platform: "youtube", id: youtube, key: "youtube:" + youtube };
-      return globalThis.LaterOnBili?.video(url.href) || null;
+      return globalThis.LeafMoorBili?.video(url.href) || null;
     } catch {
       return null;
     }
@@ -198,7 +198,7 @@
 
   function allowedHost(item, url, config) {
     if (new URL(url).hostname === new URL(item.url).hostname) return true;
-    const model = globalThis.LaterOnAIModel;
+    const model = globalThis.LeafMoorAIModel;
     return Boolean(config && model?.liveBodyAllowed(item, config) && model.liveBodyAllowed({ url }, config));
   }
 
@@ -257,7 +257,7 @@
       const aborted = new Promise(resolve => {
         onAbort = () => {
           void chrome.scripting.executeScript({ target, world: "ISOLATED",
-            func: id => globalThis.__laterOnCaptions?.cancel(id), args: [taskId] }).catch(() => {});
+            func: id => globalThis.__leafMoorCaptions?.cancel(id), args: [taskId] }).catch(() => {});
           resolve(null);
         };
         cancellation.addEventListener("abort", onAbort, { once: true });
@@ -266,7 +266,7 @@
       if (cancellation.aborted) return null;
       const result = await Promise.race([aborted, chrome.scripting.executeScript({
         target, world: "ISOLATED", injectImmediately: true,
-        func: request => globalThis.__laterOnCaptions?.read(request),
+        func: request => globalThis.__leafMoorCaptions?.read(request),
         args: [{ taskId, url: ref.url, entry: ref.navigationEntryId || "", expected, state, deadline }]
       })]);
       if (cancellation.aborted || !result || !current(await chrome.tabs.get(ref.tabId), ref.url, ref.windowId)) return null;
@@ -314,7 +314,7 @@
         const target = { tabId: tab.id, documentIds: [ref.documentId] };
         await chrome.scripting.executeScript({ target, world: "ISOLATED", files: ["content-captions.js"] });
         const [result] = await chrome.scripting.executeScript({
-          target, world: "ISOLATED", func: request => globalThis.__laterOnCaptions?.jump(request),
+          target, world: "ISOLATED", func: request => globalThis.__leafMoorCaptions?.jump(request),
           args: [{ url: ref.url, entry: ref.navigationEntryId || "", expected, state, seconds }]
         });
         if (!result?.result || result.documentId !== ref.documentId ||
@@ -330,5 +330,5 @@
     }
   }
 
-  globalThis.LaterOnCaptions = Object.freeze({ identity, collect, sample, seek, normalize });
+  globalThis.LeafMoorCaptions = Object.freeze({ identity, collect, sample, seek, normalize });
 })();

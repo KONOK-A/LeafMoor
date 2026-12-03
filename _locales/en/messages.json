@@ -1,8 +1,8 @@
 {
-  "extensionName": { "message": "LaterOn · Project Web Manager" },
-  "extensionDescription": { "message": "A web manager built for project research. Add scattered pages into projects, organize them, and keep working through them." },
-  "actionTitle": { "message": "Open the LaterOn side panel" },
-  "commandSavePage": { "message": "Add the current page to LaterOn" },
+  "extensionName": { "message": "LeafMoor" },
+  "extensionDescription": { "message": "Save pages by project and pick up where you left off. Use AI to draft titles and summaries from text, images, and video captions." },
+  "actionTitle": { "message": "Open the LeafMoor side panel" },
+  "commandSavePage": { "message": "Add the current page to LeafMoor" },
   "commandTranslatePage": { "message": "Translate the current page or restore the original" },
-  "commandSaveAllTabs": { "message": "Add every tab in the current window to LaterOn" }
+  "commandSaveAllTabs": { "message": "Add every tab in the current window to LeafMoor" }
 }

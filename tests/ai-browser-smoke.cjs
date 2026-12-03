@@ -1,5 +1,5 @@
 // node tests/ai-browser-smoke.cjs <release.zip> [msedge | chrome | path/to/chrome-for-testing]
-// Requires Python and Playwright. Set LATERON_PLAYWRIGHT to a preinstalled package path if needed.
+// Requires Python and Playwright. Set LEAFMOOR_PLAYWRIGHT to a preinstalled package path if needed.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -9,8 +9,8 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 
 const host = "reading.example.com";
-const token = "lateron-smoke-fake-key";
-const rejectedToken = "lateron-smoke-rejected-key";
+const token = "leafmoor-smoke-fake-key";
+const rejectedToken = "leafmoor-smoke-rejected-key";
 const projects = { engineering: "Engineering", birds: "野鸟观察" };
 const fixtures = {
   historic: { title: "野鸟观察：候鸟迁徙", project: "birds", excerpt: "平原上的候鸟在秋天沿着河谷迁徙。研究人员记录了候鸟过境时间、群体大小和风速。" },
@@ -50,7 +50,7 @@ async function startModel() {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      assert.equal(input.model, "lateron-fake-model");
+      assert.equal(input.model, "leafmoor-fake-model");
       const payload = JSON.parse(input.messages.find((message) => message.role === "user").content);
       const fixture = Object.values(fixtures).find(({ title }) => title.normalize("NFKC") === payload.page.title);
       const sample = payload.page.title === "Banana bread recipe";
@@ -86,7 +86,7 @@ async function startModel() {
 }
 
 async function launchBrowser(extension, profile, browser, args = []) {
-  const { chromium } = require(process.env.LATERON_PLAYWRIGHT || "playwright");
+  const { chromium } = require(process.env.LEAFMOOR_PLAYWRIGHT || "playwright");
   const chromeChannel = browser === "chrome";
   const browserOption = browser === "msedge" || chromeChannel ? { channel: browser } : { executablePath: path.resolve(browser) };
   const context = await chromium.launchPersistentContext(profile, {
@@ -227,7 +227,7 @@ async function smoke({ context, worker, id }, model) {
   const ai = await openExtension("ai-settings.html");
   const configure = (patch) => send(ordinary, "UPDATE_SETTINGS", { patch });
   const store = () => library.evaluate(() => chrome.storage.local.get(null));
-  const item = async (key) => (await store()).laterOnItems?.find(({ url }) => url?.split("?", 1)[0] === fixtureUrl(key));
+  const item = async (key) => (await store()).leafMoorItems?.find(({ url }) => url?.split("?", 1)[0] === fixtureUrl(key));
   const saved = (key) => eventually(`saved ${key}`, () => item(key));
   const review = (itemId) => send(library, "AI_REVIEW_STATE", itemId ? { itemId } : {});
   const waitJob = async (key, status) => {
@@ -292,7 +292,7 @@ async function smoke({ context, worker, id }, model) {
   await ai.locator("#aiProfileForm").waitFor();
   await ai.locator("#aiProviderTemplate").selectOption("");
   await ai.locator("#aiProfileName").fill("Smoke profile");
-  await ai.locator("#aiProfileModel").fill("lateron-fake-model");
+  await ai.locator("#aiProfileModel").fill("leafmoor-fake-model");
   await ai.locator("#aiProfileEndpoint").fill(model.endpoint);
   await ai.locator("#aiProfileKey").fill(token);
   await ai.locator("#aiConnectAuto").check();
@@ -367,7 +367,7 @@ async function smoke({ context, worker, id }, model) {
   await batch.locator("#ai-batch-accept").click();
   const batchJob = await waitJob("batch", "suggested");
   assert.equal(model.forFixture("batch").length, 1);
-  assert.equal((await store()).laterOnItems.filter(({ url }) => url?.split("?", 1)[0] === fixtureUrl("batch")).length, 1);
+  assert.equal((await store()).leafMoorItems.filter(({ url }) => url?.split("?", 1)[0] === fixtureUrl("batch")).length, 1);
   assert.equal(model.forFixture("historic").length, 0);
   assert.equal((await item("historic")).projectId, null);
   assert.equal((await send(library, "AI_DISMISS", { jobId: batchJob.id })).success, true);
@@ -440,7 +440,7 @@ async function run() {
   const [, , archive, browser = "msedge"] = process.argv;
   if (!archive) throw new Error("Usage: node ai-browser-smoke.cjs <release.zip> [msedge | chrome | path/to/chrome-for-testing]");
   const tempRoot = fs.realpathSync(os.tmpdir());
-  const temp = fs.mkdtempSync(path.join(tempRoot, "lateron-ai-browser-"));
+  const temp = fs.mkdtempSync(path.join(tempRoot, "leafmoor-ai-browser-"));
   const extension = path.join(temp, "extension");
   let model;
   let session;
@@ -455,7 +455,7 @@ async function run() {
   } finally {
     try { await session?.close(); } finally { await model?.close(); }
     const resolved = fs.realpathSync(temp);
-    if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("lateron-ai-browser-")) {
+    if (path.dirname(resolved) === tempRoot && path.basename(resolved).startsWith("leafmoor-ai-browser-")) {
       fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     }
   }

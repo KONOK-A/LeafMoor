@@ -1,10 +1,11 @@
 // The job checkpoint is separate from the collection and its committed highlights.
 (() => {
-  const ITEMS = "laterOnItems";
-  const GENERATION = "laterOnCollectionGeneration";
-  const STATUS = "laterOnDeepVideoJob";
-  const NEEDS_PRUNE = "laterOnDeepNeedsPrune";
-  const ALARM = "laterOnDeepVideoRecovery";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+  const ITEMS = "leafMoorItems";
+  const GENERATION = "leafMoorCollectionGeneration";
+  const STATUS = "leafMoorDeepVideoJob";
+  const NEEDS_PRUNE = "leafMoorDeepNeedsPrune";
+  const ALARM = "leafMoorDeepVideoRecovery";
   const RECORDS = "records";
   const MAX_REQUESTS = 7;
   const MAX_SEGMENTS = 6;
@@ -27,9 +28,9 @@
 
   const success = value => ({ success: true, ...value });
   const failure = code => ({ success: false, code });
-  const model = () => globalThis.LaterOnAIModel;
-  const writing = () => globalThis.LaterOnWriting;
-  const identity = url => globalThis.LaterOnCaptions?.identity(url) || "";
+  const model = () => globalThis.LeafMoorAIModel;
+  const writing = () => globalThis.LeafMoorWriting;
+  const identity = url => globalThis.LeafMoorCaptions?.identity(url) || "";
   const revision = config => config.executionRevision ?? config.revision;
   const cliError = code => new Error(code);
   const safe = (value, limit) => typeof value === "string" ? model().sanitizeText(value, limit) : "";
@@ -38,7 +39,7 @@
   function openDatabase() {
     if (database) return database;
     database = new Promise((resolve, reject) => {
-      const request = indexedDB.open("LaterOnVideoSummaries", 1);
+      const request = indexedDB.open("LeafMoorVideoSummaries", 1);
       request.onupgradeneeded = () => request.result.createObjectStore(RECORDS, { keyPath: "id" });
       request.onsuccess = () => {
         const db = request.result;
@@ -51,6 +52,7 @@
   }
 
   async function transact(mode, operation) {
+    if (globalThis.LeafMoorStorage) await globalThis.LeafMoorStorage.ready();
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(RECORDS, mode);
@@ -94,18 +96,18 @@
   }
 
   async function readCollection(itemId) {
-    const data = await chrome.storage.local.get([ITEMS, GENERATION]);
+    const data = await localStore.get([ITEMS, GENERATION]);
     const items = Array.isArray(data[ITEMS]) ? data[ITEMS] : [];
     return { items, item: items.find(entry => entry?.id === itemId), generation: data[GENERATION] ?? 0 };
   }
 
   async function currentStatus() {
-    return (await chrome.storage.local.get(STATUS))[STATUS];
+    return (await localStore.get(STATUS))[STATUS];
   }
 
   async function markPrune() {
     if (pruneNeeded) return;
-    await chrome.storage.local.set({ [NEEDS_PRUNE]: true });
+    await localStore.set({ [NEEDS_PRUNE]: true });
     pruneNeeded = true;
   }
 
@@ -127,7 +129,7 @@
   async function checkpoint(job, changes) {
     Object.assign(job, changes, { updatedAt: Date.now() });
     await putRecord(job);
-    await chrome.storage.local.set({ [STATUS]: projection(job) });
+    await localStore.set({ [STATUS]: projection(job) });
   }
 
   function segmentsFor(track) {
@@ -168,7 +170,7 @@
     if (model().blocked(item, config)) return failure("AI_EXCLUDED");
     const ref = stamp(item);
     const expected = writing().snapshot(item);
-    const request = await globalThis.LaterOnMaterials?.collect(item, undefined, config, undefined, {
+    const request = await globalThis.LeafMoorMaterials?.collect(item, undefined, config, undefined, {
       captionsOnly: true, manual: true, allowPublicFetch: true, generation
     });
     const track = request?.captions;
@@ -272,7 +274,7 @@
     "Never invent a timestamp. Use only the numeric cue IDs listed for a matching claim. Respond with JSON only.";
 
   async function completeStep(job, signal, instructions, input) {
-    return globalThis.LaterOnAIJobs.withModelSlot(signal, async () => {
+    return globalThis.LeafMoorAIJobs.withModelSlot(signal, async () => {
       if (signal.aborted) throw cliError("ABORTED");
       const config = await queueItemWrite(async () => {
         const status = await currentStatus();
@@ -362,7 +364,7 @@
       await putRecord(record);
       items[items.indexOf(item)] = { ...updated, videoSummaryId: id };
       const completed = { ...job, status: "written", updatedAt: Date.now() };
-      await chrome.storage.local.set({ [ITEMS]: items, [STATUS]: projection(completed) });
+      await localStore.set({ [ITEMS]: items, [STATUS]: projection(completed) });
       Object.assign(job, completed);
       await removeRecord(job.materialId).catch(() => {});
       await removeRecord(job.id).catch(() => {});
@@ -370,7 +372,7 @@
   }
 
   async function resume() {
-    const data = await chrome.storage.local.get([STATUS, NEEDS_PRUNE]);
+    const data = await localStore.get([STATUS, NEEDS_PRUNE]);
     const status = data[STATUS];
     if (data[NEEDS_PRUNE]) void prune();
     if (!activeStates.has(status?.status)) {
@@ -379,7 +381,7 @@
     }
     const job = await getRecord(status.id);
     if (!job) {
-      await chrome.storage.local.set({ [STATUS]: { ...status, status: "failed", code: "STORAGE_UNAVAILABLE" } });
+      await localStore.set({ [STATUS]: { ...status, status: "failed", code: "STORAGE_UNAVAILABLE" } });
       return null;
     }
     // A worker may stop after a model receives a request. Resume only its known completed steps.
@@ -388,12 +390,14 @@
       return null;
     }
     if (!activeStates.has(job.status)) {
-      await chrome.storage.local.set({ [STATUS]: projection(job) });
+      await localStore.set({ [STATUS]: projection(job) });
       return null;
     }
     if (status.status !== job.status || status.attempted !== job.attempted) {
-      await chrome.storage.local.set({ [STATUS]: projection(job) });
+      await localStore.set({ [STATUS]: projection(job) });
     }
+    // A restored checkpoint can outlive its alarm across an upgrade or browser restart.
+    await schedule().catch(() => {}); // Keep processing the checkpoint if alarms are temporarily unavailable.
     const controller = new AbortController();
     active = { id: job.id, controller };
     return { job, controller };
@@ -494,7 +498,7 @@
   }
 
   async function statusFor({ itemId, generation }) {
-    const data = await chrome.storage.local.get([STATUS, GENERATION]);
+    const data = await localStore.get([STATUS, GENERATION]);
     if ((data[GENERATION] ?? 0) !== generation) return failure("STALE");
     const status = data[STATUS];
     return success({ job: status?.itemId === itemId && status.generation === generation ? status : null });
@@ -530,7 +534,7 @@
       const status = await currentStatus();
       const write = { [ITEMS]: items };
       if (status?.id + "-result" === record.id) write[STATUS] = { ...status, status: "undone" };
-      await chrome.storage.local.set(write);
+      await localStore.set(write);
       return success({ restored: restoredCount });
     });
     if (result.success) void prune();
@@ -544,7 +548,7 @@
     if (!matchesRecord(record, item)) return failure("STALE");
     const cue = record.highlights.find(note => note.sourceRef === sourceRef);
     if (!cue) return failure("STALE");
-    const result = await globalThis.LaterOnCaptions.seek(item, cue.start);
+    const result = await globalThis.LeafMoorCaptions.seek(item, cue.start);
     return result?.ok ? success() : failure(result?.code || "SEEK_FAILED");
   }
 
@@ -596,7 +600,7 @@
   function prune() {
     if (pruning) return pruning;
     pruning = queueItemWrite(async () => {
-      const pending = await chrome.storage.local.get([STATUS, NEEDS_PRUNE]);
+      const pending = await localStore.get([STATUS, NEEDS_PRUNE]);
       if (!pending[NEEDS_PRUNE] && !pruneNeeded) return;
       const { items, generation } = await readCollection();
       const status = pending[STATUS];
@@ -620,12 +624,12 @@
         keep.add(status.id + "-captions");
       } else if (status && !isRecent) {
         if (active?.id === status.id) active.controller.abort();
-        await chrome.storage.local.remove(STATUS);
+        await localStore.remove(STATUS);
       }
       await transact("readwrite", store => {
         for (const key of keys) if (!keep.has(key)) store.delete(key);
       });
-      await chrome.storage.local.remove(NEEDS_PRUNE);
+      await localStore.remove(NEEDS_PRUNE);
       pruneNeeded = false;
     }).catch(() => {}).finally(() => { pruning = null; });
     return pruning;
@@ -672,5 +676,5 @@
       approvals.clear();
     }
   });
-  globalThis.LaterOnDeep = { handle, wake, prune, purgeStatus, exportRecords, validImport, importRecord };
+  globalThis.LeafMoorDeep = { handle, wake, prune, purgeStatus, exportRecords, validImport, importRecord };
 })();

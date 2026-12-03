@@ -1,6 +1,7 @@
 (function () {
-  const PENDING_PACKS_KEY = "laterOnPendingTabPacks";
-  const CLOSE_WATCHES_KEY = "laterOnTabPackCloseWatches";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+  const PENDING_PACKS_KEY = "leafMoorPendingTabPacks";
+  const CLOSE_WATCHES_KEY = "leafMoorTabPackCloseWatches";
   const PICKER_TTL = 10 * 60 * 1000;
   let closeWatches;
   let loadingWatches;
@@ -190,7 +191,7 @@
 
   function getPreview(message, sender) {
     return withPendingPack(message, sender, async pack => {
-      const stored = await chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY, SETTINGS_KEY]);
+      const stored = await localStore.get([STORAGE_KEY, PROJECTS_KEY, SETTINGS_KEY]);
       const settings = stored[SETTINGS_KEY] || {};
       const projects = (stored[PROJECTS_KEY] || []).filter(project => !project.archived);
       return {
@@ -235,7 +236,7 @@
 
   function saveConfirmedPack(message, sender) {
     return withPendingPack(message, sender, async (pack, packs, token) => {
-      const stored = await chrome.storage.local.get([STORAGE_KEY, PROJECTS_KEY]);
+      const stored = await localStore.get([STORAGE_KEY, PROJECTS_KEY]);
       const items = stored[STORAGE_KEY] || [];
       const projects = stored[PROJECTS_KEY] || [];
       const selected = message.projectId;
@@ -267,7 +268,7 @@
       delete packs[token];
       await writePendingPacks(packs);
       try {
-        await chrome.storage.local.set({
+        await localStore.set({
           [STORAGE_KEY]: [item, ...items], ...(created ? { [PROJECTS_KEY]: [...projects, project] } : {})
         });
       } catch (error) {
@@ -318,13 +319,13 @@
     const page = sender?.url?.split(/[?#]/, 1)[0];
     if (![chrome.runtime.getURL("library.html"), chrome.runtime.getURL("sidepanel.html")].includes(page) ||
         (sender.frameId != null && sender.frameId !== 0)) {
-      return failure("Tab packs can only be opened from LaterOn.", "请在 LaterOn 中打开标签包。");
+      return failure("Tab packs can only be opened from LeafMoor.", "请在 LeafMoor 中打开标签包。");
     }
     if (typeof id !== "string" || !Number.isInteger(windowId) || windowId < 0 ||
         (sender.tab?.windowId != null && sender.tab.windowId !== windowId)) {
       return failure("Browser window is no longer available.", "浏览器窗口已不可用。");
     }
-    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const stored = await localStore.get(STORAGE_KEY);
     const pack = (stored[STORAGE_KEY] || []).find(item => item.id === id && item.kind === "tabs");
     if (!Array.isArray(pack?.tabs) || !pack.tabs.length) return failure("This tab pack is no longer available.", "该标签包已不可用。");
     const existing = await chrome.tabs.query({ windowId }).catch(() => []);
@@ -380,5 +381,5 @@
     return true;
   }
 
-  globalThis.LaterOnTabPacks = { open, handleMessage, invalidate, onWindowRemoved, onTabUpdated, onTabRemoved: invalidateTab };
+  globalThis.LeafMoorTabPacks = { open, handleMessage, invalidate, onWindowRemoved, onTabUpdated, onTabRemoved: invalidateTab };
 })();

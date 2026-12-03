@@ -25,7 +25,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/library.html",
+  url: "chrome-extension://leafmoor/library.html",
   virtualConsole
 });
 const { window } = dom;
@@ -36,17 +36,17 @@ window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 // ── 假的 chrome API ─────────────────────────────────────────
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "i1", title: "文章一", description: "第一段摘要。\n\n第二段摘要。".repeat(40), image: "", favicon: "", source: "a.com", projectId: "work", url: "https://a.com/1", savedAt: now, read: false },
     { id: "i2", title: "文章二", description: "摘要二", image: "", favicon: "", source: "b.com", projectId: "work", url: "https://b.com/2", savedAt: now - 1000, read: true },
     { id: "i3", title: "文章三", description: "摘要三", image: "", favicon: "", source: "c.com", projectId: "work", url: "https://c.com/3", savedAt: now - 2000, read: false },
     { id: "i4", title: "坏链接", description: "摘要四", image: "", favicon: "", source: "d.com", projectId: "work", url: "javascript:alert(1)", savedAt: now - 3000, read: false }
   ],
-  laterOnProjects: [{ id: "work", name: "工作", createdAt: 1 }],
-  laterOnActiveProject: "work",
-  laterOnSettings: {},
-  laterOnFilter: "all",
-  laterOnFilterChosen: true,
+  leafMoorProjects: [{ id: "work", name: "工作", createdAt: 1 }],
+  leafMoorActiveProject: "work",
+  leafMoorSettings: {},
+  leafMoorFilter: "all",
+  leafMoorFilterChosen: true,
 };
 
 const changeListeners = [];
@@ -99,7 +99,7 @@ window.chrome = {
     }
   },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: (message) => { pingCalls.push(message); return Promise.resolve({ ready: true }); },
     onMessage: { addListener() {} }
   }
@@ -132,7 +132,7 @@ const doubleClick = (el, secondTarget = "#itemDetails") => {
 const linkOf = (id) => document.querySelector(`.card[data-id="${id}"] .title-link`);
 const coverOf = (id) => document.querySelector(`.card[data-id="${id}"] .cover-link`);
 const descriptionOf = (id) => document.querySelector(`.card[data-id="${id}"] .description`);
-const itemOf = (id) => store.laterOnItems.find((item) => item.id === id);
+const itemOf = (id) => store.leafMoorItems.find((item) => item.id === id);
 const toastText = () => document.querySelector("#toast").textContent;
 const details = () => document.querySelector("#itemDetails[open]");
 const resetLogs = () => {
@@ -156,17 +156,17 @@ window.eval(librarySource);
   console.log("── 单击标题 → 显示完整摘要 ──");
   resetLogs();
   const beforePreview = JSON.stringify(itemOf("i1"));
-  const currentBeforePreview = store.laterOnCurrentItem;
+  const currentBeforePreview = store.leafMoorCurrentItem;
   const single = clickCapture(linkOf("i1"), { detail: 1, clientX: 360, clientY: 160 });
   check("单击拦截默认链接跳转", single.defaultPrevented);
   check("单击立即弹出详情，显示完整标题和摘要", details()?.querySelector("h2").textContent === itemOf("i1").title &&
     details()?.querySelector(".detail-summary").textContent === itemOf("i1").description);
   check("详情包含来源和项目", details()?.textContent.includes("a.com") && details()?.textContent.includes("工作"));
   check("预览没有打开网页或改变阅读状态", openedPanels.length === 0 && updatedTabs.length === 0 && createdTabs.length === 0 &&
-    JSON.stringify(itemOf("i1")) === beforePreview && store.laterOnCurrentItem === currentBeforePreview);
+    JSON.stringify(itemOf("i1")) === beforePreview && store.leafMoorCurrentItem === currentBeforePreview);
   clickCapture(details().querySelector(".detail-summary"), { detail: 1, clientX: 500, clientY: 380 });
   clickCapture(details().querySelector(".detail-summary"), { detail: 2, clientX: 500, clientY: 380 });
-  check("在弹窗里双击文字可以选词", !!details() && !store.laterOnCurrentItem);
+  check("在弹窗里双击文字可以选词", !!details() && !store.leafMoorCurrentItem);
   clickCapture(details().querySelector(".detail-close"));
   check("关闭按钮收起详情", !details());
   clickCapture(coverOf("i3"), { detail: 1, clientX: 100, clientY: 100 });
@@ -260,11 +260,11 @@ window.eval(librarySource);
 
   console.log("\n── 第 7 步：当前正在读的文章会被高亮并跨视图同步 ──");
   // 前面的第 4/5 步点开的是 i2，所以收尾时共享标记应是 i2。
-  check("点开某篇后共享标记已写入（这里停在 i2）", store.laterOnCurrentItem === "i2", store.laterOnCurrentItem);
+  check("点开某篇后共享标记已写入（这里停在 i2）", store.leafMoorCurrentItem === "i2", store.leafMoorCurrentItem);
   check("当前高亮的卡片就是 i2", document.querySelector('.card[data-id="i2"]').classList.contains("is-current"));
   check("其它卡片没有高亮", !document.querySelector('.card[data-id="i1"]').classList.contains("is-current"));
   // 模拟在侧栏（或任意一处）切换了当前文章：全屏这边应跟着重新高亮。
-  await window.chrome.storage.local.set({ laterOnCurrentItem: "i1" });
+  await window.chrome.storage.local.set({ leafMoorCurrentItem: "i1" });
   await tick(20);
   check("切到 i1 后，i1 立刻高亮", document.querySelector('.card[data-id="i1"]').classList.contains("is-current"));
   check("原来的 i2 高亮被取消", !document.querySelector('.card[data-id="i2"]').classList.contains("is-current"));

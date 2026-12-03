@@ -9,8 +9,8 @@ const SOURCE = path.resolve(__dirname, "..", "background.js");
 const src = fs.readFileSync(SOURCE, "utf8");
 const TIMEOUT_MS = Number(/const EXTRACT_TIMEOUT_MS = (\d+)/.exec(src)[1]);
 
-const PENDING_KEY = "laterOnPendingBatch";
-const LAST_PROJECT_KEY = "laterOnLastProjectId";
+const PENDING_KEY = "leafMoorPendingBatch";
+const LAST_PROJECT_KEY = "leafMoorLastProjectId";
 
 const HANG_ID = 3;      // 卡死、永不返回的标签
 const DISCARDED_ID = 8; // 休眠标签
@@ -38,12 +38,12 @@ const tabs = [
 tabs[0].active = true;
 
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "old-1", title: "重复的老文章", description: "暂无摘要", image: "", favicon: "", source: "dup.com", projectId: null, url: DUP_URL, savedAt: 1, read: false },
     { id: "old-2", title: "无关的老收藏", description: "摘要", image: "https://img/x.jpg", favicon: "", source: "x.com", projectId: null, url: "https://x.com/y", savedAt: 2, read: false }
   ],
-  laterOnProjects: [{ id: FOLDER_ID, name: "工作", createdAt: 1 }],
-  laterOnSettings: {},
+  leafMoorProjects: [{ id: FOLDER_ID, name: "工作", createdAt: 1 }],
+  leafMoorSettings: {},
   // 上次用过的项目：触发浮层时应该默认选中它。
   [LAST_PROJECT_KEY]: FOLDER_ID
 };
@@ -71,7 +71,7 @@ const chrome = {
         return { ...store };
       },
       async set(obj) {
-        if (Object.hasOwn(obj, "laterOnItems")) itemCommits++;
+        if (Object.hasOwn(obj, "leafMoorItems")) itemCommits++;
         Object.assign(store, obj);
       },
       async remove(key) { delete store[key]; }
@@ -152,7 +152,7 @@ const chrome = {
   },
   contextMenus: { removeAll: (cb) => cb && cb(), create() {}, onClicked: { addListener() {} } },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     onInstalled: { addListener() {} },
     onStartup: { addListener() {} },
     onMessage: { addListener(fn) { bus.listener = fn; } }
@@ -177,17 +177,17 @@ function sendFromPicker(message) {
 async function waitForBatchDone(deadlineMs = 12000) {
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
-    const stage = store.laterOnDiag?.lastStage;
+    const stage = store.leafMoorDiag?.lastStage;
     if (stage === "完成" || stage === "失败") return stage;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  return store.laterOnDiag?.lastStage;
+  return store.leafMoorDiag?.lastStage;
 }
 
 const sandbox = {
   chrome, crypto: webcrypto, URL, AbortController, TextDecoder, setTimeout, clearTimeout, console, Date, Promise, JSON, Set, Map,
   importScripts() {},
-  LaterOnUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } }
+  LeafMoorUrl: { normalize(value) { try { const url = new URL(value); url.hash = ""; return url.href.replace(/\/$/, ""); } catch { return String(value || ""); } } }
 };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
@@ -210,7 +210,7 @@ const check = (label, ok, extra = "") => {
 
   check("触发了「等待选择项目」", triggered?.pending === true, JSON.stringify(triggered));
   check("告诉了这次涉及几个标签页", triggered?.tabCount === 12, `tabCount=${triggered?.tabCount}`);
-  check("没有立刻收藏任何东西", store.laterOnItems.length === 2, `${store.laterOnItems.length} 条`);
+  check("没有立刻收藏任何东西", store.leafMoorItems.length === 2, `${store.leafMoorItems.length} 条`);
   const picker = windowsCreated[0];
   check("只在扩展自己的窗口显示选择器", windowsCreated.length === 1 && new URL(picker.url).pathname === "/batch-picker.html", picker.url);
   check("打开窗口时尚未向网页发送通知或开始抓取", pills.length === 0 && extractionLog.length === 0);
@@ -237,15 +237,15 @@ const check = (label, ok, extra = "") => {
 
   // 回执之后后台才逐篇收藏，这里等它跑完（平时它同时会往网页里弹药丸，我们看最终结果）。
   const deadline = Date.now() + 8000;
-  while (store.laterOnDiag?.lastStage !== "完成" && store.laterOnDiag?.lastStage !== "失败" && Date.now() < deadline) {
+  while (store.leafMoorDiag?.lastStage !== "完成" && store.leafMoorDiag?.lastStage !== "失败" && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const elapsed = Date.now() - start;
 
-  const items = store.laterOnItems;
+  const items = store.leafMoorItems;
   const addedItems = items.filter((i) => i.url !== "https://x.com/y" && i.id !== "old-1");
   const patched = items.find((i) => i.id === "old-1");
-  const diag = store.laterOnDiag || {};
+  const diag = store.leafMoorDiag || {};
   const result = { added: diag.lastAdded, duplicated: diag.lastDuplicated, enriched: diag.lastEnriched, degraded: diag.lastDegraded };
 
   console.log(`耗时 ${elapsed}ms | 结果 ${JSON.stringify(result)}`);
@@ -275,20 +275,20 @@ const check = (label, ok, extra = "") => {
   // ── 第 3 步：取消 / 重复触发 / 新建项目 ────────────────────
   console.log("\n── 第 3 步：取消 / 重复触发 / 新建项目 ──");
   await sandbox.saveAllTabsInWindow("menu");
-  const before = store.laterOnItems.length;
+  const before = store.leafMoorItems.length;
   check("再次触发打开一个选择窗口", windowsCreated.length === 2);
   const cancelled = await sendFromPicker({ type: "CANCEL_BATCH_SAVE" });
   check("取消后清掉了待处理批次", cancelled?.cancelled === true && session[PENDING_KEY] === undefined, JSON.stringify(cancelled));
-  check("取消不会收藏任何东西", store.laterOnItems.length === before, `${store.laterOnItems.length} 条`);
+  check("取消不会收藏任何东西", store.leafMoorItems.length === before, `${store.leafMoorItems.length} 条`);
   const again = await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   check("没有待处理批次时，确认会被拒绝", again?.ok === false, JSON.stringify(again));
 
   await sandbox.saveAllTabsInWindow("shortcut");
   const created = await sendFromPicker({ type: "CREATE_PROJECT", name: "  临时收藏  " });
   check("新建项目成功（名称去掉首尾空格）", created?.ok === true && created.project?.name === "临时收藏", JSON.stringify(created?.project));
-  check("新项目写进同一份数据、形状一致", (store.laterOnProjects || []).some((p) => p.id === created.project.id && typeof p.createdAt === "number"), (store.laterOnProjects || []).map((p) => p.name).join(" / "));
+  check("新项目写进同一份数据、形状一致", (store.leafMoorProjects || []).some((p) => p.id === created.project.id && typeof p.createdAt === "number"), (store.leafMoorProjects || []).map((p) => p.name).join(" / "));
   const sameName = await sendFromPicker({ type: "CREATE_PROJECT", name: "临时收藏" });
-  check("同名项目不重复创建、直接选用已有那个", sameName?.project?.id === created.project.id && (store.laterOnProjects || []).filter((p) => p.name === "临时收藏").length === 1, `同名 ${(store.laterOnProjects || []).filter((p) => p.name === "临时收藏").length} 个`);
+  check("同名项目不重复创建、直接选用已有那个", sameName?.project?.id === created.project.id && (store.leafMoorProjects || []).filter((p) => p.name === "临时收藏").length === 1, `同名 ${(store.leafMoorProjects || []).filter((p) => p.name === "临时收藏").length} 个`);
   const emptyName = await sendFromPicker({ type: "CREATE_PROJECT", name: "   " });
   check("空名称会被拒绝", emptyName?.ok === false, JSON.stringify(emptyName));
 
@@ -308,23 +308,23 @@ const check = (label, ok, extra = "") => {
 
   // ── 第 5 步：设置里关掉「先选项目」 ──────────────────────
   console.log("\n── 第 5 步：关掉「先选项目」后直接收藏 ──");
-  store.laterOnItems = [];
-  store.laterOnSettings = { askFolderOnBatch: false };
+  store.leafMoorItems = [];
+  store.leafMoorSettings = { askFolderOnBatch: false };
   const createdBefore = windowsCreated.length;
   const direct = await sandbox.saveAllTabsInWindow("shortcut");
   check("直接收藏、不再弹浮层、也不再开窗口", windowsCreated.length === createdBefore && direct.pending !== true, JSON.stringify(direct));
-  check("仍然全部放进上次用过的项目", store.laterOnItems.length === 12 && store.laterOnItems.every((i) => i.projectId === FOLDER_ID), `${store.laterOnItems.filter((i) => i.projectId === FOLDER_ID).length}/12`);
+  check("仍然全部放进上次用过的项目", store.leafMoorItems.length === 12 && store.leafMoorItems.every((i) => i.projectId === FOLDER_ID), `${store.leafMoorItems.filter((i) => i.projectId === FOLDER_ID).length}/12`);
 
   // ── 第 6 步：无选择器的批量重复收藏只能补元数据 ──
   console.log("\n── 第 6 步：未明确选择项目时，已收藏的链接保留归属 ──");
-  const before6 = store.laterOnItems.length;
+  const before6 = store.leafMoorItems.length;
   const pillsBefore6 = pills.length;
   store[LAST_PROJECT_KEY] = ""; // 这次「上次用过的项目」是空的 → 目标为「等待整理」
   await sandbox.saveAllTabsInWindow("shortcut");
-  const diag6 = store.laterOnDiag || {};
-  check("一条也没新增（12 篇都已在库里）", diag6.lastAdded === 0 && store.laterOnItems.length === before6, `added=${diag6.lastAdded} / ${store.laterOnItems.length} 条`);
-  check("12 篇都留在「工作」", store.laterOnItems.every((i) => i.projectId === FOLDER_ID), `仍在「工作」的 ${store.laterOnItems.filter((i) => i.projectId === FOLDER_ID).length} 篇`);
-  check("原记录没有被复制成两条", store.laterOnItems.length === 12, `${store.laterOnItems.length} 条`);
+  const diag6 = store.leafMoorDiag || {};
+  check("一条也没新增（12 篇都已在库里）", diag6.lastAdded === 0 && store.leafMoorItems.length === before6, `added=${diag6.lastAdded} / ${store.leafMoorItems.length} 条`);
+  check("12 篇都留在「工作」", store.leafMoorItems.every((i) => i.projectId === FOLDER_ID), `仍在「工作」的 ${store.leafMoorItems.filter((i) => i.projectId === FOLDER_ID).length} 篇`);
+  check("原记录没有被复制成两条", store.leafMoorItems.length === 12, `${store.leafMoorItems.length} 条`);
   check("诊断里没有搬家", diag6.lastMoved === 0, `lastMoved=${diag6.lastMoved}`);
 
   const pills6 = pills.slice(pillsBefore6).map((p) => p.items[0]);
@@ -332,20 +332,20 @@ const check = (label, ok, extra = "") => {
 
   // ── 第 7 步：选的项目在「等待选择」期间被删掉 → 退回「等待整理」──
   console.log("\n── 第 7 步：项目被删掉后的兜底 ──");
-  store.laterOnItems = [{ ...store.laterOnItems.find((item) => item.url === DUP_URL), projectId: "other-project" }];
-  store.laterOnSettings = {}; // 重新打开「先选项目」
-  store.laterOnProjects = [{ id: FOLDER_ID, name: "工作", createdAt: 1 }];
-  store.laterOnDiag = {};
+  store.leafMoorItems = [{ ...store.leafMoorItems.find((item) => item.url === DUP_URL), projectId: "other-project" }];
+  store.leafMoorSettings = {}; // 重新打开「先选项目」
+  store.leafMoorProjects = [{ id: FOLDER_ID, name: "工作", createdAt: 1 }];
+  store.leafMoorDiag = {};
   await sandbox.saveAllTabsInWindow("shortcut");
   const freshPicker = await sendFromPicker({ type: "GET_BATCH_PICKER" });
   check("选择窗口显示已有的一条重复收藏", freshPicker.payload.savedCount === 1);
-  store.laterOnProjects = []; // 模拟：用户在这期间把「工作」删了
+  store.leafMoorProjects = []; // 模拟：用户在这期间把「工作」删了
   await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   await waitForBatchDone();
   check("项目已经不存在时，新收藏退回「等待整理」",
-    store.laterOnItems.length === 12 && store.laterOnItems.filter((item) => item.url !== DUP_URL).every((item) => item.projectId === null));
+    store.leafMoorItems.length === 12 && store.leafMoorItems.filter((item) => item.url !== DUP_URL).every((item) => item.projectId === null));
   check("项目已经不存在时，重复条目保留原归属",
-    store.laterOnItems.find((item) => item.url === DUP_URL).projectId === "other-project");
+    store.leafMoorItems.find((item) => item.url === DUP_URL).projectId === "other-project");
   check("也不会再把它记成「上次用过的项目」", !store[LAST_PROJECT_KEY], JSON.stringify(store[LAST_PROJECT_KEY]));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);

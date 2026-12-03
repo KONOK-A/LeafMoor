@@ -45,5 +45,5 @@
     }
   }
 
-  globalThis.LaterOnUrl = { normalize };
+  globalThis.LeafMoorUrl = { normalize };
 })();

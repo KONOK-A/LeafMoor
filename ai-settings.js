@@ -45,7 +45,7 @@
     writingDisclosure: ["正文可来自打开的网页、已保存的 GitHub 或 X 原文、公开页面。可在网站规则中排除域名。", "Text can come from open pages, saved GitHub or X text, or public pages. You can exclude sites in the site rules."],
     profilesHeading: ["模型配置", "Model profiles"],
     addProfile: ["添加配置", "Add profile"],
-    profilesHint: ["连接时会向服务商发送合成样例。测试通过后自动选用模型并启用 AI。", "Connecting sends a synthetic example to your provider. If the test passes, LaterOn selects the model and enables AI."],
+    profilesHint: ["连接时会向服务商发送合成样例。测试通过后自动选用模型并启用 AI。", "Connecting sends a synthetic example to your provider. If the test passes, LeafMoor selects the model and enables AI."],
     newProfile: ["新模型配置", "New model profile"],
     profileDetails: ["模型、API 地址和高级选项", "Model, API endpoint, and advanced options"],
     providerTemplate: ["服务商模板", "Provider template"],
@@ -138,7 +138,7 @@
     AUTH_ERROR: ["服务拒绝授权。请检查 API 密钥及其模型访问权限。", "The service rejected authorization. Check the API key and its model access."],
     RATE_LIMIT: ["服务已限流。请检查用量配额，稍后重试。", "The service rate limit was reached. Check your usage and try again later."],
     HTTP_ERROR: ["服务返回错误。请检查 API 地址与模型 ID。", "The service returned an error. Check the API endpoint and model ID."],
-    INVALID_RESPONSE: ["服务返回了无法使用的结果。请检查模型是否兼容 Chat Completions。", "The service returned a result LaterOn couldn’t use. Check that the model is compatible with Chat Completions."]
+    INVALID_RESPONSE: ["服务返回了无法使用的结果。请检查模型是否兼容 Chat Completions。", "The service returned a result LeafMoor couldn’t use. Check that the model is compatible with Chat Completions."]
   };
 
   const $ = (id) => document.getElementById(id);
@@ -152,7 +152,7 @@
     ollama: { nameKey: "ollamaLocal", endpoint: "http://localhost:11434/v1", model: "qwen3:8b", hint: "ollamaHint", docs: "https://docs.ollama.com/api/openai-compatibility" }
   };
   const back = $("aiBackToSettings");
-  if (back) window.LaterOnTabs?.bindBackLink(back);
+  if (back) window.LeafMoorTabs?.bindBackLink(back);
   const t = (key, values) => copy[key][document.documentElement.lang === "en" ? 1 : 0]
     .replace(/\{(\w+)\}/g, (_, name) => values?.[name] ?? "");
 
@@ -195,7 +195,7 @@
   }
 
   function setupPage() {
-    document.title = `LaterOn · ${t("title")}`;
+    document.title = `LeafMoor · ${t("title")}`;
     const enabled = $("aiEnabled");
     const autoApply = $("aiAutoApply");
     const autoWrite = $("aiAutoWrite");
@@ -633,7 +633,7 @@
           break;
         case "delete": {
           const expectedRevision = config.revision;
-          if (await window.LaterOnDialog.confirm({
+          if (await window.LeafMoorDialog.confirm({
             tone: "danger", title: t("deleteQuestion", values), message: t("deleteMessage"),
             confirmText: t("delete"), cancelText: t("cancel")
           })) {
@@ -664,7 +664,7 @@
   }
 
   async function init() {
-    await window.LaterOnI18n?.ready;
+    await window.LeafMoorI18n?.ready;
     document.querySelectorAll("[data-ai-copy]").forEach((el) => { el.textContent = t(el.dataset.aiCopy); });
     const summary = $("aiSettingsSummary");
     if ($("aiSettings")) setupPage();
@@ -672,7 +672,7 @@
       setupEntry(summary);
       window.addEventListener("pageshow", (event) => { if (event.persisted) setupEntry(summary); });
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "local" && changes.laterOnAIRevision) setupEntry(summary);
+        if (area === "local" && changes.leafMoorAIRevision) setupEntry(summary);
       });
     }
   }

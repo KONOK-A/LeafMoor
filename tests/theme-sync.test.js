@@ -41,12 +41,12 @@ const virtualConsole = new VirtualConsole();
 virtualConsole.on("jsdomError", (error) => errors.push(String(error?.message || error)));
 const dom = new JSDOM(fs.readFileSync(`${ROOT}/sidepanel.html`, "utf8"), {
   runScripts: "outside-only",
-  url: "chrome-extension://lateron/sidepanel.html",
+  url: "chrome-extension://leafmoor/sidepanel.html",
   virtualConsole
 });
 const { window } = dom;
 
-const store = { laterOnSettings: { theme: "dark", defaultSort: "newest" } };
+const store = { leafMoorSettings: { theme: "dark", defaultSort: "newest" } };
 const changeListeners = [];
 window.chrome = {
   storage: {
@@ -75,11 +75,11 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   check("设置是 dark 时，侧栏 <html> 带上 data-theme=\"dark\"", theme() === "dark", `实际=${theme()}`);
 
   console.log("\n── 第 4 步：改设置实时同步，不用重开侧栏 ──");
-  await window.chrome.storage.local.set({ laterOnSettings: { ...store.laterOnSettings, theme: "light" } });
+  await window.chrome.storage.local.set({ leafMoorSettings: { ...store.leafMoorSettings, theme: "light" } });
   await tick();
   check("切成 light 后，侧栏立刻跟着变浅色", theme() === "light", `实际=${theme()}`);
 
-  await window.chrome.storage.local.set({ laterOnSettings: { ...store.laterOnSettings, theme: "dark" } });
+  await window.chrome.storage.local.set({ leafMoorSettings: { ...store.leafMoorSettings, theme: "dark" } });
   await tick();
   check("再切回 dark，侧栏又跟着变深色", theme() === "dark", `实际=${theme()}`);
 

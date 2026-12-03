@@ -1,7 +1,7 @@
 async function togglePageTranslation() {
-  const translationClass = "lateron-inline-translation";
-  const statusId = "lateron-translation-status";
-  const stateKey = "__laterOnTranslationRun";
+  const translationClass = "leafmoor-inline-translation";
+  const statusId = "leafmoor-translation-status";
+  const stateKey = "__leafMoorTranslationRun";
   const previousRun = window[stateKey];
   const existing = [...document.querySelectorAll(`.${translationClass}`)];
 
@@ -12,11 +12,11 @@ async function togglePageTranslation() {
       element.id = statusId;
       document.documentElement.appendChild(element);
     }
-    element.classList.remove("lateron-status-leaving");
+    element.classList.remove("leafmoor-status-leaving");
     element.textContent = text;
     if (autoHide) {
       window.setTimeout(() => {
-        element.classList.add("lateron-status-leaving");
+        element.classList.add("leafmoor-status-leaving");
         window.setTimeout(() => element.remove(), 220);
       }, 2200);
     }

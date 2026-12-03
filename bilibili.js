@@ -88,5 +88,5 @@
     return "";
   }
 
-  globalThis.LaterOnBili = { videoId, video, watchUrl, cleanTitle, differentVideo, cleanDescription, descriptionFromDocument };
+  globalThis.LeafMoorBili = { videoId, video, watchUrl, cleanTitle, differentVideo, cleanDescription, descriptionFromDocument };
 })();

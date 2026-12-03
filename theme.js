@@ -1,7 +1,8 @@
 // 共享模块：自动应用主题，并提供设置的读写与跨页面监听。
 // 被 library / settings 两个页面在 <head> 早期引入。
 (function () {
-  const KEY = "laterOnSettings";
+  const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
+  const KEY = "leafMoorSettings";
   const DEFAULTS = {
     theme: "light",            // light | dark | system
     defaultSort: "newest",     // newest | oldest | source
@@ -27,7 +28,7 @@
   }
 
   async function get() {
-    const result = await chrome.storage.local.get(KEY);
+    const result = await localStore.get(KEY);
     const stored = result[KEY] || {};
     const merged = { ...DEFAULTS, ...stored };
     if (stored.askFolderOnSingleOptIn !== true) merged.askFolderOnSingle = false;
@@ -57,5 +58,5 @@
     else if (media.addListener) media.addListener(onChange);
   }
 
-  window.LaterOnSettings = { KEY, DEFAULTS, get, set, watch, applyTheme };
+  window.LeafMoorSettings = { KEY, DEFAULTS, get, set, watch, applyTheme };
 })();

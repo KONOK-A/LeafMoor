@@ -23,7 +23,7 @@ virtualConsole.on("error", (message) => errors.push(String(message)));
 const dom = new JSDOM(html, {
   runScripts: "outside-only",
   pretendToBeVisual: true,
-  url: "chrome-extension://lateron/sidepanel.html",
+  url: "chrome-extension://leafmoor/sidepanel.html",
   virtualConsole
 });
 const { window } = dom;
@@ -32,15 +32,15 @@ window.scrollTo = () => {};
 
 const now = Date.now();
 const store = {
-  laterOnItems: [
+  leafMoorItems: [
     { id: "a", title: "A 未读", description: "da", image: "", favicon: "", source: "a.com", projectId: null, url: "https://a.com", savedAt: now, status: "unread" },
     { id: "b", title: "B 在读", description: "db", image: "", favicon: "", source: "b.com", projectId: null, url: "https://b.com", savedAt: now, status: "reading" },
     { id: "c", title: "C 已读", description: "dc", image: "", favicon: "", source: "c.com", projectId: null, url: "https://c.com", savedAt: now, read: true },
     { id: "d", title: "D 旧数据", description: "dd", image: "", favicon: "", source: "d.com", projectId: null, url: "https://d.com", savedAt: now, read: true }
   ],
-  laterOnProjects: [],
-  laterOnActiveProject: "all",
-  laterOnSettings: {}
+  leafMoorProjects: [],
+  leafMoorActiveProject: "all",
+  leafMoorSettings: {}
 };
 
 const changeListeners = [];
@@ -89,7 +89,7 @@ window.chrome = {
   },
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   runtime: {
-    getURL: (path) => `chrome-extension://lateron/${path}`,
+    getURL: (path) => `chrome-extension://leafmoor/${path}`,
     sendMessage: () => Promise.resolve({ ok: false }),
     onMessage: { addListener() {} }
   }
@@ -103,7 +103,7 @@ const check = (label, ok, extra = "") => {
 const tick = (ms = 20) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const click = (el) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
 const itemOf = (id) => document.querySelector(`.item[data-id="${id}"]`);
-const storeItem = (id) => store.laterOnItems.find((item) => item.id === id);
+const storeItem = (id) => store.leafMoorItems.find((item) => item.id === id);
 const toggleOf = (id) => itemOf(id)?.querySelector(".read-toggle");
 const navOf = (filter) => document.querySelector(`.filter[data-filter="${filter}"]`);
 const visibleItems = () => [...document.querySelectorAll("#items .item")];

@@ -258,5 +258,5 @@
     return [main, quoteExcerpt && `${label}\n${quoteExcerpt}`].filter(Boolean).join("\n\n");
   }
 
-  globalThis.LaterOnX = Object.freeze({ id, normalize, extract, fromEmbed, text });
+  globalThis.LeafMoorX = Object.freeze({ id, normalize, extract, fromEmbed, text });
 })();
