@@ -259,6 +259,13 @@ async function run() {
   await context.toggleProjectPin("restored-pin");
   assert.deepEqual(store.laterOnProjects.map((project) => project.id), ["invalid-rank", "restored-pin", "first", "middle", "last"]);
   await verifyDelayedQuickWrite();
+  availableFile = { version: 5, items: [
+    page("repo", "https://github.com/example/notes", { githubText: "Saved README" }),
+    page("other", "https://example.org/notes", { githubText: "Unrelated text" })
+  ] };
+  assert.equal((await importFile(true)).summary.added, 2);
+  assert.equal(store.laterOnItems.find(item => item.id === "repo").githubText, "Saved README");
+  assert.equal(store.laterOnItems.find(item => item.id === "other").githubText, undefined);
   console.log("PASS backup validation, isolated preview, serialized merge, idempotent restore, and delayed quick writing");
 }
 

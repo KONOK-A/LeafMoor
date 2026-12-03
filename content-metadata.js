@@ -1,10 +1,4 @@
-// 在站内点开另一个视频时，og:title / og:image / og:description **根本不会更新**，
-// 它们会一直停在「你最开始打开的那一页」——通常就是首页那套通用内容：
-// 标题 "YouTube"、封面 youtube.com/img/desktop/yt_1200.png、简介是首页的宣传语。
-// 手动刷新页面才会变对。所以对这类站点不能盲信 og，这里改成：
-//   ① 从「当前网址」推出视频 id（不依赖任何 meta，永远是最新的）；
-//   ② 优先读实时 DOM（站内跳转后 YouTube 会更新它）；
-//   ③ og / 页面内嵌数据必须用视频 id 校验，确认它真属于当前这个视频才采用。
+// 站点专用提取器随当前网址按需注入，其他页面使用通用规则。
 function extractPageMetadataForShortcut() {
   const meta = (selector) => document.querySelector(selector)?.content?.trim() || "";
   const absolute = (value) => {
@@ -19,107 +13,17 @@ function extractPageMetadataForShortcut() {
   const usableSummary = (text) => !!text && !/^(暂无摘要|no summary)[.!。！]?$/i.test(squeeze(text));
 
   const host = location.hostname.replace(/^www\./, "");
-  const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(host) || host === "youtu.be";
-
-  // 当前页面对应的视频 id —— 只从网址推导，不受任何 meta 是否过期影响。
-  const youtubeId = (() => {
-    if (!isYouTube) return "";
-    try {
-      const url = new URL(location.href);
-      if (host === "youtu.be") return (url.pathname.split("/")[1] || "").trim();
-      if (url.pathname === "/watch") return (url.searchParams.get("v") || "").trim();
-      const matched = url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?#]+)/);
-      return matched ? matched[1] : "";
-    } catch {
-      return "";
-    }
-  })();
-
-  // 括号配平地切出一段 JSON（会跳过字符串里的括号），用于从 <script> 里挖数据。
-  const sliceBalanced = (text, start, maxLength) => {
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    const end = Math.min(text.length, start + maxLength);
-    for (let i = start; i < end; i += 1) {
-      const ch = text[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === "\\") escaped = true;
-        else if (ch === '"') inString = false;
-        continue;
-      }
-      if (ch === '"') inString = true;
-      else if (ch === "{") depth += 1;
-      else if (ch === "}") {
-        depth -= 1;
-        if (!depth) return text.slice(start, i + 1);
-      }
-    }
-    return "";
-  };
-
-  // YouTube 会在页面里内嵌一份 ytInitialPlayerResponse（含标题 / 简介 / 缩略图）。
-  // 站内跳转后这份数据同样停留在上一个视频，所以必须 videoId 对得上才采用。
-  const youtubeEmbedded = () => {
-    const scripts = document.scripts;
-    const limit = Math.min(scripts.length, 60);
-    for (let s = 0; s < limit; s += 1) {
-      const text = scripts[s].textContent || "";
-      if (!text || text.indexOf("videoDetails") === -1) continue;
-      let from = 0;
-      for (let round = 0; round < 4; round += 1) {
-        const at = text.indexOf('"videoDetails"', from);
-        if (at === -1) break;
-        from = at + 15;
-        const start = text.indexOf("{", at);
-        if (start === -1) continue;
-        const slice = sliceBalanced(text, start, 20000);
-        if (!slice) continue;
-        try {
-          const details = JSON.parse(slice);
-          if (details.videoId !== youtubeId) continue;
-          const thumbs = (details.thumbnail && details.thumbnail.thumbnails) || [];
-          return {
-            title: squeeze(details.title),
-            description: squeeze(details.shortDescription),
-            image: absolute(thumbs.length ? thumbs[thumbs.length - 1].url : "")
-          };
-        } catch {}
-      }
-    }
-    return {};
-  };
-
-  let youtubeTitle = "";
-  let youtubeDescription = "";
-  let youtubeImage = "";
-  if (youtubeId) {
-    const embedded = youtubeEmbedded();
-    const domTitle = squeeze(
-      document.querySelector("ytd-watch-metadata h1")?.textContent ||
-        document.querySelector("ytd-reel-video-renderer[is-active] h2")?.textContent ||
-        ""
-    );
-    // 站内跳转后 YouTube 会实时更新标签页标题，所以它比 meta[name=title] 更可信。
-    const docTitle = squeeze(document.title).replace(/\s*[-–—]\s*YouTube\s*$/i, "");
-    const metaTitle = squeeze(meta('meta[name="title"]'));
-    youtubeTitle =
-      [domTitle, embedded.title, docTitle, metaTitle, squeeze(meta('meta[property="og:title"]'))].find(
-        (candidate) => candidate && !/^youtube$/i.test(candidate)
-      ) || "";
-
-    const domDescription = squeeze(
-      document.querySelector("#description-inline-expander")?.textContent ||
-        document.querySelector("ytd-watch-metadata #description")?.textContent ||
-        document.querySelector("ytd-reel-video-renderer[is-active] #description")?.textContent ||
-        ""
-    ).replace(/\s*(?:…|\.\.\.)\s*(?:more|更多)\s*$/i, "");
-    youtubeDescription =
-      [domDescription, embedded.description].find((candidate) => usableSummary(candidate) && candidate.length >= 8) || "";
-    if (youtubeDescription.length > 300) youtubeDescription = `${youtubeDescription.slice(0, 300).trim()}…`;
-
-    youtubeImage = embedded.image || "";
+  const site = globalThis.LaterOnSites?.match(location.href);
+  if (site?.adapter.metadata) {
+    const { title, description, image, body } = site.adapter.metadata(document, location.href);
+    const publicRepo = site.name === "github" && meta('meta[name="octolytics-dimension-repository_public"]') === "true";
+    return {
+      title, description, image, source: site.source,
+      ...(publicRepo && body ? { githubText: body } : {}),
+      titleFrom: title ? site.name : "none", imageFrom: image ? site.name : "none",
+      favicon: absolute(document.querySelector('link[rel~="icon"]')?.href || "") || `${location.origin}/favicon.ico`,
+      url: location.href, navigationEntryId: globalThis.navigation?.currentEntry?.id || ""
+    };
   }
 
   // ── 抖音（含 iesdouyin）──────────────────────────────────────────
@@ -418,7 +322,7 @@ function extractPageMetadataForShortcut() {
   // 抖音例外：它的「正文文案」其实就是标题（h1），页面上并不存在独立的简介；
   // 而通用的 `.desc` 选择器实测会命中**合集里下一集**的文案（抓回来是错的），
   // 所以抖音不做正文扫描，宁可如实显示「暂无摘要」，也不填一段别的视频的文案。
-  const biliVideo = globalThis.LaterOnBili?.videoId(location.href);
+  const biliVideo = site?.name === "bilibili";
   const allowBodyDescription = !isDouyin && !biliVideo;
   let description = biliVideo
     ? globalThis.LaterOnBili.descriptionFromDocument(document, location.href)
@@ -658,27 +562,7 @@ function extractPageMetadataForShortcut() {
     description = core.length >= 8 ? (core.length > 300 ? `${core.slice(0, 300).trim()}…` : core) : "";
   }
 
-  // YouTube：og 常常停在「上一个视频」或首页那套通用内容上，只在确实指向
-  // 当前这个视频时才采信；否则按视频 id 自己拼出封面，并改用实时 DOM 里的文案。
-  if (isYouTube) {
-    source = "YouTube";
-    if (youtubeId) {
-      const belongsToCurrentVideo = (value) => !!value && value.indexOf(`/vi/${youtubeId}/`) !== -1;
-      if (!belongsToCurrentVideo(image)) {
-        // 该分辨率不存在时，由展示端（收藏库 / 侧栏）逐级降到 hqdefault、mqdefault。
-        image = belongsToCurrentVideo(youtubeImage)
-          ? youtubeImage
-          : `https://i.ytimg.com/vi/${youtubeId}/maxresdefault.jpg`;
-        imageFrom = "youtube";
-      }
-      if (youtubeTitle) {
-        title = youtubeTitle;
-        titleFrom = "youtube";
-      }
-      // 简介宁可留空（后台会补「暂无摘要」），也不拿首页的宣传语冒充这个视频的简介。
-      description = youtubeDescription;
-    }
-  }
+  if (/(^|\.)youtube(-nocookie)?\.com$/.test(host) || host === "youtu.be") source = "YouTube";
 
   return {
     title,

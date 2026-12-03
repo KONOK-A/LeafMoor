@@ -17,7 +17,8 @@ const { JSDOM } = require("jsdom");
 const ROOT = path.join(__dirname, "..");
 const BACKGROUND = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
 const PAGE_SCRIPT = fs.readFileSync(path.join(ROOT, "content-metadata.js"), "utf8");
-const BILI_SCRIPT = fs.readFileSync(path.join(ROOT, "bilibili.js"), "utf8");
+const SITE_SCRIPTS = ["bilibili.js", "github-page.js", "youtube-page.js", "site-content.js"]
+  .map(file => fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n");
 
 let passed = 0;
 let failed = 0;
@@ -73,7 +74,7 @@ function runExtractor(html, url) {
   const dom = new JSDOM(html, { url, runScripts: "outside-only" });
   installFakeSizes(dom);
   const context = dom.getInternalVMContext ? dom.getInternalVMContext() : vm.createContext(dom.window);
-  vm.runInContext(BILI_SCRIPT, context);
+  vm.runInContext(SITE_SCRIPTS, context);
   vm.runInContext(EXTRACTOR_SOURCE, context);
   const result = vm.runInContext("extractPageMetadataForShortcut()", context);
   return { result, dom };
@@ -132,6 +133,17 @@ const NORMAL_HTML = `<!doctype html><html><head>
 <meta property="og:description" content="这是一篇文章的摘要。">
 <meta property="og:site_name" content="某博客">
 </head><body><article><p>${"正文内容。".repeat(20)}</p></article></body></html>`;
+
+{
+  const repo = "https://github.com/example/notes";
+  const page = '<meta property="og:description" content="Offline notes - example/notes">' +
+    '<div id="readme"><article class="markdown-body">Use the local index to find saved notes.</article></div>';
+  const visibility = '<meta name="octolytics-dimension-repository_public" content="true">';
+  const saved = runExtractor(visibility + page, repo).result;
+  check("公开 GitHub 仓库保留仓库名、简介和 README 摘录", saved.title === "example/notes" &&
+    saved.description === "Offline notes" && saved.githubText === "Use the local index to find saved notes.");
+  check("未标为公开的仓库不附带本地 README 摘录", !runExtractor(page, repo).result.githubText);
+}
 
 console.log("=== 一、YouTube 站内跳转（og 停留在首页的通用内容）===");
 {
@@ -237,7 +249,7 @@ console.log("\n=== 九、重复收藏时会不会修好坏掉的旧记录 ===");
     .map((name) => extractFunctionSource(BACKGROUND, name))
     .join("\n");
   const { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise } = new Function(
-    `${BILI_SCRIPT}\n${constFree}\nreturn { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise };`
+    `${SITE_SCRIPTS}\n${constFree}\nreturn { mergeDuplicateMetadata, isPlaceholderText, titleHasSiteNoise };`
   )();
 
   const video = { url: "https://www.bilibili.com/video/BV1test/", description: "旧分享文案" };

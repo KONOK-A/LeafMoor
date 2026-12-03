@@ -55,6 +55,9 @@ function grabConst(source, name) {
 const PAGE_SOURCE = grabFunction(PAGE_SCRIPT, "extractPageMetadataForShortcut");
 const BACKGROUND_SOURCE = [
   fs.readFileSync(path.join(ROOT, "bilibili.js"), "utf8"),
+  fs.readFileSync(path.join(ROOT, "github-page.js"), "utf8"),
+  fs.readFileSync(path.join(ROOT, "youtube-page.js"), "utf8"),
+  fs.readFileSync(path.join(ROOT, "site-content.js"), "utf8"),
   grabConst(BACKGROUND, "EXTRACT_TIMEOUT_MS"),
   grabConst(BACKGROUND, "DOUYIN_SETTLE_MS"),
   grabConst(BACKGROUND, "DOUYIN_POLL_MS"),

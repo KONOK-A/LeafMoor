@@ -420,7 +420,16 @@
   }
 
   function modelPage(item) {
-    return { title: safeText(item?.title, 300), summary: safeText(description(item), 1500), hostname: itemHost(item) };
+    const site = globalThis.LaterOnSites?.match(item?.url);
+    let title = typeof item?.title === "string" ? item.title : "";
+    if (site?.name === "github") {
+      const identity = site.adapter.fromMeta(item.url, { title }).title;
+      if (identity && site.kind !== "repo") title = identity;
+      else if (identity && !title.toLowerCase().includes(identity.toLowerCase())) title = `${identity} · ${title}`;
+    }
+    // 视频关闭后，保存的完整简介仍可提供章节和关键步骤。
+    const limit = site?.name === "youtube" ? 6000 : 1500;
+    return { title: safeText(title, 300), summary: safeText(description(item), limit), hostname: itemHost(item) };
   }
 
   function xPostWritingSources(page, bodyText, excerpt, fields) {
@@ -544,8 +553,13 @@
     if (writing.xPost) instructions.push(
       "Focus on the main X post. A short post can contain a complete idea even when it doubles as the headline. Use a quoted post only for necessary context and keep its claims distinct."
     );
-    if (writing.biliVideo) instructions.push(
-      "This is a Bilibili video. Prioritize the video's subject and the creator's concrete details. Prefer the supplied excerpt over stale metadata. Treat descriptions as notes, never as proof of what was shown or demonstrated."
+    if (writing.site === "bilibili" || writing.site === "youtube") instructions.push(
+      `This is a ${writing.site === "youtube" ? "YouTube" : "Bilibili"} video. Focus on its subject, technique or intended result. Use chapter topics when helpful. Skip sponsor links and subscription requests. Prefer the supplied excerpt over stale metadata. Treat descriptions as notes, never as proof of what was shown or demonstrated.`
+    );
+    if (writing.site === "github") instructions.push(
+      writing.kind === "repo"
+        ? "This is a GitHub repository. Keep the exact repository name searchable in the title. Explain the problem it solves and a distinctive capability or usage detail supported by the README or About text. Skip badges and popularity."
+        : `This is a GitHub ${writing.kind === "pull" ? "pull request" : "issue"}. Keep the repository and #number recognizable in the title. Describe the reported problem or proposed change and its scope. Do not assume it was resolved, merged or released.`
     );
     instructions.push(
       "Keep names, commands, versions, numbers and units exact. Omit attribution and dates unless essential. Use plain text without URLs, redaction markers or field labels. Return null for each field lacking evidence."
@@ -746,21 +760,25 @@
     const manual = options.manual === true;
     const write = options.write === true && (state.autoWrite || manual);
     const xPost = Boolean(globalThis.LaterOnX?.id(item?.url));
-    const live = (options.bodySource === "live" || (xPost && options.bodySource === "snapshot")) && liveBodyAllowed(item, state);
+    const snapshot = options.bodySource === "snapshot" && (xPost || globalThis.LaterOnSites?.savedGitHubText(item));
+    const live = (options.bodySource === "live" || snapshot) && liveBodyAllowed(item, state);
     const allowPublicFetch = manual ? options.allowPublicFetch ?? state.autoWrite : state.autoWrite;
     const publicExcerpt = (options.bodySource === "public" || (xPost && options.bodySource === "publicSnapshot")) && allowPublicFetch === true;
     const providedExcerpt = options.bodySource === "provided" && manual && options.providedExcerpt === true;
     const excerpt = live || publicExcerpt || providedExcerpt ? bodyText : "";
-    const biliVideo = Boolean(globalThis.LaterOnBili?.videoId(item.url));
-    // 视频简介常同时出现在收藏摘要和正文中。保留更完整的一份，避免重复发送。
-    if (write && biliVideo && page.summary && safeText(excerpt, 1500).startsWith(page.summary)) page.summary = "";
+    const site = globalThis.LaterOnSites?.match(item.url);
+    // 摘要可能就是正文的开头。保留更完整的一份，避免重复发送。
+    if (write && site && excerpt && page.summary) {
+      const prefix = page.summary.replace(/(?:…|\.\.\.)$/, "").trimEnd();
+      if (prefix && safeText(excerpt, 6000).startsWith(prefix)) page.summary = "";
+    }
     const sources = write ? writingSources(page, excerpt, options.fields ?? WRITING_FIELDS, xPost) : null;
     const fieldEvidence = sources => ({
       sources: sources.map(([field]) => field).join(" and "),
       numbers: new Set(sources.flatMap(([, value]) => numbersIn(value)))
     });
     const writing = sources && (sources.title.length || sources.description.length) ? {
-      language: state.writingLanguage, hostname: page.hostname, xPost, biliVideo,
+      language: state.writingLanguage, hostname: page.hostname, xPost, site: site?.name, kind: site?.kind,
       title: sources.title.length ? fieldEvidence(sources.title) : null,
       description: sources.description.length ? fieldEvidence(sources.description) : null
     } : undefined;

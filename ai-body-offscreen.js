@@ -60,12 +60,14 @@
     return !SHELL_TEXT.test(text) && Date.now() < deadline ? text : "";
   }
 
-  function readVideoDescription(html, url, deadline) {
-    if (!globalThis.LaterOnBili?.videoId(url)) return "";
+  function readSiteArticle(html, url, deadline) {
     const source = new DOMParser().parseFromString(html, "text/html");
     if (isAccessPage(source)) return "";
-    const description = globalThis.LaterOnBili.descriptionFromDocument(source, url);
-    return Date.now() < deadline ? description.slice(0, MAX_ARTICLE_CHARS).replace(/[\uD800-\uDBFF]$/, "").trimEnd() : "";
+    const github = globalThis.LaterOnGitHub;
+    const text = github?.kind(url)
+      ? github.publicBody(source, url, visibilityCheck(source, deadline))
+      : globalThis.LaterOnSites.readBody(source, url, MAX_ARTICLE_CHARS);
+    return Date.now() < deadline ? text : "";
   }
 
   navigator.serviceWorker.addEventListener("message", (event) => {
@@ -80,8 +82,8 @@
       } else if (typeof html === "string" && html.length <= MAX_HTML_CHARS && Number.isFinite(deadline) && Date.now() < deadline) {
         if (type === "lateron-anonymous-article" && typeof fragment === "string" && fragment.length <= 192) {
           result = readArticle(html, fragment, deadline);
-        } else if (type === "lateron-bilibili-video") {
-          result = readVideoDescription(html, event.data.url, deadline);
+        } else if (type === "lateron-site-article") {
+          result = readSiteArticle(html, event.data.url, deadline);
         }
       }
     } catch {

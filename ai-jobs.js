@@ -79,7 +79,9 @@
   }
 
   function writingIdentity(item) {
-    return hash(writingIdentityInput(item));
+    const input = writingIdentityInput(item);
+    if (item.githubText) input.push(item.githubText);
+    return hash(input);
   }
 
   function definitionInput(project) {
@@ -693,12 +695,14 @@
         const post = item.xPost && globalThis.LaterOnX.normalize(item.xPost, item.url);
         if (post) {
           body = { text: globalThis.LaterOnX.text(post), source: "snapshot" };
+        } else if (globalThis.LaterOnSites?.savedGitHubText(item)) {
+          body = { text: item.githubText, source: "snapshot" };
         } else {
           const tab = ref?.jobId === job.id ? ref.tab
-            : job.source === "selected" ? await capture?.findOpen?.(item, controller.signal) : null;
+            : job.source === "selected" ? await capture?.findOpen?.(item, controller.signal, config) : null;
           if (tab && !controller.signal.aborted) {
             tabRefs.set(item.id, { jobId: job.id, tab });
-            body = { text: await capture?.extract(item, tab, controller.signal) || "", source: "live" };
+            body = { text: await capture?.extract(item, tab, controller.signal, config) || "", source: "live" };
           }
         }
       }

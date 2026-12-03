@@ -101,10 +101,12 @@
     };
     const xPost = !tabs && isRecord(source.xPost)
       ? globalThis.LaterOnX?.normalize({ ...source.xPost, source: "local" }, source.url) : null;
+    const githubText = !tabs && globalThis.LaterOnSites?.savedGitHubText(source);
     return {
       id,
       ...(aiWriting ? { aiWriting } : {}),
       ...(xPost ? { xPost } : {}),
+      ...(githubText ? { githubText } : {}),
       ...(source.aiExcluded === true ? { aiExcluded: true } : {}),
       ...(tabs ? { kind: "tabs", tabs } : {}),
       ...(sourceId && sourceId !== id ? { packSourceId: sourceId } : {}),

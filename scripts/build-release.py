@@ -45,6 +45,7 @@ RUNTIME_FILES = (
     "content-translation.js",
     "dialog.css",
     "dialog.js",
+    "github-page.js",
     "i18n.js",
     "icon16.png",
     "icon32.png",
@@ -64,6 +65,7 @@ RUNTIME_FILES = (
     "sidepanel.css",
     "sidepanel.html",
     "sidepanel.js",
+    "site-content.js",
     "tab-navigation.js",
     "tab-pack-background.js",
     "tab-pack-preview.css",
@@ -80,6 +82,7 @@ RUNTIME_FILES = (
     "vendor/Readability.js",
     "x-post.js",
     "x-post-save.js",
+    "youtube-page.js",
 )
 RUNTIME_DIRS = ("_locales",)
 

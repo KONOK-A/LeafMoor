@@ -1,5 +1,6 @@
 importScripts(
-  "url-utils.js", "bilibili.js", "ai-writing.js", "collection-storage.js", "reading-position-background.js",
+  "url-utils.js", "bilibili.js", "github-page.js", "youtube-page.js", "site-content.js",
+  "ai-writing.js", "collection-storage.js", "reading-position-background.js",
   "x-post.js", "x-post-save.js", "collection-backup.js", "tab-pack-background.js",
   "ai-model.js", "ai-body.js", "ai-jobs.js", "ai-router.js", "ai-save.js"
 );
@@ -494,6 +495,8 @@ async function quickSave(tab, source = "shortcut") {
   const fallbackUrl = tab.url || "";
   const baseItem = {
     title: meta.title || tab.title || fallbackUrl,
+    titleFrom: meta.titleFrom,
+    ...(meta.githubText ? { githubText: meta.githubText } : {}),
     description: meta.description ?? "暂无摘要",
     image: meta.image || "",
     favicon: meta.favicon || tab.favIconUrl || "",
@@ -667,13 +670,15 @@ function titleHasSiteNoise(title, source) {
 // · 用户亲手改过的字段（titleEdited / descriptionEdited / imageEdited）一律不碰，优先级最高。
 // · YouTube：元数据按视频 id 唯一确定，而且历史上很容易抓到「上一个页面」的错误信息
 //   （详见提取函数里的说明），所以一律刷新，这样重新收藏一次就能把旧的错误信息修好。
-// · B 站视频：用本次读到的视频简介替换旧分享文案。
+// · B 站视频和 GitHub：用站点专用提取结果刷新旧分享文案。
 // · 其它网站：只补「缺的」，不无谓改动你已经看到的内容。
 // 返回值表示是否真的改动了内容。
 function mergeDuplicateMetadata(existing, meta) {
   const url = meta.url || existing.url || "";
   const hostname = safeHostname(url).toLowerCase();
   const isYouTube = /(^|\.)youtube(-nocookie)?\.com$/.test(hostname) || hostname === "youtu.be";
+  const site = globalThis.LaterOnSites?.match(url);
+  const refreshGitHub = site?.name === "github" && ["github", "server"].includes(meta.titleFrom);
   let changed = false;
 
   // 保留用户修改、采用 AI 文案或恢复原文后的标题和摘要。
@@ -695,7 +700,7 @@ function mergeDuplicateMetadata(existing, meta) {
     existing.title.length > meta.title.length &&
     existing.title.startsWith(meta.title) &&
     /^[\s|·•\-–—_/]/.test(existing.title.slice(meta.title.length));
-  if (!titleLocked && nextTitleUsable && meta.title !== existing.title && (isYouTube || existingTitleWeak || existingTitleIsNoisier)) {
+  if (!titleLocked && nextTitleUsable && meta.title !== existing.title && (isYouTube || refreshGitHub || existingTitleWeak || existingTitleIsNoisier)) {
     existing.title = meta.title;
     changed = true;
   }
@@ -703,14 +708,13 @@ function mergeDuplicateMetadata(existing, meta) {
   const imageLocked = existing.imageEdited === true;
   // 旧封面是「站点图标」（topbook 弹窗类站点的历史遗留）时也允许替换，
   // 否则重复收藏永远修不好那个错误的封面。
-  if (!imageLocked && meta.image && meta.image !== existing.image && (isYouTube || !existing.image || isIconLikeImage(existing.image))) {
+  if (!imageLocked && meta.image && meta.image !== existing.image && (isYouTube || refreshGitHub || !existing.image || isIconLikeImage(existing.image))) {
     existing.image = meta.image;
     changed = true;
   }
   const hasNewDescription = hasSummary(meta.description);
   const descriptionIsMissing = !hasSummary(existing.description);
-  const isBiliVideo = globalThis.LaterOnBili?.videoId(url);
-  if (!descriptionLocked && hasNewDescription && meta.description !== existing.description && (isYouTube || isBiliVideo || descriptionIsMissing)) {
+  if (!descriptionLocked && hasNewDescription && meta.description !== existing.description && (isYouTube || site || descriptionIsMissing)) {
     existing.description = meta.description;
     changed = true;
   }
@@ -742,9 +746,15 @@ async function mergeSavedPage(existing, metadata, { incognito, explicit = false,
   const description = existing.description;
   let refreshed = await mayRefreshSavedPage(existing, metadata, incognito) && mergeDuplicateMetadata(existing, metadata);
   if (!incognito && globalThis.LaterOnXSave?.remember(existing, metadata.xPost)) refreshed = true;
+  const githubText = !incognito && !existing.aiExcluded && metadata.githubText;
+  const updatedText = Boolean(githubText && githubText !== existing.githubText);
+  if (updatedText) {
+    existing.githubText = githubText;
+    refreshed = true;
+  }
   const moved = explicit && (existing.projectId || null) !== target;
   if (moved) existing.projectId = target;
-  const changedInput = existing.title !== title || existing.description !== description;
+  const changedInput = updatedText || existing.title !== title || existing.description !== description;
   if (explicit || changedInput) {
     existing.aiRevision = (Number.isSafeInteger(existing.aiRevision) ? existing.aiRevision : 0) + 1;
   }
@@ -802,6 +812,7 @@ async function saveItem(item, options = {}) {
     };
     if (incognito) normalized.aiExcluded = true;
     else globalThis.LaterOnXSave?.remember(normalized, item.xPost);
+    if (!incognito && item.githubText) normalized.githubText = item.githubText;
     items.unshift(normalized);
     const aiEntries = entry && !normalized.aiExcluded ? [LaterOnAISave.entry(normalized, entry.tab, entry.meta, "organize")] : [];
     const aiSkipped = await LaterOnAISave.commit(items, aiEntries, generation);
@@ -1152,6 +1163,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
           };
           if (tab.incognito) record.aiExcluded = true;
           else globalThis.LaterOnXSave?.remember(record, meta.xPost);
+          if (!tab.incognito && meta.githubText) record.githubText = meta.githubText;
           if (!record.aiExcluded && aiIntent && (!aiCandidateUrls || aiCandidateUrls.has(key))) {
             aiEntries.push(LaterOnAISave.entry(record, tab, meta, aiIntent));
             stagedUrls.add(key);
@@ -1432,16 +1444,20 @@ async function refetchMetaFromServer(url) {
       }
     };
 
-    const biliVideo = globalThis.LaterOnBili?.videoId(url);
+    const site = globalThis.LaterOnSites?.match(url);
+    const biliVideo = site?.name === "bilibili";
     if (biliVideo && globalThis.LaterOnBili.differentVideo(url, metaTag("og:url"))) return null;
     const summary = name => biliVideo ? globalThis.LaterOnBili.cleanDescription(metaTag(name)) : metaTag(name);
-    return {
+    const result = {
       title: metaTag("og:title") || metaTag("twitter:title") || pageTitle,
       description: summary("og:description") || summary("twitter:description") || summary("description"),
       image: absolute(
         metaTag("og:image") || metaTag("og:image:url") || metaTag("og:image:secure_url") || metaTag("twitter:image")
       )
     };
+    if (!site?.adapter.fromMeta) return result;
+    const canonical = metaTag("og:url") || decode(/<link\b[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i.exec(head)?.[1]);
+    return site.adapter.fromMeta(url, { ...result, canonical });
   } catch {
     return null;
   } finally {
@@ -1455,12 +1471,12 @@ async function refetchMetaFromServer(url) {
 // 或封面缺失/是站点图标时，重新请求一次网址，用服务器 HTML 里的 og 标签补齐。
 // 原地修改并返回 result。
 async function applyServerMetaRescue(result) {
+  const site = globalThis.LaterOnSites?.match(result.url);
   const titleIsWeak =
     ["tab", "page-title", "none", "page", "meta-title"].includes(result.titleFrom) ||
-    (result.titleFrom !== "dom-headline" && titleHasSiteNoise(result.title, result.source));
+    (result.titleFrom !== "dom-headline" && (!site || result.titleFrom !== site.name) && titleHasSiteNoise(result.title, result.source));
   const imageIsWeak = !result.image || isIconLikeImage(result.image);
-  const missingVideoDescription = globalThis.LaterOnBili?.videoId(result.url) && !hasSummary(result.description);
-  if (!titleIsWeak && !imageIsWeak && !missingVideoDescription) return result;
+  if (!titleIsWeak && !imageIsWeak && !(site && !hasSummary(result.description))) return result;
 
   const server = await refetchMetaFromServer(result.url);
   if (server) {
@@ -1491,7 +1507,7 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
     image: "",
     imageFrom: "none",
     favicon: tab.favIconUrl || "",
-    source: safeHostname(tab.url),
+    source: globalThis.LaterOnSites?.match(tab.url)?.source || safeHostname(tab.url),
     url: tab.url
   };
   const xPost = captureXPost && globalThis.LaterOnX?.id(tab.url);
@@ -1525,6 +1541,7 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
     const result = {
       title: data.title || fallback.title,
       titleFrom: data.title ? data.titleFrom || "page" : "tab",
+      ...(data.githubText && !tab.incognito ? { githubText: data.githubText } : {}),
       description: hasSummary(data.description) ? data.description : fallback.description,
       image: data.image || "",
       imageFrom: data.imageFrom || "none",
@@ -1541,10 +1558,11 @@ async function extractTabMetadata(tab, { allowServerFallback = true, captureXPos
 // 往页面注入一次提取脚本，拿回原始结果（注入失败或超时都返回 null）。
 async function readTabMetadata(tab) {
   try {
+    const site = globalThis.LaterOnSites?.match(tab.url);
     const injection = await withTimeout(
       chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: globalThis.LaterOnBili?.videoId(tab.url) ? ["bilibili.js", "content-metadata.js"] : ["content-metadata.js"]
+        files: site ? [site.file, "site-content.js", "content-metadata.js"] : ["content-metadata.js"]
       }),
       EXTRACT_TIMEOUT_MS,
       null

@@ -82,9 +82,9 @@
   globalThis.__laterOnExtractArticle = function (expectedUrl, entryId, limit, expiresAt) {
     if (window !== window.top || document.prerendering || location.href !== expectedUrl || Date.now() >= expiresAt
       || globalThis.navigation?.transition || (globalThis.navigation?.currentEntry?.id || "") !== entryId) return "";
-    if (globalThis.LaterOnBili?.videoId(expectedUrl)) {
-      const description = globalThis.LaterOnBili.descriptionFromDocument(document, expectedUrl);
-      return Date.now() < expiresAt ? description.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd() : "";
+    if (globalThis.LaterOnSites?.match(expectedUrl)) {
+      const text = globalThis.LaterOnSites.readBody(document, expectedUrl, limit);
+      return Date.now() < expiresAt ? text : "";
     }
     return globalThis.__laterOnReadArticle(document, limit, expiresAt, node => isDisplayed(getComputedStyle(node)));
   };

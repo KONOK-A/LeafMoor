@@ -6,7 +6,8 @@ const vm = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "ai-model.js"), "utf8");
-const biliSource = fs.readFileSync(path.join(__dirname, "..", "bilibili.js"), "utf8");
+const siteSources = ["bilibili.js", "github-page.js", "youtube-page.js", "site-content.js"]
+  .map(file => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n");
 const xPostSource = fs.readFileSync(path.join(__dirname, "..", "x-post.js"), "utf8");
 const plain = value => JSON.parse(JSON.stringify(value));
 const sample = { url: "https://news.example.com/article?private_query=secret#anchor", title: "Banana bread", description: "Recipe" };
@@ -43,7 +44,7 @@ function harness({ indexedDB = fakeIndexedDB(), failStorage = false, shortTimeou
       return fixtureFetch();
     }
   });
-  vm.runInContext(biliSource, context);
+  vm.runInContext(siteSources, context);
   vm.runInContext(xPostSource, context);
   vm.runInContext(source, context);
   const model = context.LaterOnAIModel;
@@ -474,6 +475,34 @@ test("Bilibili writing uses one copy of the video intro and keeps distinct notes
   assert.equal(JSON.parse(h.calls.at(-1).payload.messages[1].content).page.summary, notes);
   await write({ ...item, url: sample.url });
   assert.doesNotMatch(h.calls.at(-1).payload.messages[0].content, /Bilibili video/);
+});
+
+test("GitHub drafts retain repository and thread identity and accept a permitted saved excerpt", async () => {
+  const h = harness();
+  const config = await activate(h);
+  const item = { title: "Search fails offline", url: "https://github.com/example/notes/issues/42?view=private_query",
+    githubText: "The local index disappears when the application restarts.", description: "暂无摘要" };
+  h.mockFetch(() => writingResponse({ title: "example/notes #42 离线搜索失败", description: "重启后本地索引消失。" }));
+  const result = await h.model.classify(config, item, [], item.githubText, undefined, { write: true, manual: true, bodySource: "snapshot" });
+  assert.equal(result.writing.title, "example/notes #42 离线搜索失败");
+  const [instructions, input] = h.calls.at(-1).payload.messages;
+  assert.match(instructions.content, /GitHub issue/);
+  assert.equal(JSON.parse(input.content).page.body, item.githubText);
+  assert.match(JSON.parse(input.content).page.title, /Issue #42.*example\/notes/);
+  assert.doesNotMatch(input.content, /private_query/);
+});
+
+test("YouTube drafts can use chapters beyond the ordinary metadata limit after closing a video", async () => {
+  const h = harness();
+  const config = await activate(h);
+  const item = { title: "绘图教程", url: "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    description: "使用图层绘图。".repeat(270) + "\n32:45 调整光照" };
+  h.mockFetch(() => writingResponse({ title: "绘图教程", description: "32:45 演示调整光照。" }));
+  const result = await h.model.classify(config, item, [], "", undefined, { write: true, manual: true });
+  assert.equal(result.writing.description, "32:45 演示调整光照。");
+  const [instructions, input] = h.calls.at(-1).payload.messages;
+  assert.match(instructions.content, /YouTube video/);
+  assert.match(JSON.parse(input.content).page.summary, /32:45 调整光照/);
 });
 
 test("X drafts can summarize a short post even if the saved title or summary repeats it", async () => {

@@ -142,5 +142,10 @@ const page = name => ({ url: `https://fixture.test/${name}`, title: name, image:
   await ctx.updateProject("work", { aiEligible: false, aiKeywords: ["  Unreal ", "UNREAL", "引擎"] });
   assert.deepEqual(store.laterOnProjects[0].aiKeywords, ["Unreal", "引擎"]);
   assert.equal(store.laterOnProjects[0].aiEligible, false);
+  store.laterOnItems = [{ ...page("repo"), url: "https://github.com/example/notes", githubText: "Original README" }];
+  await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { title: "My notes", githubText: "Replacement" } });
+  assert.equal(store.laterOnItems[0].githubText, "Original README");
+  await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { url: "https://example.org/other" } });
+  assert.equal(store.laterOnItems[0].githubText, undefined);
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

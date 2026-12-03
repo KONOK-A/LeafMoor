@@ -32,7 +32,7 @@
     destination: ["请求目标为 {endpoint}", "Requests go to {endpoint}"],
     noDestination: ["选用模型后，这里会显示请求目标。", "Select a model to see where requests will go."],
     sentFields: ["AI 使用所选收藏的标题、摘要和正文。分类时也会参考候选项目。", "AI uses the title, summary and text of the bookmarks being processed. Classification also uses candidate project details."],
-    writingDisclosure: ["正文可来自打开的网页、已保存的 X 原文或公开页面。可在网站规则中排除域名。", "Text can come from open pages, saved X posts or public pages. You can exclude sites in the site rules."],
+    writingDisclosure: ["正文可来自打开的网页、已保存的 GitHub 或 X 原文、公开页面。可在网站规则中排除域名。", "Text can come from open pages, saved GitHub or X text, or public pages. You can exclude sites in the site rules."],
     profilesHeading: ["模型配置", "Model profiles"],
     addProfile: ["添加配置", "Add profile"],
     profilesHint: ["连接时会向服务商发送合成样例。测试通过后自动选用模型并启用 AI。", "Connecting sends a synthetic example to your provider. If the test passes, LaterOn selects the model and enables AI."],

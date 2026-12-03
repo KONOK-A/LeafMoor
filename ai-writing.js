@@ -17,8 +17,8 @@
   }
 
   function pageDescription(item, value) {
-    const bili = globalThis.LaterOnBili;
-    return bili?.videoId(item?.url) ? bili.cleanDescription(value) : value;
+    const site = globalThis.LaterOnSites?.match(item?.url);
+    return site ? site.adapter.cleanDescription(value, item.url) : value;
   }
 
   function description(item) {

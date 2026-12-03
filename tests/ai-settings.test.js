@@ -569,7 +569,7 @@ test("general settings shows readiness and opens AI settings, and export exclude
   });
   assert.equal($("openAiSettings").getAttribute("href"), "ai-settings.html");
   assert.equal($("aiSettingsHeading").textContent, "AI assistant");
-  assert.match($("aiSettingsHeading").closest("section").textContent, /open pages, saved X posts or public pages.*exclude sites/);
+  assert.match($("aiSettingsHeading").closest("section").textContent, /open pages, saved GitHub or X text, or public pages.*exclude sites/);
   assert.equal($("aiSettingsSummary").textContent, "Off. “Local” is ready");
   assert.deepEqual(state.requests, [{ type: "AI_SETTINGS_STATUS" }]);
   await click($("exportBtn"));

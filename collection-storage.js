@@ -77,11 +77,13 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     delete next.aiExcluded;
     delete next.aiWriting;
     delete next.xPost;
+    delete next.githubText;
     const now = Date.now();
     const write = {
       [STORAGE_KEY]: original.map(item => {
         if (!targets.has(item.id)) return item;
         const updated = { ...item, ...next };
+        if (updated.kind === "tabs" || updated.url !== item.url) delete updated.githubText;
         if (item.xPost && (updated.kind === "tabs" || updated.url !== item.url)) {
           const id = globalThis.LaterOnX?.id(item.url);
           if (updated.kind === "tabs" || !id || id !== globalThis.LaterOnX.id(updated.url)

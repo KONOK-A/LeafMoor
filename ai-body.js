@@ -36,11 +36,11 @@
     return injection?.frameId === 0 && injection.documentId === documentId;
   }
 
-  async function findSourceDocument(expectedUrl, signal, samePost) {
+  async function findSourceDocument(expectedUrl, signal, matchesAlias) {
     const tabs = await chrome.tabs.query({});
     let matches = tabs.filter((tab) => isReadableTab(tab, expectedUrl));
-    if (!matches.length && samePost) {
-      matches = tabs.filter(tab => isReadableTab(tab, tab.url) && samePost(tab.url));
+    if (!matches.length && matchesAlias) {
+      matches = tabs.filter(tab => isReadableTab(tab, tab.url) && matchesAlias(tab.url));
     }
     // An explicit collection selection identifies one URL. Several open copies may hold different page state.
     if (matches.length !== 1 || signal.aborted) return null;
@@ -65,12 +65,12 @@
 
     const { tabId, documentId, url, navigationEntryId } = tabRef;
     const target = { tabId, documentIds: [documentId] };
-    const isBiliVideo = globalThis.LaterOnBili?.videoId(url);
+    const site = globalThis.LaterOnSites?.match(url);
     // Mozilla Readability 0.6.0, commit 04fd32f72b448c12b02ba6c40928b67e510bac49.
     // https://github.com/mozilla/readability/tree/0.6.0
     const [setup] = await chrome.scripting.executeScript({
       target, world: "ISOLATED", injectImmediately: true,
-      files: [isBiliVideo ? "bilibili.js" : "vendor/Readability.js", "content-ai-body.js"]
+      files: site ? [site.file, "site-content.js", "content-ai-body.js"] : ["vendor/Readability.js", "content-ai-body.js"]
     });
     if (!isSourceDocument(setup, documentId) || signal.aborted
       || !await isCurrentTab(tabRef) || signal.aborted) return "";
@@ -110,16 +110,28 @@
     return item?.kind !== "tabs" && !item?.incognito && !item?.aiExcluded && /^https?:\/\//i.test(item?.url || "");
   }
 
-  async function findOpen(item, signal) {
-    if (!isPage(item)) return null;
-    const { url } = item;
-    return withDeadline(signal, null, (cancellation) => findSourceDocument(url, cancellation));
+  function sameAllowedVideo(item, url, config) {
+    const youtube = globalThis.LaterOnYouTube;
+    const id = youtube?.videoId(item.url);
+    if (!id || youtube.videoId(url) !== id) return false;
+    if (new URL(item.url).hostname === new URL(url).hostname) return true;
+    const model = globalThis.LaterOnAIModel;
+    return Boolean(config && model.liveBodyAllowed(item, config) && model.liveBodyAllowed({ url }, config));
   }
 
-  async function extract(item, tabRef, signal) {
+  async function findOpen(item, signal, config) {
+    if (!isPage(item)) return null;
+    const { url } = item;
+    const sameVideo = globalThis.LaterOnYouTube?.videoId(url)
+      ? candidate => sameAllowedVideo(item, candidate, config) : undefined;
+    return withDeadline(signal, null, (cancellation) => findSourceDocument(url, cancellation, sameVideo));
+  }
+
+  async function extract(item, tabRef, signal, config) {
     const { tabId, windowId, url, documentId, navigationEntryId = "" } = tabRef || {};
-    if (!isPage(item) || tabRef?.incognito || url !== item.url || !Number.isInteger(tabId) || tabId < 0
+    if (!isPage(item) || tabRef?.incognito || !Number.isInteger(tabId) || tabId < 0
       || !Number.isInteger(windowId) || windowId < 0 || typeof documentId !== "string" || !documentId) return "";
+    if (url !== item.url && !sameAllowedVideo(item, url, config)) return "";
 
     if (globalThis.LaterOnX?.id(url)) {
       const post = await globalThis.LaterOnXSave.capture(tabRef, { signal });
@@ -151,13 +163,16 @@
       || headers.has("www-authenticate") || headers.has("proxy-authenticate");
   }
 
-  async function readPayload(response, signal, json) {
+  async function readPayload(response, signal, format) {
     const type = response.headers.get("content-type") || "";
+    const json = format === "embed" || format === "thread";
     const accepted = json ? /^\s*application\/json\s*(?:;|$)/i : /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
-    const limit = json ? 128 * 1024 : MAX_HTML_BYTES;
+    const githubType = (format === "readme" || format === "thread") &&
+      /^\s*application\/vnd\.github\.html\+json\s*(?:;|$)/i.test(type);
+    const limit = format === "embed" ? 128 * 1024 : MAX_HTML_BYTES;
     // X serves its JSON as an attachment. Ordinary article downloads still stay out of the parser.
-    if (!accepted.test(type)
-      || (!json && /^\s*attachment\b/i.test(response.headers.get("content-disposition") || ""))
+    if ((!accepted.test(type) && !githubType)
+      || (format !== "embed" && /^\s*attachment\b/i.test(response.headers.get("content-disposition") || ""))
       || Number(response.headers.get("content-length")) > limit || !response.body) return "";
 
     const reader = response.body.getReader();
@@ -250,12 +265,26 @@
     }
   }
 
-  async function fetchPublic(item, signal, deadline) {
+  async function fetchPublic(item, signal, deadline, config) {
     const postId = globalThis.LaterOnX?.id(item.url);
     const target = anonymousTarget(item.url);
     if (!target || signal.aborted) return "";
+    let format = "html";
+    let accept = "text/html, application/xhtml+xml";
+    const github = globalThis.LaterOnGitHub?.publicRequest(item.url);
+    const videoId = globalThis.LaterOnYouTube?.videoId(item.url);
+    if (github) {
+      target.url = github.url;
+      format = github.kind === "repo" ? "readme" : "thread";
+      accept = "application/vnd.github.html+json";
+    } else if (videoId) {
+      target.url = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId);
+    }
+    if ((github || videoId) && globalThis.LaterOnAIModel.blocked({ url: target.url }, config)) return "";
     const postUrl = postId && "https://x.com/i/status/" + postId;
     if (postUrl) {
+      format = "embed";
+      accept = "application/json";
       // Send only the public post ID. Query parameters, usernames and fragments stay local.
       target.url = "https://publish.x.com/oembed?url=" + encodeURIComponent(postUrl)
         + "&omit_script=true&hide_thread=true&dnt=true";
@@ -263,7 +292,7 @@
     const options = {
       method: "GET", credentials: "omit", referrer: "", referrerPolicy: "no-referrer",
       cache: "no-store", redirect: "error", targetAddressSpace: "public", signal,
-      headers: { Accept: postId ? "application/json" : "text/html, application/xhtml+xml" }
+      headers: { Accept: accept }
     };
     const chromium = navigator.userAgentData?.brands?.find(({ brand }) => brand === "Chromium");
     // Early Chromium builds exposed this option but bypassed its check for extensions (issue 511815165).
@@ -275,15 +304,22 @@
     try {
       if (response.status !== 200 || response.redirected || response.url !== target.url
         || signal.aborted || responseRequiresPrivacy(response.headers)) return "";
-      const payload = await readPayload(response, signal, Boolean(postId));
+      const payload = await readPayload(response, signal, format);
       if (!payload || signal.aborted) return "";
       if (postUrl) {
         const post = await parseOffscreen({ type: "lateron-x-embed", data: payload, url: postUrl }, deadline, signal);
         return globalThis.LaterOnX.normalize(post, postUrl);
       }
-      const message = globalThis.LaterOnBili?.videoId(target.url)
-        ? { type: "lateron-bilibili-video", html: payload, url: target.url }
-        : { type: "lateron-anonymous-article", html: payload, fragment: target.fragment };
+      let html = payload;
+      if (format === "thread") {
+        const actual = globalThis.LaterOnGitHub.publicRequest(payload.html_url);
+        if (actual?.kind !== github.kind || actual.url.toLowerCase() !== github.url.toLowerCase() ||
+            String(payload.number) !== github.url.split("/").at(-1) || typeof payload.body_html !== "string") return "";
+        html = payload.body_html;
+      }
+      const message = globalThis.LaterOnSites?.match(item.url)
+        ? { type: "lateron-site-article", html, url: github ? item.url.split(/[?#]/)[0] : target.url }
+        : { type: "lateron-anonymous-article", html, fragment: target.fragment };
       const text = await parseOffscreen(message, deadline, signal);
       return typeof text === "string" && text.length <= MAX_BODY_CHARS ? text : "";
     } finally {
@@ -334,14 +370,22 @@
     }
 
     if (model.liveBodyAllowed(item, config)) {
-      const reference = tabRef === undefined ? await findOpen(item, signal) : tabRef;
-      const text = await extract(item, reference, signal);
+      const reference = tabRef === undefined ? await findOpen(item, signal, config) : tabRef;
+      const text = await extract(item, reference, signal, config);
       if (text && !signal?.aborted) return { text, source: "live" };
+      const saved = globalThis.LaterOnSites?.savedGitHubText(item);
+      if (saved && !signal?.aborted) return { text: saved, source: "snapshot" };
     }
     if (allowPublicFetch !== true) return METADATA;
 
+    // 已保存的完整视频简介可以直接拟写。旧版截断的简介仍尝试公开补全。
+    const youtube = globalThis.LaterOnYouTube;
+    if (youtube?.videoId(item.url)) {
+      const saved = youtube.cleanDescription(item.description ?? item.summary);
+      if (saved && !/(?:…|\.\.\.)$/.test(saved)) return METADATA;
+    }
     const text = await withDeadline(signal, "", (cancellation, deadline) =>
-      fetchPublic(item, cancellation, deadline), PUBLIC_TIMEOUT_MS);
+      fetchPublic(item, cancellation, deadline, config), PUBLIC_TIMEOUT_MS);
     return text && !signal?.aborted ? { text, source: "public" } : METADATA;
   }
 

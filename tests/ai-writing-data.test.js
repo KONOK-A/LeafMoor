@@ -1,8 +1,29 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 require("../bilibili.js");
+require("../github-page.js");
+require("../youtube-page.js");
+require("../site-content.js");
 require("../ai-writing.js");
 const writer = globalThis.LaterOnWriting;
+
+test("legacy GitHub and YouTube descriptions are cleaned for reading and rewriting while manual edits stay intact", () => {
+  for (const [url, raw, clean] of [
+    ["https://github.com/example/notes", "Offline notes - example/notes", "Offline notes"],
+    ["https://youtu.be/jNQXAC9IVRw", "123 views\n绘制光影\n01:20 调整曝光\nShow more", "绘制光影\n01:20 调整曝光"]
+  ]) {
+    const page = { url, description: raw };
+    assert.equal(writer.description(page), clean);
+    assert.equal(writer.evidence(page).description, clean);
+    assert.equal(writer.description({ ...page, descriptionEdited: true }), raw);
+    const rewritten = { ...page, description: "已采用的摘要", aiWriting: {
+      description: { source: "ai", origin: "page", original: raw, revision: 1 }
+    } };
+    assert.equal(writer.description(rewritten), rewritten.description);
+    assert.equal(writer.evidence(rewritten).description, clean);
+    assert.equal(writer.original(rewritten, "description"), raw);
+  }
+});
 
 test("Bilibili cleans legacy page summaries for display, rewriting and restore without changing manual text or undo identity", () => {
   const url = "https://m.bilibili.com/video/av12345?p=2";

@@ -8,6 +8,7 @@ const { JSDOM } = require("jsdom");
 const root = path.join(__dirname, "..");
 const read = (name) => readFileSync(path.join(root, name), "utf8");
 const source = read("ai-body.js");
+const siteFiles = ["bilibili.js", "github-page.js", "youtube-page.js", "site-content.js"];
 const url = "https://example.com/article?id=42#reading";
 const anonymousUrl = "https://example.com/article?id=42";
 const item = { id: "saved-42", url };
@@ -74,7 +75,7 @@ function browser(t, markup = article, pageUrl = url) {
       this.cssRules = style.sheet.cssRules;
       style.remove();
     };
-    for (const file of ["bilibili.js", "vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
+    for (const file of [...siteFiles, "vendor/Readability.js", "content-ai-body.js", "x-post.js", "ai-body-offscreen.js"]) dom.window.eval(read(file));
     return {
       url: getURL("ai-body-offscreen.html"),
       postMessage(data, ports) {
@@ -152,7 +153,7 @@ function browser(t, markup = article, pageUrl = url) {
       }
     }
   });
-  vm.runInContext(read("bilibili.js"), context, { filename: "bilibili.js" });
+  for (const file of siteFiles) vm.runInContext(read(file), context, { filename: file });
   vm.runInContext(read("x-post.js"), context, { filename: "x-post.js" });
   vm.runInContext(read("x-post-save.js"), context, { filename: "x-post-save.js" });
   vm.runInContext(read("ai-model.js"), context, { filename: "ai-model.js" });
@@ -308,7 +309,7 @@ test("writing reads only the live Bilibili description and rechecks the video do
   const live = { ...defaults, autoWrite: false, bodyDomains: ["www.bilibili.com"] };
   const ref = { ...tabRef, url: biliUrl };
   assert.deepEqual({ ...await forWriting(biliItem, ref, live) }, { text: biliDescription, source: "live" });
-  assert.deepEqual(Array.from(state.injections[0].files), ["bilibili.js", "content-ai-body.js"]);
+  assert.deepEqual(Array.from(state.injections[0].files), ["bilibili.js", "site-content.js", "content-ai-body.js"]);
   const before = state.injections.length;
   assert.deepEqual({ ...await forWriting(biliItem, ref, { ...live, excludedDomains: ["bilibili.com"] }) }, metadata);
   assert.deepEqual({ ...await forWriting(biliItem, ref, { ...live, bodyDomains: [] }) }, metadata);
@@ -341,6 +342,60 @@ test("anonymous Bilibili HTML supplies the current video's description and skips
     state.respond = () => response(html, { url: biliUrl });
     assert.deepEqual({ ...await forWriting(biliItem, null, defaults) }, metadata);
   }
+});
+
+test("YouTube writing finds the same video across playback URLs and respects both domains", async t => {
+  const id = "jNQXAC9IVRw";
+  const watch = "https://www.youtube.com/watch?v=" + id;
+  const short = { ...item, url: "https://youtu.be/" + id + "?t=45" };
+  const intro = "演示如何记录光线变化。\n01:20 调整曝光";
+  const html = `<script>var ytInitialPlayerResponse = ${JSON.stringify({ videoDetails: {
+    videoId: id, title: "光线", shortDescription: intro
+  } })}</script><main>无关推荐</main>`;
+  const { state, forWriting } = browser(t, html, watch + "&list=PL123&t=60");
+  const allowed = { ...defaults, autoWrite: false, bodyDomains: ["youtu.be", "www.youtube.com"] };
+  assert.deepEqual({ ...await forWriting(short, undefined, allowed) }, { text: intro, source: "live" });
+  const excluded = { ...allowed, autoWrite: true, excludedDomains: ["youtube.com"] };
+  assert.deepEqual({ ...await forWriting(short, undefined, excluded) }, metadata);
+  assert.deepEqual({ ...await forWriting({ ...short, description: intro }, null, defaults) }, metadata);
+  assert.equal(state.fetches.length, 0);
+  state.respond = () => response(html, { url: watch });
+  assert.deepEqual({ ...await forWriting({ ...short, description: "旧版截断…" }, null, defaults) }, { text: intro, source: "public" });
+  assert.equal(state.fetches[0].target, watch);
+});
+
+test("closed GitHub pages reuse the saved excerpt only when local text is allowed", async t => {
+  const { state, forWriting } = browser(t);
+  const repo = { ...item, url: "https://github.com/example/notes", githubText: "Saved README text" };
+  const local = { ...defaults, autoWrite: false, bodyDomains: ["github.com"] };
+  assert.deepEqual({ ...await forWriting(repo, null, local) }, { source: "snapshot", text: repo.githubText });
+  assert.deepEqual({ ...await forWriting(repo, null, { ...local, bodyDomains: [] }) }, metadata);
+  assert.deepEqual({ ...await forWriting(repo, null, { ...local, excludedDomains: ["github.com"] }) }, metadata);
+  assert.equal(state.fetches.length, 0);
+});
+
+test("GitHub public writing uses rendered README or the matching opening post and honors exclusions", async t => {
+  const { state, forWriting } = browser(t);
+  const repo = { ...item, url: "https://github.com/example/notes?tab=readme-ov-file#overview" };
+  const endpoint = "https://api.github.com/repos/example/notes";
+  const body = "按项目整理阅读笔记，支持离线搜索。";
+  const excluded = { ...defaults, excludedDomains: ["api.github.com"] };
+  assert.deepEqual({ ...await forWriting(repo, null, excluded) }, metadata);
+  assert.equal(state.fetches.length, 0);
+  state.respond = () => response(`<div id="readme"><article class="markdown-body"><p>${body}</p></article></div>`, {
+    url: endpoint + "/readme", headers: { "Content-Type": "application/vnd.github.html+json; charset=utf-8" }
+  });
+  assert.deepEqual({ ...await forWriting(repo, null, defaults) }, { text: body, source: "public" });
+  assert.equal(state.fetches[0].target, endpoint + "/readme");
+  assert.equal(state.fetches[0].options.credentials, "omit");
+  const pull = { ...item, url: "https://github.com/example/notes/pull/42#issuecomment-123" };
+  const reply = html_url => response(JSON.stringify({ html_url, number: 42, body_html: `<p>${body}</p>` }), {
+    url: endpoint + "/issues/42", headers: { "Content-Type": "application/json" }
+  });
+  state.respond = () => reply(pull.url);
+  assert.deepEqual({ ...await forWriting(pull, null, defaults) }, { text: body, source: "public" });
+  state.respond = () => reply("https://github.com/example/notes/issues/42");
+  assert.deepEqual({ ...await forWriting(pull, null, defaults) }, metadata);
 });
 
 test("X writing reads short public posts by ID, rejects mismatches and never parses replies as articles", async t => {
