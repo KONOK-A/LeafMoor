@@ -97,6 +97,7 @@ const empty = document.querySelector("#emptyState");
 const countText = document.querySelector("#countText");
 const collectionTitle = document.querySelector("#collectionTitle");
 const heading = collectionTitle.closest(".collection-heading");
+const landscapes = ["beacon", "viaduct", "peaks", "sails", "cabin", "balloons"];
 const collectionBar = document.querySelector(".collection-bar");
 const readingSpot = document.querySelector("#readingSpot");
 const readingMore = readingSpot.querySelector(".reading-more");
@@ -238,9 +239,12 @@ function collectionName() {
 function syncCollectionTitle() {
   // 搜索范围会跨项目，清空后才回到左栏选中的项目。标签页继续沿用原来的命名。
   const name = collectionName();
-  const heading = query ? tr(activeProject === "archive" ? "archiveSearchResults" : "searchResults") : name;
-  setText(collectionTitle, heading);
-  if (collectionTitle.title !== heading) collectionTitle.title = heading;
+  const label = query ? tr(activeProject === "archive" ? "archiveSearchResults" : "searchResults") : name;
+  setText(collectionTitle, label);
+  if (collectionTitle.title !== label) collectionTitle.title = label;
+  const landscape = activeProject === "all" ? "lake" : activeProject === "unfiled" ? "beacon" :
+    activeProject === "archive" ? "peaks" : printFor(activeProject, landscapes);
+  if (heading.dataset.landscape !== landscape) heading.dataset.landscape = landscape;
   const title = `LeafMoor - ${pageTitleMode === "home" ? tr("slogan") : name}`;
   if (document.title !== title) document.title = title;
 }
@@ -2055,11 +2059,11 @@ function locateCard(id) {
 const coverPlaceholders = new WeakMap();
 const coverPrints = ["ridge", "water", "grove", "island", "flight"];
 
-// 仅按收藏 ID 选画。排序、改名或关闭原网页都不会改变它。
-function printFor(id) {
+// 按项目或收藏 ID 固定选画。排序、改名和重新打开都不会换图。
+function printFor(id, prints = coverPrints) {
   let hash = 0;
   for (const ch of String(id)) hash = (Math.imul(hash, 31) + ch.codePointAt(0)) >>> 0;
-  return coverPrints[hash % coverPrints.length];
+  return prints[hash % prints.length];
 }
 function applyCover(card, item) {
   const cover = card.querySelector(".cover");
@@ -2247,7 +2251,10 @@ function syncReadingSpot() {
   const item = candidate && candidate.id !== collapsedReadingId ? candidate : null;
   if (readingItem !== item && menuTrigger === readingMore) closeFolderMenu();
   readingItem = item;
-  readingSpot.dataset.id = item?.id || "";
+  if (readingSpot.dataset.id !== (item?.id || "")) {
+    readingSpot.dataset.id = item?.id || "";
+    readingSpot.dataset.landscape = item ? printFor(item.id, landscapes) : "";
+  }
   readingSpot.hidden = !item;
   restoreReading.hidden = !candidate || !!item;
   // 同一份标题和计数在阅读横幅下方显示。收起后恢复湖景页头。

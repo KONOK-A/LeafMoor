@@ -98,6 +98,47 @@ async function exerciseStaleReading(context, worker, origin, item) {
   await page.close();
 }
 
+async function landscape(locator, pseudo = "::after") {
+  return locator.evaluate((node, pseudo) => {
+    const image = getComputedStyle(node, pseudo).backgroundImage;
+    const match = image.match(/library-shore\.svg(#[-a-z]+)?"/);
+    if (!match) throw Error("Missing landscape on " + node.className);
+    return match[1] || "";
+  }, pseudo);
+}
+
+async function exerciseLandscapes(page, origin, theme) {
+  const heading = page.locator("main > .collection-heading");
+  const select = id => page.locator(`.project-nav[data-project="${id}"]`).click();
+  const fragment = name => theme === "dark" ? "#night-" + name : "#" + name;
+  assert.equal(await landscape(heading), theme === "dark" ? "#night" : "", "overview retains the paper boat");
+  await select("unfiled");
+  assert.equal(await landscape(heading), fragment("beacon"));
+  await page.locator("#openArchive").click();
+  assert.equal(await landscape(heading), fragment("peaks"));
+  const projects = [];
+  for (let i = 0; i < 6; i++) {
+    await select("p" + i);
+    projects.push(await landscape(heading));
+  }
+  assert.deepEqual(new Set(projects), new Set(["beacon", "peaks", "cabin", "viaduct", "balloons", "sails"].map(fragment)));
+  await select("p0");
+  assert.equal(await landscape(heading), projects[0], "returning to the same project keeps its illustration");
+  await select("all");
+  const settings = await page.context().newPage();
+  try {
+    await settings.setViewportSize({ width: 1280, height: 800 });
+    for (const [file, scene] of [["settings", "viaduct"], ["ai-settings", "balloons"]]) {
+      await settings.goto(origin + file + ".html");
+      await eventually(file + " landscape", async () =>
+        await landscape(settings.locator(".settings-title")) === fragment(scene));
+    }
+  } finally {
+    await settings.close();
+    await page.bringToFront();
+  }
+}
+
 async function exerciseSingleInboxItem(page, worker, items) {
   const inbox = { ...items[0], id: "inbox-only", projectId: null, url: items[0].url + "/inbox" };
   await page.locator('.project-nav[data-project="unfiled"]').click();
@@ -141,10 +182,14 @@ async function exerciseReadingSpot(page, worker, items, language) {
   await page.locator('.board-card[data-project="p0"]').waitFor();
   await spot.waitFor();
   assert.equal(await title.innerText(), items[2].title);
-  assert.ok(await spot.locator(".reading-art").isHidden(), "overview uses the lake illustration");
+  assert.ok(await spot.locator(".reading-art").isHidden(), "overview uses an illustration");
+  const backdrop = await landscape(spot, "::before");
+  assert.match(backdrop, /^#(night-)?(beacon|peaks|cabin|viaduct|balloons|sails)$/);
   assert.equal(await spot.locator(".reading-open").innerText(), language === "en" ? "Continue reading" : "继续阅读");
   await project.click();
   await spot.locator(".reading-art").waitFor();
+  assert.equal(await spot.evaluate(el => getComputedStyle(el, "::before").display), "none",
+    "a real cover takes precedence over the fallback landscape");
   assert.ok(await currentCard.isVisible(), "the banner never removes the original card");
   const order = () => page.locator("#cardGrid .card:visible").evaluateAll(cards => cards.map(card => card.dataset.id));
   assert.deepEqual(await order(), items.map(item => item.id), "the banner preserves the complete sorted list");
@@ -262,6 +307,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
     return top === cover.querySelector(".board-img");
   });
   assert.ok(front, "the first photo stays in front");
+  await exerciseLandscapes(page, origin, theme);
   await exerciseSingleInboxItem(page, worker, items);
   await exerciseReadingSpot(page, worker, items, language);
   await board.locator(".board-open").click();
@@ -459,6 +505,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
   await panel.goto(origin + "sidepanel.html");
   const rail = panel.locator("#projectFilters");
   await rail.locator(".project-filter").first().waitFor();
+  assert.equal(await landscape(panel.locator("header"), "::before"), theme === "dark" ? "#night-sails" : "#sails");
   for (const width of [520, 420, 360, 300, 285]) {
     await panel.setViewportSize({ width, height: 800 });
     assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));

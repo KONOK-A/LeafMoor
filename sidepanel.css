@@ -21,7 +21,7 @@ header {
 @media (min-width: 285px) {
   header::before {
     content: ""; position: absolute; inset: 0 0 0 auto; width: min(calc(100% - 140px), 280px);
-    background: var(--shore) 84% bottom / auto 100% no-repeat;
+    background: var(--shore-sails) 96% bottom / auto 100% no-repeat;
     mask-image: linear-gradient(to right, transparent, black 48%);
     pointer-events: none;
   }

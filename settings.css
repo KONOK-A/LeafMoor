@@ -108,7 +108,7 @@ body {
   background: var(--accent);
 }
 
-/* 湖景与全屏页使用同一张插画和主题，文字在留白的一侧。 */
+/* 设置与 AI 助手各用一幅风景，左侧留给标题。 */
 @media (width > 760px) {
   .settings-title {
     min-height: 144px;
@@ -117,10 +117,11 @@ body {
   }
   .settings-title::after {
     content: ""; position: absolute; inset: 0 0 0 auto; width: 46%; z-index: -1;
-    background: var(--shore) right bottom / auto 100% no-repeat;
+    background: var(--shore-viaduct) 78% bottom / auto 100% no-repeat;
     mask-image: linear-gradient(to right, transparent, black 38%);
     pointer-events: none;
   }
+  .settings-title.ai-title::after { background-image: var(--shore-balloons); }
 }
 
 .settings-title p { max-width: 61ch; margin: 10px 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.65; }

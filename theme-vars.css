@@ -27,6 +27,12 @@
   --selected-shadow: inset 3px 0 var(--accent), 0 1px 2px rgb(55 46 34 / 5%), 0 5px 14px -9px rgb(55 46 34 / 18%);
 
   --shore: url("library-shore.svg");
+  --shore-beacon: url("library-shore.svg#beacon");
+  --shore-viaduct: url("library-shore.svg#viaduct");
+  --shore-peaks: url("library-shore.svg#peaks");
+  --shore-sails: url("library-shore.svg#sails");
+  --shore-cabin: url("library-shore.svg#cabin");
+  --shore-balloons: url("library-shore.svg#balloons");
   --radius: 20px;
   --shadow-sm: 0 1px 2px rgb(55 46 34 / 4%), 0 5px 14px -10px rgb(55 46 34 / 15%);
   --shadow-md: 0 2px 5px rgb(55 46 34 / 5%), 0 16px 38px -18px rgb(55 46 34 / 24%);
@@ -81,6 +87,12 @@
   --selected-shadow: inset 3px 0 var(--accent);
 
   --shore: url("library-shore.svg#night");
+  --shore-beacon: url("library-shore.svg#night-beacon");
+  --shore-viaduct: url("library-shore.svg#night-viaduct");
+  --shore-peaks: url("library-shore.svg#night-peaks");
+  --shore-sails: url("library-shore.svg#night-sails");
+  --shore-cabin: url("library-shore.svg#night-cabin");
+  --shore-balloons: url("library-shore.svg#night-balloons");
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 24%);
   --shadow-md: 0 2px 4px rgb(0 0 0 / 30%), 0 18px 40px -18px rgb(0 0 0 / 70%);
   --shadow-pill: 0 22px 55px -10px rgb(0 0 0 / 65%), 0 6px 18px rgb(0 0 0 / 40%);

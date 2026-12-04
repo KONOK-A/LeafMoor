@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" fill="none">
   <title>LeafMoor</title>
-  <!-- The same shoreline at dusk and by moonlight. The fragment follows the extension theme. -->
+  <!-- The unqualified view is the original paper boat. Named plates share its inks and paper grain. -->
   <style>
     svg {
       --sky: #fff6e8; --glow: #ffd7ad; --light: #ff9f32; --halo: #fff3be;
@@ -8,14 +8,16 @@
       --bank: #483e38; --near: #302f2e; --water: #ffb979; --deep: #d88964;
       --glint: #fff0c9; --cloud: #fff9f0;
     }
-    svg:has(#night:target) {
+    svg:has([id^="night"]:target) {
       --sky: #232727; --glow: #756159; --light: #ffe4ab; --halo: #ffc892;
       --far: #aa7961; --ridge: #805f4f; --haze: #624d44; --woods: #403b38;
       --bank: #282c2c; --near: #161b1b; --water: #806352; --deep: #493f38;
       --glint: #ffd093; --cloud: #b3a295;
     }
-    .stars, #night:target ~ .scene .birds { display: none }
-    #night:target ~ .scene .stars { display: inline }
+    .stars, svg:has([id^="night"]:target) .birds { display: none }
+    svg:has([id^="night"]:target) .stars { display: inline }
+    .plate, .scene:has(:target) > .lake { display: none }
+    .plate:target, .moon:target + .plate { display: inline }
   </style>
   <defs>
     <linearGradient id="mist">
@@ -62,71 +64,419 @@
       <path stroke="#fff" stroke-opacity=".11" d="M2 4h1m6 8h2m4-10h1m4 15h2M3 16h1m16-9h1"/>
       <path stroke="#433122" stroke-opacity=".08" d="M6 7h1m4 10h1m6-6h2M2 13h1m5-11h2m4 4h1"/>
     </pattern>
-  </defs>
-  <g id="night"/>
-  <g class="scene" mask="url(#edge)">
-    <path fill="url(#sky)" d="M0 0h1200v148H0z"/>
-    <ellipse cx="797" cy="106" rx="265" ry="156" fill="url(#halo)" opacity=".48"/>
-    <circle cx="797" cy="86" r="48" fill="var(--light)"/>
-    <g fill="var(--cloud)" opacity=".83">
-      <path d="m185 71 132-3 13-4 44 1 8 3 63 3Zm391-22 91-2 9-3 33 2 21 4Zm243 22 45-3 17-4 43 1 7 3 73 3ZM441 93l93-4 77 4Z"/>
-      <path d="M686 80h79v2h-79zm-29 5h52v1h-52zm185-32h64v2h-64zm98-14h89v2h-89zm-555 16h34v2h-34z"/>
-    </g>
-    <g class="birds" fill="var(--woods)">
-      <use href="#bird" transform="translate(583 31) rotate(-8)"/>
-      <use href="#bird" transform="translate(551 46) scale(.62)"/>
-      <use href="#bird" transform="translate(618 39) rotate(9) scale(.46)"/>
-      <use href="#bird" transform="translate(712 105) scale(.33)"/>
-    </g>
-    <g class="stars" fill="#ffe9c1">
+    <g id="constellation" fill="#ffe9c1">
       <path d="m599 17 1.5 5.5L606 24l-5.5 1.5L599 31l-1.5-5.5L592 24l5.5-1.5ZM913 19l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>
       <circle cx="459" cy="34" r="1.6"/><circle cx="537" cy="58" r="1.1"/><circle cx="685" cy="15" r="1.5"/>
       <circle cx="731" cy="42" r="1"/><circle cx="879" cy="36" r="1.6"/><circle cx="993" cy="13" r="1.8"/>
       <circle cx="1050" cy="33" r="1.1"/><circle cx="488" cy="16" r="1"/><circle cx="568" cy="29" r="1"/>
     </g>
-    <!-- Distant ridges and their sunlit faces. -->
-    <path fill="var(--far)" d="M0 76 115 81 197 58 271 91 332 84 389 95 425 87 457 92 488 78 514 79 524 72 602 110 653 98 688 106 704 103 735 112 772 116 824 96 845 99 890 78 916 80 974 45 996 49 1022 39 1074 46 1200 12v138H0Z"/>
-    <path fill="var(--glint)" opacity=".5" d="m524 72-16 18 16-7 7 2 11-2 20 9Zm450-27-34 30 31-16 9 2 16-12Z"/>
-    <path fill="url(#cuts)" d="m524 72 20 39 58-1Zm450-27 46 46 45-45-43-7-26 10z"/>
-    <path fill="var(--ridge)" d="m0 93 169-41 51 14 44 27 37-3 11 6 32 1 50 15 57-16 27 6 26-4 77 24 24-5 57 5 43 10 56-4 91-22 21 2 71-25 29 1 76-19 109-54 42 8v134H0Z"/>
-    <path fill="var(--haze)" d="m0 67 134-11 81 19 73 34 59-5 76 13 24-3 105 17 35-2 112 14 129-18 27-8 21 1 33-10 48-2 53-24 42-5 99-47 49 6v115H0Z"/>
-    <path fill="var(--woods)" d="M0 151 173 143l72-15 49 4 40-7 34-3 97 13 95 9h263l63-19 40-3 59-17 63-6 80-35 72-3v92H0Z"/>
-    <path fill="url(#fog)" d="M0 112h1200v32H0z"/>
-    <path stroke="var(--sky)" opacity=".68" stroke-linecap="round" stroke-width="2" d="M433 123h70m12 1h34m87 12h105m13-3h37m-177 6h64m198-19h58"/>
-    <g fill="var(--woods)">
-      <use href="#forest" transform="translate(861 116) rotate(-9) scale(.19)"/>
-      <use href="#forest" transform="translate(897 110) rotate(-11) scale(.24)"/>
-      <use href="#forest" transform="translate(942 95) rotate(-10) scale(.33)"/>
-      <use href="#forest" transform="translate(1009 83) rotate(-12) scale(.39)"/>
-      <use href="#forest" transform="translate(353 112) rotate(8) scale(.22)"/>
+    <!-- Shared woodcut marks. Each plate sets its own horizon, light and silhouettes. -->
+    <g id="daylight">
+      <ellipse rx="250" ry="158" fill="url(#halo)" opacity=".54"/>
+      <circle r="44" fill="var(--light)"/>
     </g>
-    <path fill="url(#water)" d="M0 144h1200v76H0z"/>
-    <path fill="url(#wake)" opacity=".78" d="M760 144h78l-27 6 38 4-23 3 27 8-43 4 55 7-33 7 59 18-148 19 38-17-48-6 43-9-24-3 22-9-31-5 36-7-27-5 24-7Z"/>
-    <path stroke="var(--glint)" stroke-width="2" d="M643 148h100m-67 6h41m24 1h72m-34 5h52m-120 4h48m-78 9h42m44-2h55m-17 9h54m-126 4h64m-96 8h52m25 6h93m-53 11h45m-217-22h30m215-32h41m-357 3h68m-118 10h34m-108 26h68m137 18h60m168-35h55"/>
-    <path fill="var(--bank)" d="m0 145 222-11 56-7 47 10 32 5 77 8-127 4 41 3-348 3Zm1200-92-54 29-36 31-55 26-21 17-42 15-90 17 74 4-51 8 134 5-41 14 182 18Z"/>
-    <g fill="var(--bank)">
-      <use href="#forest" transform="translate(300 111) rotate(14) scale(.34)"/>
-      <use href="#forest" transform="translate(947 129) rotate(-11) scale(.27)"/>
-      <use href="#forest" transform="translate(993 109) rotate(-19) scale(.45)"/>
-      <use href="#forest" transform="translate(1077 65) rotate(-24) scale(.76)"/>
+    <g id="flock" fill="var(--woods)">
+      <use href="#bird" transform="rotate(-10) scale(.86)"/>
+      <use href="#bird" transform="translate(-28 14) rotate(12) scale(.48)"/>
+      <use href="#bird" transform="translate(43 9) rotate(-4) scale(.57)"/>
     </g>
-    <path stroke="var(--woods)" opacity=".42" stroke-linecap="round" stroke-width="1.5" d="M580 149h46m-20 7h27m-190 9h29m143 6h51m-24 11h38m-49 8h22m24 14h37m-215 6h24m368-53h26m-67 7h52m-23 6h42m-124 13h58m-30 8h19m-41 14h42m-206-41h26m45 18h24m-10 16h43"/>
-    <!-- A folded paper boat in the three colours of the mark. -->
-    <path fill="var(--woods)" opacity=".45" d="m486 191 133-2-36 4 16 4-71-1 14-3Zm38 10h43v2h-43zm30 6h26v2h-26z"/>
-    <path fill="#ffe7ac" d="m507 166 42 9 19-42 12 40 30-13-25 30h-54Z"/>
-    <path fill="#ffb433" d="m536 179 32-46-9 47Z"/>
-    <path fill="#ef592c" d="m568 133 12 42-21 7Z"/>
-    <path fill="#45352e" d="m507 166 51 13 52-19-25 30h-54Z"/>
-    <path fill="#ff7040" d="m610 160-25 30h-54Z"/>
-    <path fill="#b74423" d="m558 179 27 11h-54Z"/>
-    <path stroke="var(--glint)" stroke-width="2" d="M249 166h83m12 9h72m-31 8h48m-122 16h97m-12 10h55M453 183h49m92 2h42m-139 13h24m52 6h38"/>
-    <g fill="var(--near)">
-      <path d="m1200 95-49 23-21 29-61 19 15 5-87 13 45 5-108 11 71 7-27 3-92 10h314Z"/>
-      <use href="#forest" transform="translate(1035 154) rotate(-15) scale(.45)"/>
-      <use href="#grove" transform="translate(1094 103) scale(.98)"/>
-      <use href="#grove" transform="translate(1138 12) scale(1.95)"/>
-      <use href="#grove" transform="translate(1019 168) scale(.4)"/>
+    <path id="cirrus" fill="var(--cloud)" opacity=".78" d="M0 0l63-3 12-5 25 2 8 3 63 3Zm32 6h48v1H32zm60 0h13v1H92z"/>
+    <g id="ripples" fill="none" stroke-linecap="round">
+      <path stroke="var(--glint)" stroke-width="2" d="M0 2h54m11 0h18M48 9h69m-15 8h42M5 24h22m9 0h45m-20 10h32m38-5h26m-88 20h63m-98-7h18m66 16h20M1 54h24"/>
+      <path stroke="var(--woods)" opacity=".45" stroke-width="1.5" d="M18 12h20m47 2h10m-81 21h29m53 5h44m-99 12h17m39-31h14"/>
+    </g>
+    <g id="sunpath">
+      <path fill="url(#wake)" d="M-31 0h65L16 5l28 4-35 5 43 5-21 5 30 8-47 5 30 8-23 5 67 14-152 23 29-19-30-7 39-10-26-8 40-5-43-9 31-7-18-5 27-5-26-7Z"/>
+      <path stroke="var(--glint)" stroke-width="2" d="M-40 4h62m6 0h20m-80 8h62m-51 6h33m-13 8h42m-105 8h68m6 0h25m-48 10h65m-88 11h52m20 13h44"/>
+    </g>
+    <linearGradient id="beam">
+      <stop stop-color="#ffda83" stop-opacity="0"/><stop offset="1" stop-color="#ffe6a0" stop-opacity=".62"/>
+    </linearGradient>
+    <g id="cottage">
+      <!-- Lit gable, shaded side wall and a narrow overhanging roof. -->
+      <path fill="var(--woods)" d="M0 0v-27l23-23 45 21V0Z"/>
+      <path fill="#ffc277" d="M0 0v-28l22-22 21 24V0Z"/>
+      <path fill="var(--bank)" d="M43-27h27V0H43zM8 0v-17h9V0zM51-40v-17h6v20Z"/>
+      <path fill="#e55329" d="M-6-25l27-29h32l24 29H41L21-47 1-25Z"/>
+      <path fill="#ff9947" d="M21-54h32l4 5H27l-6 2-21 22h-6Z"/>
+      <path fill="var(--near)" d="M21-48 2-25h-6l25-27 22 25h33v4H40Z"/>
+      <path fill="var(--woods)" d="M22-19h14v13H22zM18-33h7v7h-7z"/>
+      <path fill="#ffe3a1" d="M24-17h10v9H24zM50-16h6v9h-6zm10 0h6v9h-6zM19-32h5v5h-5z"/>
+      <path stroke="var(--woods)" d="M29-17v10m-6-6h12M2-4h5m11 0h23M6-20h9m11-5h6"/>
+    </g>
+    <g id="sail">
+      <path fill="var(--near)" d="M-32-7h67L23 3h-43z"/>
+      <path fill="#e9562c" d="M-26-10 5-70 4-10Z"/>
+      <path fill="#ffad45" d="M-26-10 5-70-5-10Z"/>
+      <path fill="#fff0cb" d="M9-57 30-10H9Z"/>
+      <path stroke="var(--bank)" stroke-width="1.6" d="M7-75v69"/>
+      <path fill="#e64e20" d="M6-74v7l-14-4Z"/>
+      <path fill="var(--woods)" opacity=".55" d="M-24 8h48L8 12l14 3-31 3 10 4-13 1 5-6-14-2 18-4Z"/>
+    </g>
+    <path id="arch" fill-rule="evenodd" d="M0 0h78v108H66V46a27 27 0 0 0-54 0v62H0Z"/>
+    <g id="coach">
+      <path fill="var(--near)" d="M0-15h57V0H0zM-2-18h61v4H-2Z"/>
+      <path fill="#ce4726" d="M1-13h55v10H1Z"/>
+      <path stroke="#ffda91" stroke-width="5" stroke-dasharray="5 3" d="M3-9h52"/>
+      <path stroke="var(--near)" stroke-width="3" d="M-2-2h61"/>
+    </g>
+    <g id="balloon">
+      <path fill="#ef592c" d="M-37 0a37 37 0 0 1 74 0c0 25-25 42-30 56H-7C-13 42-37 25-37 0Z"/>
+      <path fill="#ffb039" d="M0-37C-38-31-31 11-4 55h-3C-16 36-37 25-37 0a37 37 0 0 1 37-37Z"/>
+      <path fill="#ffdf8c" d="M0-37C-18-24-13 15-2 55h5C13 12 16-23 0-37Z"/>
+      <path fill="#a93722" d="M0-37C30-29 29 6 6 55h1c5-14 30-31 30-55a37 37 0 0 0-37-37Z"/>
+      <path fill="url(#cuts)" d="M37 0C37 25 12 42 7 56H0L27-23Z"/>
+      <path stroke="var(--bank)" stroke-width="1.4" d="M-7 55l3 9m11-9-3 9"/>
+      <path fill="var(--near)" d="M-6 63H6l-2 8h-8Zm-2-10H8l-1 4H-7Z"/>
+    </g>
+  </defs>
+  <g id="night"/>
+  <g class="scene" mask="url(#edge)">
+    <g class="lake">
+      <path fill="url(#sky)" d="M0 0h1200v148H0z"/>
+      <ellipse cx="797" cy="106" rx="265" ry="156" fill="url(#halo)" opacity=".48"/>
+      <circle cx="797" cy="86" r="48" fill="var(--light)"/>
+      <g fill="var(--cloud)" opacity=".83">
+        <path d="m185 71 132-3 13-4 44 1 8 3 63 3Zm391-22 91-2 9-3 33 2 21 4Zm243 22 45-3 17-4 43 1 7 3 73 3ZM441 93l93-4 77 4Z"/>
+        <path d="M686 80h79v2h-79zm-29 5h52v1h-52zm185-32h64v2h-64zm98-14h89v2h-89zm-555 16h34v2h-34z"/>
+      </g>
+      <g class="birds" fill="var(--woods)">
+        <use href="#bird" transform="translate(583 31) rotate(-8)"/>
+        <use href="#bird" transform="translate(551 46) scale(.62)"/>
+        <use href="#bird" transform="translate(618 39) rotate(9) scale(.46)"/>
+        <use href="#bird" transform="translate(712 105) scale(.33)"/>
+      </g>
+      <g class="stars"><use href="#constellation"/></g>
+      <!-- Distant ridges and their sunlit faces. -->
+      <path fill="var(--far)" d="M0 76 115 81 197 58 271 91 332 84 389 95 425 87 457 92 488 78 514 79 524 72 602 110 653 98 688 106 704 103 735 112 772 116 824 96 845 99 890 78 916 80 974 45 996 49 1022 39 1074 46 1200 12v138H0Z"/>
+      <path fill="var(--glint)" opacity=".5" d="m524 72-16 18 16-7 7 2 11-2 20 9Zm450-27-34 30 31-16 9 2 16-12Z"/>
+      <path fill="url(#cuts)" d="m524 72 20 39 58-1Zm450-27 46 46 45-45-43-7-26 10z"/>
+      <path fill="var(--ridge)" d="m0 93 169-41 51 14 44 27 37-3 11 6 32 1 50 15 57-16 27 6 26-4 77 24 24-5 57 5 43 10 56-4 91-22 21 2 71-25 29 1 76-19 109-54 42 8v134H0Z"/>
+      <path fill="var(--haze)" d="m0 67 134-11 81 19 73 34 59-5 76 13 24-3 105 17 35-2 112 14 129-18 27-8 21 1 33-10 48-2 53-24 42-5 99-47 49 6v115H0Z"/>
+      <path fill="var(--woods)" d="M0 151 173 143l72-15 49 4 40-7 34-3 97 13 95 9h263l63-19 40-3 59-17 63-6 80-35 72-3v92H0Z"/>
+      <path fill="url(#fog)" d="M0 112h1200v32H0z"/>
+      <path stroke="var(--sky)" opacity=".68" stroke-linecap="round" stroke-width="2" d="M433 123h70m12 1h34m87 12h105m13-3h37m-177 6h64m198-19h58"/>
+      <g fill="var(--woods)">
+        <use href="#forest" transform="translate(861 116) rotate(-9) scale(.19)"/>
+        <use href="#forest" transform="translate(897 110) rotate(-11) scale(.24)"/>
+        <use href="#forest" transform="translate(942 95) rotate(-10) scale(.33)"/>
+        <use href="#forest" transform="translate(1009 83) rotate(-12) scale(.39)"/>
+        <use href="#forest" transform="translate(353 112) rotate(8) scale(.22)"/>
+      </g>
+      <path fill="url(#water)" d="M0 144h1200v76H0z"/>
+      <path fill="url(#wake)" opacity=".78" d="M760 144h78l-27 6 38 4-23 3 27 8-43 4 55 7-33 7 59 18-148 19 38-17-48-6 43-9-24-3 22-9-31-5 36-7-27-5 24-7Z"/>
+      <path stroke="var(--glint)" stroke-width="2" d="M643 148h100m-67 6h41m24 1h72m-34 5h52m-120 4h48m-78 9h42m44-2h55m-17 9h54m-126 4h64m-96 8h52m25 6h93m-53 11h45m-217-22h30m215-32h41m-357 3h68m-118 10h34m-108 26h68m137 18h60m168-35h55"/>
+      <path fill="var(--bank)" d="m0 145 222-11 56-7 47 10 32 5 77 8-127 4 41 3-348 3Zm1200-92-54 29-36 31-55 26-21 17-42 15-90 17 74 4-51 8 134 5-41 14 182 18Z"/>
+      <g fill="var(--bank)">
+        <use href="#forest" transform="translate(300 111) rotate(14) scale(.34)"/>
+        <use href="#forest" transform="translate(947 129) rotate(-11) scale(.27)"/>
+        <use href="#forest" transform="translate(993 109) rotate(-19) scale(.45)"/>
+        <use href="#forest" transform="translate(1077 65) rotate(-24) scale(.76)"/>
+      </g>
+      <path stroke="var(--woods)" opacity=".42" stroke-linecap="round" stroke-width="1.5" d="M580 149h46m-20 7h27m-190 9h29m143 6h51m-24 11h38m-49 8h22m24 14h37m-215 6h24m368-53h26m-67 7h52m-23 6h42m-124 13h58m-30 8h19m-41 14h42m-206-41h26m45 18h24m-10 16h43"/>
+      <!-- A folded paper boat in the three colours of the mark. -->
+      <path fill="var(--woods)" opacity=".45" d="m486 191 133-2-36 4 16 4-71-1 14-3Zm38 10h43v2h-43zm30 6h26v2h-26z"/>
+      <path fill="#ffe7ac" d="m507 166 42 9 19-42 12 40 30-13-25 30h-54Z"/>
+      <path fill="#ffb433" d="m536 179 32-46-9 47Z"/>
+      <path fill="#ef592c" d="m568 133 12 42-21 7Z"/>
+      <path fill="#45352e" d="m507 166 51 13 52-19-25 30h-54Z"/>
+      <path fill="#ff7040" d="m610 160-25 30h-54Z"/>
+      <path fill="#b74423" d="m558 179 27 11h-54Z"/>
+      <path stroke="var(--glint)" stroke-width="2" d="M249 166h83m12 9h72m-31 8h48m-122 16h97m-12 10h55M453 183h49m92 2h42m-139 13h24m52 6h38"/>
+      <g fill="var(--near)">
+        <path d="m1200 95-49 23-21 29-61 19 15 5-87 13 45 5-108 11 71 7-27 3-92 10h314Z"/>
+        <use href="#forest" transform="translate(1035 154) rotate(-15) scale(.45)"/>
+        <use href="#grove" transform="translate(1094 103) scale(.98)"/>
+        <use href="#grove" transform="translate(1138 12) scale(1.95)"/>
+        <use href="#grove" transform="translate(1019 168) scale(.4)"/>
 
+      </g>
+    </g>
+
+    <g class="moon" id="night-beacon"/>
+    <g class="plate" id="beacon">
+      <!-- Headland. A striped light above the breakers. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(680 102) scale(1.08)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(759 45) scale(0.83)"/></g>
+      <use href="#cirrus" transform="translate(478 59) scale(1.12)"/>
+      <use href="#cirrus" transform="translate(692 89) scale(0.86)"/>
+      <use href="#cirrus" transform="translate(991 49) scale(0.84)"/>
+      <path fill="var(--far)" d="M0 83 160 52 241 99 324 92 403 115 442 108 470 116 512 119 578 146H0Z"/>
+      <path fill="var(--ridge)" d="M0 88 120 72 229 119 282 106 315 118 387 126 447 144H0Zm732 55 48-15 35-4 53-24 42 9 74-27 18 3 53-28 42 7 103-48v132Z"/>
+      <path fill="var(--haze)" d="M0 114 221 104 291 129 338 128 383 143H0Zm781 30 83-21 62-4 82-22 34 2 76-31 82-10v89Z"/>
+      <path fill="url(#fog)" d="M0 106h1200v40H0z"/>
+      <path fill="url(#water)" d="M0 143h1200v77H0z"/>
+      <use href="#sunpath" transform="translate(680 143)"/>
+      <use href="#ripples" transform="translate(390 151) scale(0.85)"/>
+      <use href="#ripples" transform="translate(947 152) scale(1.13)"/>
+      <use href="#ripples" transform="translate(540 153) scale(1.05)"/>
+      <path fill="var(--woods)" d="M0 132 223 126 329 146 258 149 313 154H0Zm698 31 60-12 28-28 67-11 35-9 31 6 45-12 42 9 114-34 80-19v139Z"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(985 71) rotate(-6) scale(0.32)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(1049 48) rotate(-8) scale(0.44)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(1140 7) rotate(-11) scale(0.86)"/>
+      <path fill="var(--bank)" d="M735 161 791 132 818 124 884 113 924 119 1032 98 1200 67v131L924 175Z"/>
+      <path fill="var(--ridge)" d="M716 164 772 145 793 125 834 119 811 130 798 147 772 152 761 164Zm89-3 26-28 19-5-16 24Zm71-23 14-14 24 1Z"/>
+      <path fill="url(#cuts)" d="M772 145 793 125 834 119 811 144 761 164Zm38 20 42-38-16 33Z"/>
+      <g class="stars">
+        <path fill="url(#beam)" d="M872 34 529 0v62l343-21Z"/>
+        <circle cx="874" cy="38" r="40" fill="url(#halo)" opacity=".42"/>
+      </g>
+      <!-- Lantern, gallery, tapered tower, keeper’s roof and rail fence. -->
+      <path fill="#ffefc9" d="M855 115 863 45h23l8 68Z"/>
+      <path fill="#e85529" d="M861 61h27l2 17h-31Zm-4 35h35l2 17-39 2Z"/>
+      <path fill="var(--woods)" opacity="0.58" d="M877 45h9l8 68-18 1Z"/>
+      <path fill="var(--near)" d="M858 46h34l-5 6h-25Zm5-16h23v16h-23Zm-5 1 16-11 17 11Zm14 65h6v17h-6Zm1-37h3v6h-3Zm0 22h3v6h-3Z"/>
+      <path fill="#f25c26" d="m858 31 16-11 5 11Z"/>
+      <path fill="#ffda73" d="M866 33h5v10h-5zm7 0h6v10h-6zm8 0h3v10h-3z"/>
+      <path stroke="var(--near)" stroke-width="1.4" d="M874 15v7m-16 24v-6h33v6m-29-6v6m25-6v6"/>
+      <use href="#cottage" transform="translate(908 112) scale(0.56)"/>
+      <path stroke="var(--bank)" stroke-width="1.6" d="M799 120l55-8m-47 1v7m14-9v7m14-9v7m14-9v7m94-7 44-4m-34-2v7m13-8v7m13-8v7"/>
+      <path fill="var(--near)" d="M1200 67 1113 101 1050 108 991 143 953 154 865 168 937 175 908 180 1011 185 922 196 978 200 840 220H1200ZM744 173l19-7 28 8Zm-30 8 13-4 18 5Zm81-9 14-5 13 5Z"/>
+      <use href="#forest" fill="var(--near)" transform="translate(1024 85) rotate(-13) scale(0.65)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1118 44) rotate(-16) scale(1.17)"/>
+      <path stroke="var(--glint)" stroke-width="2" d="M698 169h43m51 7h52m-31 3h85m-115 8h46m9 0h20m-135 11h61m10 5h51m-43 4h80m-298-72h64m15 0h24"/>
+      <path fill="var(--cloud)" opacity="0.9" d="m767 160 13-6-3 5 17 4-40 1Zm91 9 22-9-6 6 14-1 12 5Z"/>
+    </g>
+
+    <g class="moon" id="night-viaduct"/>
+    <g class="plate" id="viaduct">
+      <!-- A mountain railway crossing the gorge. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(726 74) scale(1.04)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(592 32) scale(0.7)"/></g>
+      <use href="#cirrus" transform="translate(418 59)"/>
+      <use href="#cirrus" transform="translate(987 32) scale(0.78)"/>
+      <path fill="var(--far)" d="M0 70 127 37 238 90 319 48 339 57 394 42 474 85 510 78 605 110 648 104 742 126 808 108 839 111 928 73 955 82 1030 45 1094 51 1200 9v211H0Z"/>
+      <path fill="url(#cuts)" d="M394 42 474 85 433 88Zm534 31 27 9 22 22-76 4Z"/>
+      <path fill="var(--ridge)" d="M0 50 179 73 235 119 323 75 393 68 484 101 551 103 628 129 724 143 864 119 953 104 1025 69 1073 70 1200 17v203H0Z"/>
+      <path fill="var(--haze)" d="M0 93 185 86 341 100 431 88 525 128 608 136 702 154 782 153 874 137 964 117 1200 62v158H0Z"/>
+      <path fill="url(#fog)" d="M0 90h1200v95H0Z"/>
+      <path fill="var(--woods)" d="M0 98 295 104 433 127 576 154 656 179 780 178 865 157 1200 62v158H0Z"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(395 91) rotate(12) scale(0.45)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(497 120) rotate(12) scale(0.35)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(858 135) rotate(-14) scale(0.28)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(909 108) rotate(-16) scale(0.37)"/>
+      <path fill="var(--water)" d="M591 220 700 196 662 188 745 174 693 187 760 196 680 220Z"/>
+      <path stroke="var(--glint)" stroke-width="1.6" d="M695 201h25m-76 12h46m-27-5h39m3-26h15"/>
+      <!-- Masonry is built from repeated open arches, with a sunlit rim. -->
+      <use href="#arch" fill="var(--bank)" transform="translate(471 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(549 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(627 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(705 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(783 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(861 119)"/>
+      <use href="#arch" fill="var(--bank)" transform="translate(939 119)"/>
+      <path fill="var(--haze)" d="M483 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M561 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M639 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M717 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M795 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M873 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--haze)" d="M951 220v-55a27 27 0 0 1 42-22 28 28 0 0 0-37 26v51Z"/>
+      <path fill="var(--near)" d="M454 111h572v10H454z"/>
+      <path stroke="var(--ridge)" stroke-width="2" d="M469 122h550"/>
+      <path stroke="var(--woods)" stroke-width="1" d="M480 106h527m-527 1v4m520-4v4"/>
+      <use href="#coach" transform="translate(628 111)"/>
+      <use href="#coach" transform="translate(690 111)"/>
+      <use href="#coach" transform="translate(752 111)"/>
+      <path stroke="var(--ridge)" stroke-width="1.4" stroke-dasharray="4 3" opacity=".7" d="M550 126h390M569 133h352"/>
+      <path fill="var(--near)" d="M813 111V84h24v9h28V81h-3v-4h13v4h-3v12l6 5v8l7 5Zm-4-30h31v4h-31Zm32 13v-5h8v5Z"/>
+      <path fill="#ef592c" d="M814 100h58v5h-58z"/>
+      <path fill="#ffda91" d="M818 87h6v9h-6zm9 0h6v9h-6zm49 10 6 2-6 3Z"/>
+      <path stroke="var(--woods)" stroke-width="3" d="M817 108h55"/>
+      <path stroke="var(--near)" stroke-width="5" d="M821 109h48"/>
+      <path fill="var(--far)" opacity=".58" d="M869 75Q855 64 840 72L797 60 763 56 728 48 772 49 817 57 853 62Z"/>
+      <path fill="var(--cloud)" opacity="0.92" d="M869 74Q859 65 842 69Q829 68 825 63Q813 65 807 59Q792 61 782 55Q768 59 750 51Q737 55 723 50L661 45 701 44Q721 35 740 42Q756 38 773 46Q792 42 806 52Q824 50 830 57Q861 57 869 74Z"/>
+      <path stroke="var(--cloud)" stroke-width="1.8" d="M619 44h60m-34 7h47m-118-11h29m128 18h34m22 6h17"/>
+      <path fill="var(--bank)" d="M0 113 372 91 470 120 532 125 553 156 610 174 656 202 582 220H0Zm762 109 129-51 38-29 39-23 61-13 171-82v196Z"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(338 39) rotate(11) scale(0.84)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(479 94) rotate(15) scale(0.39)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(945 81) rotate(-14) scale(0.49)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(1045 39) rotate(-20) scale(0.88)"/>
+      <path fill="var(--near)" d="M0 117 324 136 413 148 479 175 507 176 549 204 614 220H0Zm782 103 109-21 45-26 83-22 67-36 114-30v135Z"/>
+      <use href="#forest" fill="var(--near)" transform="translate(286 64) rotate(15) scale(1.28)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(452 145) rotate(22) scale(0.45)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(884 157) rotate(-15) scale(0.43)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(966 91) rotate(-17) scale(0.94)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1085 12) rotate(-10) scale(1.65)"/>
+      <path fill="url(#cuts)" d="M516 144 551 156 610 174 574 176Zm418 12 44-24-22 32-53 20Z"/>
+    </g>
+
+    <g class="moon" id="night-peaks"/>
+    <g class="plate" id="peaks">
+      <!-- High pass. A pair of deer below the snow line. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(629 78) scale(0.93)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(968 40) scale(0.78)"/></g>
+      <use href="#cirrus" transform="translate(421 45) scale(0.91)"/>
+      <use href="#cirrus" transform="translate(639 69) scale(0.73)"/>
+      <use href="#cirrus" transform="translate(998 70) scale(0.88)"/>
+      <path fill="var(--far)" d="M0 87 109 49 230 106 350 74 395 90 485 35 515 58 529 56 603 119 642 108 671 113 707 80 729 88 798 42 814 47 847 13 895 59 904 57 962 103 986 100 1047 66 1061 69 1106 39 1200 95v125H0Z"/>
+      <path fill="var(--ridge)" d="M0 113 172 91 258 128 405 97 485 35 462 80 500 60 535 109 564 102 608 132 701 103 728 93 798 42 779 87 847 13 816 100 859 74 904 112 960 123 1040 91 1106 39 1087 83 1200 68v152H0Z"/>
+      <path fill="var(--haze)" d="M847 13 895 59 904 57 971 112 940 105 953 119 864 81 891 119 838 83 846 61 823 80Zm-362 22 40 44-24-13 21 37-43-43Z"/>
+      <path fill="url(#cuts)" d="M847 13 823 80 838 83 877 122 795 104Zm48 46 9-2 67 55-54-21ZM485 35 462 82 417 111Zm621 4-32 79-72 11Z"/>
+      <path fill="var(--glint)" d="M847 13 871 37 858 33 862 49 849 40 835 55 839 36 812 67 819 51 795 65 779 87 798 42 814 47ZM485 35 514 58 529 56 550 77 521 65 503 73 495 51 470 69 476 54 446 70Zm621 4 26 15-17-3-14 16 1-13-34 24Z"/>
+      <path fill="var(--woods)" d="M0 111 248 89 355 124 409 115 444 124 514 116 637 145 728 127 786 116 830 126 884 107 978 133 1110 86 1200 76v144H0Z"/>
+      <path fill="url(#fog)" d="M0 94h1200v72H0Z"/>
+      <path stroke="var(--cloud)" stroke-width="2" opacity="0.74" d="M378 108h109m11 0h27m108 17h78m-4-6h64m184-8h86m-44 5h81"/>
+      <path fill="var(--water)" d="M0 157 426 145 578 161 762 149 952 161 1200 142v78H0Z"/>
+      <path fill="var(--glint)" opacity="0.8" d="M0 155 427 145 616 160 490 153 558 165 779 149 894 159 773 156 671 170 745 176 541 203 624 184 565 172 395 188 512 166 0 175Z"/>
+      <path fill="var(--bank)" d="M0 126 366 139 442 164 513 177 473 183 578 207 613 220H0Zm631 94 97-42 67-8 50-11 93 3 80-28 182-34v120Z"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(318 88) rotate(15) scale(0.64)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(426 142) rotate(8) scale(0.31)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(932 139) rotate(-14) scale(0.29)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(991 101) rotate(-11) scale(0.6)"/>
+      <path fill="var(--glint)" d="M620 220 720 178 794 168 845 158 898 161 799 175 828 178 709 192Zm293-51 49-11 41-3-62 14Z"/>
+      <path fill="var(--near)" d="M0 168 352 180 428 201 488 202 530 220H0Zm705 52 112-13 78-25 43 2 83-18 79-32 100-7v93Z"/>
+      <use href="#forest" fill="var(--near)" transform="translate(270 85) rotate(12) scale(1.27)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(891 154) rotate(-6) scale(0.38)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(953 115) rotate(-12) scale(0.74)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1077 46) rotate(-14) scale(1.77)"/>
+      <!-- Long shadows along the snow under the stag and yearling. -->
+      <path fill="var(--bank)" d="m774 171 54-8 47-5 33 4-71 5-43 6Z"/>
+      <path fill="var(--glint)" d="m738 176 48-7 39-5 55-6-38 7-33 5 24 2-44 2Z"/>
+      <path fill="var(--woods)" d="m779 170 14-2 29 2-18 2Zm36-6 17-1 25 4-31-1Zm34-5 27-1 20 4-35-1Z"/>
+      <!-- Stag and yearling. -->
+      <path fill="var(--near)" d="M781 171 778 153 781 144 772 139 772 134 783 137 791 130 796 134 790 140 799 146 824 143 831 141 829 146 828 153 833 164 830 165 822 154 818 165 816 165 818 153 798 154 796 169 793 169 793 155 787 152 784 171ZM851 160 852 147 846 142 840 141 840 138 847 138 852 134 852 141 858 147 873 146 876 144 874 150 877 160 874 160 870 152 863 152 858 160 856 160 857 151 854 150 853 160Z"/>
+      <path stroke="var(--near)" stroke-width="1.8" d="M785 136l-4-10-8-5-3-7m11 12-1-9 3-6m-3 7-5-7m12 23 4-11 7-5 3-8m-10 13-1-9 3-7m-3 9-4-5"/>
+      <path stroke="var(--glint)" stroke-width="1.8" d="M567 178h28m14 17h38m23-19h21"/>
+    </g>
+
+    <g class="moon" id="night-sails"/>
+    <g class="plate" id="sails">
+      <!-- The strait. Open water and two late sails under a wind-shaped pine. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(891 85) scale(1.17)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(710 49) scale(0.95)"/></g>
+      <use href="#cirrus" transform="translate(495 67) scale(1.1)"/>
+      <use href="#cirrus" transform="translate(901 61) scale(0.88)"/>
+      <path fill="var(--far)" d="M0 75 144 49 234 82 300 69 334 74 368 94 401 93 446 115 526 122 573 137H0Zm597 63 68-22 42-2 57 17 33-7 29 2 32-5 44 10 63-24 25 1 47-19 25-1 76-49 62 24v75Z"/>
+      <path fill="url(#cuts)" d="M300 69 368 94 446 115 375 108Zm738 20 100-50-54 63Z"/>
+      <path fill="var(--ridge)" d="M0 96 202 76 320 114 373 109 472 133H0Zm811 41 96-5 49-19 22 3 37-9 82 1 103-50v79Z"/>
+      <path fill="var(--haze)" d="M0 97 204 99 298 126 364 126 413 138H0Zm912 40 111-25 84 11 93-34v52Z"/>
+      <path fill="url(#fog)" d="M0 90h1200v51H0Z"/>
+      <path fill="url(#water)" d="M0 136h1200v84H0z"/>
+      <use href="#sunpath" transform="translate(891 136)"/>
+      <use href="#ripples" transform="translate(390 144) scale(0.85)"/>
+      <use href="#ripples" transform="translate(947 145) scale(1.13)"/>
+      <path fill="var(--woods)" d="M0 124 220 119 261 136 352 142H0Zm442 21 34-10 22 1 14-5 41 9 27 5Zm503 0 29-9 37-5 60 14Z"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(467 124) rotate(-3) scale(0.13)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(485 114) rotate(7) scale(0.25)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(971 123) rotate(-6) scale(0.16)"/>
+      <use href="#ripples" transform="translate(569 148) scale(0.87)"/>
+      <use href="#sail" transform="translate(630 159) scale(0.48)"/>
+      <use href="#sail" transform="translate(787 179) scale(1.22)"/>
+      <path stroke="var(--glint)" stroke-width="2.1" d="M687 187h60m-25 6h54m34-5h57m-54 5h22m-107 14h32m13-4h66M520 150h66m307-92h74"/>
+      <path fill="var(--bank)" d="M0 141 273 145 337 159 386 163 333 167 446 180 359 185 529 220H0Zm947 25 82-24 46-3 63-26 62-13v120H914l121-35-54-3 74-12Z"/>
+      <path fill="var(--ridge)" d="M976 161 1028 144 1072 140 1051 150 1016 151Zm72 19 53-13-23 12Z"/>
+      <path fill="var(--near)" d="M0 180 216 174 355 205 411 220H0Zm847 40 86-11 38-13 53-1 61-22 41-23 74-18v88Z"/>
+      <!-- Crooked trunk, long branches and clustered needles. -->
+      <path fill="var(--near)" d="M1112 168 1127 126 1113 88 1109 64 1093 47 1049 42 1033 32 1083 39 1066 15 1098 38 1115 54 1127 35 1162 19 1136 39 1121 69 1126 90 1152 67 1195 59 1155 74 1130 104 1145 130 1140 159 1170 147 1146 171Z"/>
+      <path fill="var(--near)" d="M1094 82 1117 95 1123 99 1123 106 1092 86 1062 81 1034 83 1048 78 1020 68 1062 76 1078 69 1074 77Z"/>
+      <path fill="var(--near)" d="M957 65 977 58 976 55 994 53 1000 47 1011 48 1024 43 1040 50 1050 49 1069 64 1048 62 1057 68 1034 65 1040 72 1017 68 1008 71 993 66 978 68 985 64Zm82 7 20-9 13 1 13-9 7 4 15 10-13-1 10 7-23-3-16 4Zm-64-44 24-11 11 1 14-10 14 1 23-10h40l22 25-17-2 4 5-28-2-17 5-26-2 11 6-38-4-12 2 4-5Zm123 9 21-20 13-2 9-15h59v34l-18-4 5 6-33-5-27 9 4-6Zm42 25 15-15 16-1 17-11 12 3v40l-26-6 5-5-28 4 7-7Z"/>
+      <path stroke="var(--near)" stroke-width="2" d="M980 60l-8-4m25-1-8-10m19 8-3-12m26 14 11-9m-22 18-11 7m47-4 11-9m31-38 9-10m64 47 12-13m-52 96-28-18m23 24 36-28"/>
+      <path fill="url(#cuts)" d="M1117 151 1127 126 1115 91 1134 130 1128 158Z"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1008 172) rotate(-12) scale(0.4)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1141 89) scale(0.98)"/>
+    </g>
+
+    <g class="moon" id="night-cabin"/>
+    <g class="plate" id="cabin">
+      <!-- A light in the firs. A thin waterfall feeds the inlet. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(696 77) scale(0.96)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(776 28) scale(0.71)"/></g>
+      <use href="#cirrus" transform="translate(457 39) scale(0.85)"/>
+      <use href="#cirrus" transform="translate(704 62) scale(0.83)"/>
+      <path fill="var(--far)" d="M0 74 239 37 325 71 399 48 437 61 517 33 568 88 588 81 674 123 709 114 748 116 829 63 873 61 936 30 1002 36 1051 10 1200 47v173H0Z"/>
+      <path fill="var(--glint)" d="M517 33 543 61 522 51 513 58 507 47 475 55Z"/>
+      <path fill="url(#cuts)" d="M517 33 568 88 546 107 512 54Zm312 30 44-2 63-31-66 88Z"/>
+      <path fill="var(--ridge)" d="M0 71 261 54 323 114 419 68 481 91 530 78 562 96 626 114 638 130 684 138 795 108 843 82 887 85 980 41 1019 44 1123 6 1200 24v196H0Z"/>
+      <path fill="var(--haze)" d="M0 38 207 66 282 43 334 75 397 78 448 91 480 84 500 89 521 86 555 94 568 115 608 143 705 159 778 112 826 113 852 97 950 72 1200 36v184H0Z"/>
+      <path fill="var(--woods)" d="M0 74 232 70 277 92 348 87 412 109 451 97 487 97 485 123 498 144 512 145 503 90 520 90 534 123 561 139 675 163 728 144 820 123 920 98 1014 77 1200 23v197H0Z"/>
+      <path fill="url(#cuts)" d="M432 107 478 92 456 146 408 150Zm86-15 37 4 13 36-18 10Z"/>
+      <path fill="var(--glint)" opacity="0.85" d="M487 94 503 90 501 112 510 154 476 154 485 121Z"/>
+      <path stroke="var(--cloud)" stroke-width="1.6" d="M493 92l-2 45m7-37 3 38m-19-18-6 27m30-38 7 34m123-29h49m7 0h32m-134-5h32"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(339 54) rotate(12) scale(0.36)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(425 77) rotate(-9) scale(0.24)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(525 75) rotate(15) scale(0.21)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(729 120) rotate(-12) scale(0.29)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(788 81) rotate(-10) scale(0.6)"/>
+      <use href="#forest" fill="var(--woods)" transform="translate(900 43) rotate(-10) scale(0.72)"/>
+      <path fill="url(#fog)" d="M0 104h1200v57H0Z"/>
+      <path fill="url(#water)" d="M0 155h1200v65H0z"/>
+      <use href="#sunpath" transform="translate(696 155)"/>
+      <use href="#ripples" transform="translate(390 163) scale(0.85)"/>
+      <use href="#ripples" transform="translate(947 164) scale(1.13)"/>
+      <path fill="var(--bank)" d="M0 125 317 135 405 162 474 167 355 179 431 201 0 219Zm701 42 52-14 54-8 39-11 86 4 90-54 178-32v168H949l-60-29 53-5-124-14Z"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(243 48) rotate(10)"/>
+      <use href="#grove" fill="var(--bank)" transform="translate(364 129) rotate(10) scale(0.42)"/>
+      <use href="#grove" fill="var(--bank)" transform="translate(726 133) rotate(-7) scale(0.32)"/>
+      <use href="#grove" fill="var(--bank)" transform="translate(770 99) rotate(-7) scale(0.75)"/>
+      <use href="#grove" fill="var(--bank)" transform="translate(897 43) rotate(-4) scale(1.46)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(984 12) rotate(-7) scale(1.38)"/>
+      <use href="#grove" fill="var(--bank)" transform="translate(1122 -40) scale(2)"/>
+      <path fill="var(--ridge)" d="M729 164 813 144 858 145 931 141 883 152 814 151 782 160Z"/>
+      <use href="#cottage" transform="translate(832 147) scale(1.03)"/>
+      <use href="#cottage" transform="translate(804 148) scale(0.42)"/>
+      <path fill="var(--cloud)" opacity="0.68" d="M887 85q9-6-3-12t4-13q12-5 1-9-6-4 4-9-5 6 3 8 14 6-4 14-10 4-1 10 8 6-4 11Z"/>
+      <path stroke="var(--bank)" stroke-width="2" d="M747 164h56m-48-7v14m16-14v13m16-12v12M805 157v19m-55-9h52"/>
+      <path fill="var(--near)" d="M0 155 336 173 467 194 417 198 548 220H0Zm829 65 95-17 52-16-58-8 76-36 89 1 117-33v109Z"/>
+      <use href="#grove" fill="var(--near)" transform="translate(290 86) rotate(13) scale(1.39)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(926 109) rotate(-10) scale(0.9)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(983 37) rotate(-6) scale(2)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1102 -36) rotate(-9) scale(2.8)"/>
+      <path fill="#ffb14c" opacity=".62" d="M849 176h26l-19 4 8 2-27 3 10-4-10-1Z"/>
+      <path fill="var(--woods)" opacity="0.47" d="M777 177 884 181 855 186 887 190 807 188 842 183Zm-4 16 67 3-49 4 24 5-67-6Z"/>
+      <path stroke="var(--glint)" stroke-width="2" d="M455 156h75m-64 5h93m-64 4h19m264 13h52m19 6h15m-47 8h44m-43 6h21m-48 9h32m-258-29h49"/>
+    </g>
+
+    <g class="moon" id="night-balloons"/>
+    <g class="plate" id="balloons">
+      <!-- A flight over terraced fields and the bends of the river. -->
+      <path fill="url(#sky)" d="M0 0h1200v160H0z"/>
+      <use href="#daylight" transform="translate(674 100)"/>
+      <g class="stars"><use href="#constellation"/></g>
+      <g class="birds"><use href="#flock" transform="translate(948 36) scale(0.86)"/></g>
+      <use href="#cirrus" transform="translate(448 52) scale(0.82)"/>
+      <use href="#cirrus" transform="translate(686 78) scale(0.84)"/>
+      <use href="#cirrus" transform="translate(897 62) scale(1.28)"/>
+      <path fill="var(--far)" d="M0 80 175 51 276 104 337 77 429 98 492 71 553 96 579 91 644 125 715 108 735 112 791 94 864 116 915 97 942 102 1019 66 1063 75 1114 48 1200 88v132H0Z"/>
+      <path fill="url(#cuts)" d="M492 71 553 96 501 111Zm527-5 44 9 37 23-122 18Z"/>
+      <path fill="var(--ridge)" d="M0 96 225 78 300 91 425 119 522 106 596 126 677 134 776 116 810 123 940 110 1041 97 1126 66 1200 77v143H0Z"/>
+      <path fill="var(--haze)" d="M0 117 231 111 365 123 447 114 516 125 618 142 742 137 842 130 906 138 1029 113 1100 108 1200 81v139H0Z"/>
+      <path fill="url(#fog)" d="M0 91h1200v64H0Z"/>
+      <path fill="var(--water)" d="M0 134 304 130 482 144 566 139 688 152 828 140 971 151 1101 121 1200 117v103H0Z"/>
+      <path fill="var(--ridge)" d="M0 129 313 125 447 158 550 148 627 163 726 159 668 169 502 179 358 163 0 160Zm779 35 100-16 72 5 100-16 85-1 64-15v99H779Z"/>
+      <path fill="var(--haze)" d="M0 123 281 145 451 162 564 179 635 182 565 194 397 174 0 180Zm763 51 73-9 91-6 56 3 94-21 123-17v96H840Z"/>
+      <path fill="url(#cuts)" d="M323 147 479 169 440 183 263 162Zm442 28 67-10 44 9-64 9Zm140-14 79 3 45 10-87-2Z"/>
+      <path fill="var(--glint)" d="M684 140 736 146 696 152 798 162 650 183 836 201 808 220H576l158-18-126-18 160-22-87-10 45-6Z"/>
+      <path fill="var(--glint)" opacity="0.68" d="M397 145 506 154 471 154Zm493 23 101 2-31 4Zm-362 6 77 5-22 2Z"/>
+      <path stroke="var(--glint)" stroke-width="1.6" d="M560 122h70m12 0h38m-6 6h41m170-14h56m10 0h16m-293 76h54m-12 16h84m-140 9h63"/>
+      <use href="#balloon" transform="translate(854 59) scale(1.09)"/>
+      <use href="#balloon" transform="translate(757 76) scale(0.37)"/>
+      <use href="#balloon" transform="translate(1005 88) scale(0.24)"/>
+      <use href="#balloon" transform="translate(540 95) scale(0.16)"/>
+      <path fill="var(--bank)" d="M0 159 260 146 411 178 483 181 582 197 473 220H0Zm784 16 69-6 67 2 57-12 223-24v85H989L879 188Z"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(341 143) rotate(9) scale(0.39)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(428 160) rotate(10) scale(0.3)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(905 147) rotate(-9) scale(0.32)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(976 132) rotate(-8) scale(0.39)"/>
+      <use href="#forest" fill="var(--bank)" transform="translate(1057 88) rotate(-11) scale(0.79)"/>
+      <use href="#cottage" transform="translate(868 169) scale(0.29)"/>
+      <use href="#cottage" transform="translate(893 170) scale(0.18)"/>
+      <path fill="var(--near)" d="M0 152 210 162 360 190 447 196 534 220H0Zm839 68 107-21 59-22 81-12 114-48v103Z"/>
+      <use href="#forest" fill="var(--near)" transform="translate(288 119) rotate(16) scale(0.86)"/>
+      <use href="#forest" fill="var(--near)" transform="translate(967 155) rotate(-13) scale(0.44)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1057 87) rotate(-13) scale(1.44)"/>
+      <use href="#grove" fill="var(--near)" transform="translate(1124 41) rotate(-12) scale(1.75)"/>
+      <path stroke="var(--ridge)" stroke-width="1.6" d="M887 178l44 1m-21 4h32m-325 13 22 2"/>
     </g>
     <path fill="url(#paper)" d="M0 0h1200v220H0z"/>
   </g>

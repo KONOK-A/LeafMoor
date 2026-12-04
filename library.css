@@ -35,9 +35,15 @@ main > .collection-heading {
 main > .collection-heading::after, #readingSpot::before, .reading-art {
   position: absolute; z-index: -1; pointer-events: none;
 }
+[data-landscape="beacon"] { --landscape: var(--shore-beacon); }
+[data-landscape="viaduct"] { --landscape: var(--shore-viaduct); }
+[data-landscape="peaks"] { --landscape: var(--shore-peaks); }
+[data-landscape="sails"] { --landscape: var(--shore-sails); }
+[data-landscape="cabin"] { --landscape: var(--shore-cabin); }
+[data-landscape="balloons"] { --landscape: var(--shore-balloons); }
 main > .collection-heading::after {
-  content: ""; inset: 0 0 0 auto; width: min(62%, 730px);
-  background: var(--shore) right bottom / auto 100% no-repeat;
+  content: ""; inset: 0 0 0 auto; width: min(62%, 720px);
+  background: var(--landscape, var(--shore)) 78% bottom / auto 100% no-repeat;
   mask-image: linear-gradient(to right, transparent, black 38%);
 }
 .collection-heading h1, .collection-heading p { margin: 0; min-width: 0; max-width: 100%; }
@@ -61,7 +67,7 @@ main > .collection-heading::after {
 }
 #readingSpot::before {
   content: ""; inset: 0 0 0 36%;
-  background: var(--shore) 62% bottom / auto 100% no-repeat;
+  background: var(--landscape, var(--shore)) 73% bottom / auto 100% no-repeat;
   mask-image: linear-gradient(to right, transparent 7%, black 40%);
 }
 #readingSpot:has(.reading-art:not([hidden]))::before { display: none; }
@@ -788,7 +794,7 @@ select:hover { border-color: var(--card-line); }
   #readingSpot::before { left: 45%; }
   .reading-art { width: 55%; }
   #readingSpot::before, .reading-art { mask-image: linear-gradient(to right, transparent 12%, black 55%); }
-  main > .collection-heading::after { background-position: 68% bottom; }
+  main > .collection-heading::after { background-position: 73% bottom; }
 }
 @container library (max-width: 745px) {
   .board-grid { grid-template-columns: 1fr; gap: 15px; }
@@ -810,6 +816,7 @@ select:hover { border-color: var(--card-line); }
     inset: auto 0 0; height: 108px; width: 100%; background-size: cover; background-position: center 74%;
     mask-image: linear-gradient(transparent, black 32%);
   }
+  #readingSpot::before { background-position: 73% bottom; }
   #readingSpot h2, .reading-summary, .reading-source { max-width: 100%; }
   .reading-actions { margin-top: 14px; gap: 2px; }
   .reading-actions .reading-open { padding: 9px 11px; margin: 0; }
