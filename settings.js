@@ -150,7 +150,7 @@ async function init() {
     try {
       const data = await settingsStore.get([
         "leafMoorItems", "leafMoorProjects", "leafMoorCovers", "leafMoorOrder", "leafMoorReadingPositions",
-        "leafMoorCollectionGeneration"
+        "leafMoorCollectionGeneration", "leafMoorProjectGroups"
       ]);
       const generation = data.leafMoorCollectionGeneration ?? 0;
       const projects = data.leafMoorProjects || [];
@@ -191,6 +191,7 @@ async function init() {
         exportedAt: Date.now(),
         items,
         projects,
+        ...(data.leafMoorProjectGroups?.length && { projectGroups: data.leafMoorProjectGroups }),
         covers: data.leafMoorCovers || {},
         order: data.leafMoorOrder || {},
         positions: data.leafMoorReadingPositions || {}
@@ -222,9 +223,13 @@ async function init() {
       const request = { type: "IMPORT_COLLECTION_BACKUP", file: fileUrl };
       const preview = await chrome.runtime.sendMessage(request);
       if (!preview?.ok) throw new Error(preview?.error);
-      const message = t("importSummary", preview.summary);
+      const summarize = summary => [
+        t("importSummary", summary),
+        summary.groups ? t("importGroups", summary) : ""
+      ].filter(Boolean).join("\n");
+      const message = summarize(preview.summary);
       const title = t("importPreviewTitle");
-      if (!preview.summary.added && !preview.summary.projects) {
+      if (!preview.summary.added && !preview.summary.projects && !preview.summary.groups) {
         await LeafMoorDialog.alert({ title, message });
         return;
       }
@@ -239,7 +244,7 @@ async function init() {
       await LeafMoorDialog.alert({
         tone: "success",
         title: t("importDoneTitle"),
-        message: t("importSummary", result.summary)
+        message: summarize(result.summary)
       });
     } catch (error) {
       await LeafMoorDialog.alert({

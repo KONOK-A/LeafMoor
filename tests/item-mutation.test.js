@@ -9,6 +9,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const event = () => ({ addListener() {} });
 const store = { leafMoorItems: [], leafMoorSettings: {} };
 let failWrite = false;
+let failGroupWrite = false;
 let onMessage;
 const local = {
   async get(keys) {
@@ -17,6 +18,7 @@ const local = {
   },
   async set(patch) {
     if (failWrite && patch.leafMoorItems) { failWrite = false; throw new Error('fixture write failure'); }
+    if (failGroupWrite && patch.leafMoorProjectGroups) { failGroupWrite = false; throw new Error('fixture group write failure'); }
     Object.assign(store, clone(patch));
   },
   async remove(key) { delete store[key]; }
@@ -39,6 +41,97 @@ ctx.showActionFeedback = async () => {};
 ctx.notifyTab = async () => {};
 ctx.invalidatePendingSaves = async () => {};
 const page = name => ({ url: `https://fixture.test/${name}`, title: name, image: "", id: name });
+
+async function verifyProjectGroups() {
+  store.leafMoorProjects = [
+    { id: "pin", name: "Pinned", pinned: true, pinFrom: 0 },
+    { id: "first", name: "First" }, { id: "second", name: "Second" },
+    { id: "third", name: "Third" }, { id: "fourth", name: "Fourth" }
+  ];
+  store.leafMoorItems = [{ ...page("inside"), projectId: "first" }];
+  const bookmarks = clone(store.leafMoorItems);
+  const send = (operation, options, source = "library.html") => new Promise(resolve => {
+    const sender = { url: chrome.runtime.getURL(source) };
+    if (onMessage({ type: "PROJECT_GROUP", operation, ...options }, sender, resolve) !== true) resolve(undefined);
+  });
+  assert.equal(await send("create", { name: "Blocked" }, "sidepanel.html"), undefined);
+  assert.equal(await send("create", { name: "Blocked" }, "settings.html"), undefined);
+  assert.equal(store.leafMoorProjectGroups, undefined);
+  const project = id => store.leafMoorProjects.find(project => project.id === id);
+  const group = id => store.leafMoorProjectGroups.find(group => group.id === id);
+  const { group: a } = await send("create", { name: "   My   Notes ", projectId: "pin", addIds: ["first", "second"] });
+  const { group: b } = await send("create", { name: "Reference", addIds: ["third", "fourth"] });
+  assert.equal(a.name, "My Notes");
+  assert.equal(a.collapsed, false);
+  assert.deepEqual(store.leafMoorProjects.map(p => p.groupId), [a.id, a.id, a.id, b.id, b.id]);
+  assert.equal((await send("rename", {
+    id: a.id, originalName: "Outdated", name: "Changed"
+  })).error, "invalidGroup");
+  assert.equal((await send("rename", {
+    id: a.id, name: "Changed", addIds: ["third"], previousGroups: [["third", null]]
+  })).error, "invalidGroup");
+  assert.equal(group(a.id).name, "My Notes");
+  assert.equal(project("third").groupId, b.id);
+  assert.deepEqual(clone(await send("create", { name: "my notes" })), { ok: false, error: "duplicateGroup" });
+  await send("collapseAll", { collapsed: true });
+  assert.equal(store.leafMoorUngroupedCollapsed, true);
+  assert.ok(store.leafMoorProjectGroups.every(entry => entry.collapsed));
+  await send("collapseAll", { collapsed: false });
+  assert.equal(store.leafMoorUngroupedCollapsed, false);
+  assert.ok(store.leafMoorProjectGroups.every(entry => !entry.collapsed));
+  await send("collapse", { id: b.id, collapsed: true });
+  await send("rename", { id: b.id, name: "Reference Library" });
+  assert.equal(group(b.id).collapsed, true, "renaming a group preserves its collapse state");
+
+  // Both operations use the latest state, so a stale removal cannot undo the other window's move.
+  const [, stale] = await Promise.all([
+    send("rename", { id: b.id, name: "Reference Library", addIds: ["second"], removeIds: ["fourth"] }),
+    send("rename", { id: a.id, name: "New name", addIds: ["third"], removeIds: ["second"] })
+  ]);
+  assert.deepEqual(clone(stale), { ok: false, error: "invalidGroup" });
+  assert.equal(project("second").groupId, b.id);
+  assert.equal(project("third").groupId, b.id);
+  assert.equal(project("fourth").groupId, undefined);
+  assert.equal(group(a.id).name, "My Notes");
+  assert.equal(group(b.id).collapsed, false);
+  await send("reorder", { id: b.id, beforeId: a.id });
+  assert.deepEqual(store.leafMoorProjectGroups.map(g => g.id), [b.id, a.id]);
+  assert.equal((await send("move", { projectId: "pin", groupId: b.id, beforeId: "third" })).error, "invalidGroup");
+  await send("move", { projectId: "first", groupId: b.id, beforeId: "third" });
+  assert.deepEqual(store.leafMoorProjects.map(p => p.id), ["pin", "second", "first", "third", "fourth"]);
+  assert.equal(project("first").groupId, b.id);
+  await send("move", { projectId: "second", groupId: b.id, beforeId: null });
+  assert.deepEqual(store.leafMoorProjects.map(p => p.id), ["pin", "first", "third", "second", "fourth"]);
+  await send("move", { projectId: "third", groupId: null });
+  assert.equal(project("third").groupId, undefined);
+  await send("collapse", { id: a.id, collapsed: true });
+  const orderBeforeEmptyLane = store.leafMoorProjects.map(p => p.id);
+  await send("move", { projectId: "third", groupId: a.id, beforeId: null });
+  assert.deepEqual(store.leafMoorProjects.map(p => p.id), orderBeforeEmptyLane,
+    "moving into an empty unpinned lane preserves flat order");
+  assert.equal(project("third").groupId, a.id);
+  assert.equal(group(a.id).collapsed, false);
+  await ctx.updateProject("second", { archived: true });
+  assert.equal(project("second").groupId, b.id, "archiving retains group membership for restoration");
+
+  const before = clone(store);
+  failGroupWrite = true;
+  assert.equal((await send("delete", { id: b.id })).ok, false);
+  assert.deepEqual(store, before, "both the group and its projects survive a failed write");
+  assert.equal((await send("delete", { id: b.id })).ok, true);
+  assert.equal(group(b.id), undefined);
+  assert.equal(project("first").groupId, undefined);
+  assert.equal(project("second").groupId, undefined);
+  assert.equal(project("second").archived, true);
+  assert.equal(project("pin").groupId, a.id);
+  assert.equal(project("pin").pinned, true);
+  assert.deepEqual(store.leafMoorItems, bookmarks);
+  await ctx.clearCollection();
+  assert.deepEqual(store.leafMoorItems, []);
+  assert.equal(project("pin").groupId, a.id);
+  assert.equal(group(a.id).name, "My Notes");
+}
+
 (async () => {
   store.leafMoorItems = [page('delete'), page('keep'), page('recent')];
   store.leafMoorCovers = { delete: 'data:delete', keep: 'data:keep' };
@@ -147,5 +240,6 @@ const page = name => ({ url: `https://fixture.test/${name}`, title: name, image:
   assert.equal(store.leafMoorItems[0].githubText, "Original README");
   await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { url: "https://example.org/other" } });
   assert.equal(store.leafMoorItems[0].githubText, undefined);
+  await verifyProjectGroups();
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

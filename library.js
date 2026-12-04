@@ -2,6 +2,8 @@ const libraryStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 const STORAGE_KEY = "leafMoorItems";
 const COLLECTION_GENERATION_KEY = "leafMoorCollectionGeneration";
 const PROJECTS_KEY = "leafMoorProjects";
+const GROUPS_KEY = "leafMoorProjectGroups";
+const UNGROUPED_COLLAPSED_KEY = "leafMoorUngroupedCollapsed";
 const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 const SETTINGS_KEY = "leafMoorSettings";
 // 全屏与侧栏共享的「当前正在读哪篇」标记：任意一方点开文章都写它，
@@ -30,6 +32,9 @@ let items = [];
 let collectionRevision = 0;
 let collectionGeneration = 0;
 let projects = [];
+let projectGroups = [];
+let projectContents = new Map();
+let ungroupedCollapsed = false;
 let indexedProjects = null;
 let projectsById = new Map();
 let filter = DEFAULT_FILTER;
@@ -76,6 +81,9 @@ let renameFocusPending = false;
 let menuTrigger = null;
 let menuPosition = null;
 let folderMenu = null;        // 项目的「更多 / 右键」菜单
+let folderPress = null;
+let draggingGroup = false;
+let folderDrop = null;
 let folderDragId = null;      // 正在拖拽排序的项目 id（null = 当前没在拖）
 let currentItemId = null;
 let readingRevision = 0;
@@ -360,7 +368,7 @@ async function init() {
   window.LeafMoorI18n?.applyStatic();
   const revision = readingRevision;
   const [result, activeTabs] = await Promise.all([
-    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
+    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, GROUPS_KEY, UNGROUPED_COLLAPSED_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
@@ -368,6 +376,8 @@ async function init() {
   collectionGeneration = result[COLLECTION_GENERATION_KEY] ?? 0;
   items = normalizeItems(migrated || result[STORAGE_KEY]);
   projects = sortPinnedFirst(result[PROJECTS_KEY] || []);
+  projectGroups = result[GROUPS_KEY] || [];
+  ungroupedCollapsed = result[UNGROUPED_COLLAPSED_KEY] === true;
   orders = result[ORDER_KEY] || {};
   const launchParams = new URLSearchParams(window.location.search);
   const launchedFromSidepanel = launchParams.get("from") === "sidepanel";
@@ -420,6 +430,7 @@ async function init() {
   libraryWindowId = activeTabs[0]?.windowId || null;
   render();
   renderProjects();
+  if (launchedFromSidepanel) revealProjectGroup(activeProject);
   const refreshActivity = document.querySelector("#refreshActivity");
   if (refreshActivity && window.LeafMoorRefreshUI) nextLibraryRender(() => window.LeafMoorRefreshUI.attach(refreshActivity, () => items));
   if ((launchParams.get("aiWriting") === "1" || launchParams.get("aiRecords") === "1") && aiReview) {
@@ -431,6 +442,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[COLLECTION_GENERATION_KEY]) {
     collectionGeneration = changes[COLLECTION_GENERATION_KEY].newValue ?? 0;
     changeSelectionContext();
+  }
+  const groupsChanged = area === "local" && (changes[GROUPS_KEY] || changes[UNGROUPED_COLLAPSED_KEY]);
+  if (groupsChanged) {
+    if (changes[GROUPS_KEY]) projectGroups = changes[GROUPS_KEY].newValue || [];
+    if (changes[UNGROUPED_COLLAPSED_KEY]) ungroupedCollapsed = changes[UNGROUPED_COLLAPSED_KEY].newValue === true;
+    if (!changes[PROJECTS_KEY] && !changes[STORAGE_KEY]) renderProjectRows();
   }
   if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY])) {
     collectionRevision++;
@@ -452,6 +469,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (nextProject !== activeProject) {
       changeSelectionContext();
       activeProject = nextProject;
+      revealProjectGroup(activeProject);
       pageTitleMode = "section";
       syncProjectNavigation();
       revealActiveProject();
@@ -970,8 +988,7 @@ document.querySelector("#openArchive")?.addEventListener("click", () => selectPr
 const projectsSection = document.querySelector(".projects-section");
 
 function syncProjectsVisibility() {
-  // 项目列表始终可见：现在它已经通过缩进和更小的行高明确从属于「全部项目」，
-  // 首页不会再被误认成重复入口，同时任何视图下都能直接切换或拖拽归类。
+  // 所有视图都保留项目导航，方便切换和拖放。
   projectsSection?.classList.add("is-visible");
 }
 
@@ -1399,8 +1416,7 @@ async function commitCardOrder(draggedId, anchorId) {
 }
 
 // ── 图板排序 ────────────────────────────────────────────
-// 图板的顺序 = 项目的顺序（存在 PROJECTS_KEY，和侧栏项目列表是同一份）。
-// 这样只有一份真相：拖图板会同步改侧栏，在侧栏拖项目也会同步改图板。
+// 图板使用完整的项目顺序，左栏在每个分组内沿用这个顺序。
 // 注意：图板上只有项目，「待整理」不占一块（见 boardGroups）。
 function boardOrderIds() {
   return projects.map((project) => project.id);
@@ -1439,8 +1455,10 @@ projectListEl.addEventListener("wheel", event => {
 projectListEl.addEventListener("pointerdown", (event) => {
   // 记下这次按压是不是从「改名输入框 / ⋯ 按钮」上开始的，
   // 因为拖拽事件的 target 是整行，读不出内层元素。
-  folderDragBlocked = !!event.target?.closest?.(".project-rename, .project-more");
+  folderPress = event.target.closest(".project-row, .project-group");
+  folderDragBlocked = !!event.target.closest(".project-rename, .project-more, .group-more");
 });
+projectListEl.addEventListener("pointerup", () => { folderPress = null; folderDragBlocked = false; });
 projectListEl.addEventListener("dragover", (event) => {
   if (!folderDragId) return;
   event.preventDefault();
@@ -1450,7 +1468,12 @@ projectListEl.addEventListener("dragover", (event) => {
 projectListEl.addEventListener("drop", (event) => {
   if (!folderDragId) return;
   event.preventDefault();
-  commitFolderOrder().catch(() => {});
+  if (!folderDrop && event.target.closest("[data-group]")) moveFolderDropLine(event);
+  void commitFolderOrder().catch(() => showToast(tr("operationFailed")));
+  endFolderDrag();
+});
+projectListEl.addEventListener("dragleave", event => {
+  if (folderDragId && !projectListEl.contains(event.relatedTarget)) clearFolderDrop();
 });
 sortSelect.addEventListener("change", () => {
   sort = sortSelect.value;
@@ -2449,6 +2472,9 @@ function resetResultsScroll() {
 
 function selectProject(projectId, { asHome = false } = {}) {
   const next = normalizeProject(projectId);
+  const fromSearch = !projectSearchBar.hidden;
+  if (fromSearch) setProjectSearch(false);
+  const revealed = revealProjectGroup(next);
   if (next !== activeProject || query) resetResultsScroll();
   clearSearch();
   if (next !== activeProject) changeSelectionContext();
@@ -2458,6 +2484,11 @@ function selectProject(projectId, { asHome = false } = {}) {
   if (cardProjects !== projects || renamingId) renderProjects();
   else syncProjectNavigation();
   revealActiveProject();
+  if (fromSearch) void Promise.resolve(revealed).then(() => {
+    if (activeProject === next && document.activeElement === findProject) {
+      projectListEl.querySelector(".project-nav.active")?.focus({ preventScroll: true });
+    }
+  });
   render();
   libraryStore.set({ [ACTIVE_PROJECT_KEY]: activeProject });
 }
@@ -2482,18 +2513,13 @@ function normalizeProject(projectId) {
 }
 
 // ── 项目置顶 ────────────────────────────────────────────────
-// 置顶（project.pinned）的实现刻意做得很简单：**置顶的项目永远排在数组最前面**。
-// 这样「存储里的顺序」就是「侧栏看到的顺序」，拖拽排序按屏幕算出来的下标可以直接用，
-// 不用再做一次「显示顺序 ↔ 存储顺序」的换算（多一层换算就多一处会对不上的地方）。
+// 保留图板和其他入口共用的项目顺序。左栏在每个分组内按这个顺序显示。
 function sortPinnedFirst(list) {
   const pinned = list.filter((project) => project.pinned);
   const rest = list.filter((project) => !project.pinned);
   return [...pinned, ...rest];
 }
 
-// 置顶 / 取消置顶（右键菜单和「⋯」菜单里的同一项）。
-// 取消时不去猜「它原来在第几个」（没人记得住），只让它从置顶那一拨里退出来，
-// 落到最后一个还置顶的项目后面——位置基本不动，用户再拖一下就能微调。
 async function toggleProjectPin(id) {
   const project = projects.find((entry) => entry.id === id);
   if (!project) return;
@@ -2504,12 +2530,472 @@ async function toggleProjectPin(id) {
 }
 
 function syncProjectNavigation() {
+  const current = projectFor(activeProject);
+  const groupId = groupIdFor(current);
+  for (const header of projectListEl.querySelectorAll(".project-group")) {
+    const contains = !!current && !current.archived && header.dataset.group === groupId;
+    header.classList.toggle("has-current", contains);
+    const toggle = header.querySelector(".group-toggle");
+    const foldedCurrent = contains && toggle.getAttribute("aria-expanded") === "false";
+    const caption = header.querySelector(".group-current");
+    caption.hidden = !foldedCurrent;
+    setText(caption, foldedCurrent ? current.name : "");
+    toggle.title = header.querySelector(".group-name").textContent +
+      (foldedCurrent ? " · " + tr("groupCurrent") + " · " + current.name : "");
+  }
   for (const button of document.querySelectorAll(".project-sidebar .project-nav, #openArchive")) {
     const active = (button.dataset.project || "archive") === activeProject;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+}
+
+// 分组只组织左栏，收藏、图板和 AI 仍使用原来的项目 ID。
+const projectSearch = document.querySelector("#projectSearch");
+const projectSearchBar = document.querySelector("#projectSearchBar");
+const findProject = document.querySelector("#findProject");
+const createGroupButton = document.querySelector("#newGroup");
+const toggleGroups = document.querySelector("#toggleGroups");
+let searchOrigin;
+
+function groupArtwork() {
+  return document.querySelector("#groupArtwork").content.firstElementChild.cloneNode(true);
+}
+
+function groupElement(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+function groupIdFor(project) {
+  return projectGroups.some(group => group.id === project?.groupId) ? project.groupId : "";
+}
+
+function groupHeader(id) {
+  return projectListEl.querySelector(`.project-group[data-group="${cssEscape(id)}"]`);
+}
+
+function focusGroup(id) {
+  const button = groupHeader(id)?.querySelector(".group-toggle") || createGroupButton;
+  button.focus({ preventScroll: true });
+  button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
+function setProjectSearch(open) {
+  if (open) searchOrigin = { top: projectListEl.scrollTop, left: projectListEl.scrollLeft };
+  findProject.setAttribute("aria-expanded", String(open));
+  projectSearchBar.hidden = !open;
+  findProject.parentElement.hidden = open;
+  if (!open && projectSearch.value) {
+    projectSearch.value = "";
+    renderProjectRows();
+  }
+  if (!open && searchOrigin) {
+    projectListEl.scrollTop = searchOrigin.top;
+    projectListEl.scrollLeft = searchOrigin.left;
+    searchOrigin = null;
+  }
+  (open ? projectSearch : findProject).focus({ preventScroll: true });
+}
+
+findProject.addEventListener("click", () => setProjectSearch(true));
+document.querySelector("#closeProjectSearch").addEventListener("click", () => setProjectSearch(false));
+createGroupButton.addEventListener("click", () => editGroup());
+projectSearch.addEventListener("input", () => {
+  renderProjectRows();
+  projectListEl.scrollTop = projectListEl.scrollLeft = 0;
+});
+projectSearch.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    setProjectSearch(false);
+  } else if (event.key === "Enter" || event.key === "ArrowDown") {
+    const first = projectListEl.querySelector(".project-nav");
+    if (!first) return;
+    event.preventDefault();
+    if (event.key === "ArrowDown") first.focus();
+    else first.click();
+  }
+});
+
+projectListEl.addEventListener("keydown", event => {
+  if (projectSearchBar.hidden || event.isComposing || !event.target.matches(".project-nav")) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    projectSearch.focus();
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  const rows = [...projectListEl.querySelectorAll(".project-nav")];
+  const next = rows.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+  if (next < 0) projectSearch.focus();
+  else rows[next]?.focus();
+});
+
+toggleGroups.addEventListener("click", async () => {
+  toggleGroups.disabled = true;
+  try {
+    await changeGroup("collapseAll", { collapsed: toggleGroups.dataset.action === "collapse" });
+  } finally {
+    toggleGroups.disabled = false;
+  }
+});
+
+async function changeGroup(operation, fields, reportError = showToast) {
+  const previousGroups = projectGroups;
+  const previousProjects = projects;
+  const result = await chrome.runtime.sendMessage({ type: "PROJECT_GROUP", operation, ...fields }).catch(() => null);
+  if (!result?.ok) {
+    reportError(tr(["duplicateGroup", "invalidGroup"].includes(result?.error) ? result.error : "operationFailed"));
+    return null;
+  }
+  // storage 通知通常先到。只有本窗口还没有收到更新时才补读，以便定位新行。
+  if (previousGroups === projectGroups && previousProjects === projects) {
+    const keys = [GROUPS_KEY];
+    if (operation === "collapseAll") keys.push(UNGROUPED_COLLAPSED_KEY);
+    else if (operation !== "collapse" && operation !== "reorder") keys.push(PROJECTS_KEY);
+    const stored = await libraryStore.get(keys);
+    if (previousGroups === projectGroups) {
+      projectGroups = stored[GROUPS_KEY] || [];
+      if (operation === "collapseAll") ungroupedCollapsed = stored[UNGROUPED_COLLAPSED_KEY] === true;
+    }
+    if (keys.includes(PROJECTS_KEY) && previousProjects === projects) projects = sortPinnedFirst(stored[PROJECTS_KEY] || []);
+    renderProjectRows();
+  }
+  return result;
+}
+
+async function setGroupCollapsed(id, collapsed) {
+  if (id) {
+    if (!await changeGroup("collapse", { id, collapsed })) return;
+  } else {
+    await libraryStore.set({ [UNGROUPED_COLLAPSED_KEY]: collapsed });
+    if (ungroupedCollapsed !== collapsed) {
+      ungroupedCollapsed = collapsed;
+      renderProjectRows();
+    }
+  }
+}
+
+function revealProjectGroup(id) {
+  const project = projects.find(entry => entry.id === id);
+  if (!project || project.archived || !projectGroups.length) return;
+  const group = projectGroups.find(entry => entry.id === project.groupId);
+  if (group ? group.collapsed : ungroupedCollapsed) {
+    return setGroupCollapsed(group?.id || "", false).then(revealActiveProject);
+  }
+}
+
+function renderGroupMembers(host, choices, names, groupId, selected) {
+  const box = groupElement("div", "group-members");
+  const title = groupElement("div", "group-member-title", tr("groupMembers"));
+  const selectVisible = groupElement("button", "group-select-visible");
+  selectVisible.type = "button";
+  title.append(selectVisible);
+  const list = groupElement("div", "group-member-list");
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", tr("groupMembers"));
+  const empty = groupElement("p", "group-empty", tr("groupNoMatch"));
+  const summary = groupElement("p", "group-selection-summary");
+  summary.setAttribute("role", "status");
+  const search = groupElement("input", "lod-input group-member-search");
+  const rows = [];
+  let visible = [];
+  let allChecked = false;
+
+  function updateSelection() {
+    allChecked = visible.length > 0 && visible.every(({ input }) => input.checked);
+    selectVisible.disabled = !visible.length;
+    const filtered = !!search.value.trim();
+    selectVisible.textContent = tr(filtered
+      ? (allChecked ? "groupClearMatches" : "groupSelectMatches")
+      : (allChecked ? "groupClearAll" : "groupSelectAll"));
+    const transfers = rows.filter(({ input, moving }) => moving && input.checked).length;
+    summary.textContent = tr("groupSelected", { n: selected.size });
+    if (transfers) summary.append(groupElement("span", "group-transfers", tr("groupTransfers", { n: transfers })));
+  }
+
+  function filterMembers() {
+    const term = search.value.trim().toLowerCase();
+    visible = rows.filter(entry => {
+      entry.row.hidden = !entry.searchText.includes(term);
+      return !entry.row.hidden;
+    });
+    empty.hidden = !!visible.length;
+    list.scrollTop = 0;
+    updateSelection();
+  }
+
+  function check(input, value) {
+    input.checked = value;
+    if (value) selected.add(input.value);
+    else selected.delete(input.value);
+  }
+  selectVisible.addEventListener("click", () => {
+    for (const { input } of visible) check(input, !allChecked);
+    updateSelection();
+  });
+  box.append(title);
+  if (choices.length > 6) {
+    search.type = "search";
+    search.placeholder = tr("groupFind");
+    search.setAttribute("aria-label", search.placeholder);
+    search.addEventListener("input", filterMembers);
+    search.addEventListener("keydown", event => {
+      if ((event.key === "Enter" || event.key === "ArrowDown") && !event.isComposing) {
+        event.preventDefault();
+        visible[0]?.input.focus();
+      }
+    });
+    const field = groupElement("div", "group-member-filter");
+    field.append(projectSearchBar.querySelector("svg").cloneNode(true), search);
+    box.append(field);
+  }
+
+  // 只在打开弹窗时把已选项排到前面。勾选期间不换行，方便连续操作。
+  for (const project of choices.sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)))) {
+    const row = groupElement("label", "group-member");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = project.id;
+    input.checked = selected.has(project.id);
+    input.addEventListener("change", () => {
+      check(input, input.checked);
+      updateSelection();
+    });
+    const from = names.get(project.groupId);
+    const moving = !!from && project.groupId !== groupId;
+    const thumb = projectThumb(project.name, projectCoverFor(project.id, projectContents.get(project.id) || []));
+    thumb.setAttribute("aria-hidden", "true");
+    const name = groupElement("span", "group-member-name", project.name);
+    name.title = project.name;
+    row.append(thumb, name);
+    if (moving) {
+      const source = groupElement("small", "group-member-source", from);
+      source.title = from;
+      row.append(source);
+    }
+    row.append(input);
+    list.append(row);
+    rows.push({ row, input, moving, searchText: [project.name, from || tr("ungrouped")].join(" ").toLowerCase() });
+  }
+  list.append(empty);
+  box.append(list, summary);
+  host.append(box);
+  filterMembers();
+}
+
+async function editGroup(group = null, initialProject = null) {
+  const groupId = group?.id;
+  const choices = projects.filter(project => !project.archived);
+  const names = new Map(projectGroups.map(entry => [entry.id, entry.name]));
+  const original = new Set(choices.filter(project => groupId && project.groupId === groupId).map(project => project.id));
+  const selected = new Set(original);
+  if (initialProject) selected.add(initialProject);
+  let saved;
+  let showError;
+  const result = await LeafMoorDialog.prompt({
+    title: tr(group ? "groupManage" : "newGroup"),
+    icon: groupArtwork(),
+    fields: [{
+      name: "name", label: tr("groupName"), placeholder: tr("groupPlaceholder"),
+      value: group?.name || "", maxLength: 28,
+      validate(value) {
+        const name = value.trim().replace(/\s+/g, " ").toLowerCase();
+        if (!name) return tr("groupRequired");
+        if (projectGroups.some(entry => entry.id !== groupId && entry.name.toLowerCase() === name)) return tr("duplicateGroup");
+        return "";
+      }
+    }],
+    focusFirstField: !group,
+    confirmText: tr(group ? "save" : "create"),
+    renderExtra(host) {
+      const error = groupElement("p", "group-error");
+      error.setAttribute("role", "alert");
+      showError = text => {
+        error.textContent = text;
+        host.prepend(error);
+        host.hidden = false;
+        error.scrollIntoView?.({ block: "nearest" });
+      };
+      if (choices.length) renderGroupMembers(host, choices, names, groupId, selected);
+    },
+    async onSubmit({ name }) {
+      saved = await changeGroup(group ? "rename" : "create", {
+        ...(group && { id: groupId, originalName: group.name }), name: name.trim(),
+        addIds: [...selected].filter(id => !original.has(id)),
+        removeIds: [...original].filter(id => !selected.has(id)),
+        previousGroups: choices.filter(p => selected.has(p.id) && !original.has(p.id))
+          .map(p => [p.id, p.groupId || null])
+      }, showError);
+      return !!saved;
+    }
+  });
+  if (result?.ok) {
+    if (!projectSearchBar.hidden) setProjectSearch(false);
+    focusGroup(groupId || saved.group.id);
+  }
+}
+
+async function dissolveGroup(group) {
+  if (!await LeafMoorDialog.confirm({
+    title: tr("groupDissolveTitle", { name: group.name }), message: tr("groupDissolveHint"),
+    confirmText: tr("groupDissolve"), tone: "danger"
+  })) return;
+  if (await changeGroup("delete", { id: group.id })) {
+    if (ungroupedCollapsed) await setGroupCollapsed("", false);
+    focusGroup("");
+  }
+}
+
+async function reorderGroup(id, beforeId) {
+  if (await changeGroup("reorder", { id, beforeId })) focusGroup(id);
+}
+
+function openGroupMenu(group, trigger, x, y) {
+  if (menuTrigger === trigger) { closeFolderMenu(true); return; }
+  closeFolderMenu();
+  const index = projectGroups.findIndex(entry => entry.id === group.id);
+  if (index < 0) return;
+  const menu = groupElement("div", "folder-menu");
+  menu.setAttribute("role", "menu");
+  menu.append(groupElement("p", "folder-menu-title", group.name),
+    menuItem(tr("groupManage"), "pencil", () => editGroup(group)));
+  if (index > 0) menu.append(menuItem(tr("groupUp"), "up", () => reorderGroup(group.id, projectGroups[index - 1].id)));
+  if (index < projectGroups.length - 1) menu.append(menuItem(tr("groupDown"), "down", () => reorderGroup(group.id, projectGroups[index + 2]?.id || null)));
+  menu.append(menuItem(tr("groupDissolve"), "ungroup", () => dissolveGroup(group), true));
+  showMenu(menu, x, y, trigger);
+}
+
+async function moveProjectToGroup(projectId, groupId, beforeId) {
+  const result = await changeGroup("move", { projectId, groupId: groupId || null, beforeId });
+  if (!result) return;
+  if (!projectSearchBar.hidden) setProjectSearch(false);
+  if (!groupId && ungroupedCollapsed) await setGroupCollapsed("", false);
+  const row = projectListEl.querySelector(`.project-row[data-project="${cssEscape(projectId)}"]`);
+  row?.querySelector(".project-nav").focus({ preventScroll: true });
+  row?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  const group = projectGroups.find(entry => entry.id === groupId);
+  showToast(group ? tr("groupMoved", { name: group.name }) : tr("groupMovedOut"));
+}
+
+function openMoveGroupMenu(project, trigger, x, y) {
+  if (!projectGroups.length) { void editGroup(null, project.id); return; }
+  const menu = groupElement("div", "folder-menu group-destinations");
+  menu.setAttribute("role", "menu");
+  menu.append(groupElement("p", "folder-menu-title", tr("groupMove")));
+  const current = groupIdFor(project);
+  for (const group of projectGroups) {
+    const option = menuItem(group.name, group.id === current ? "check" : "group", () => {
+      if (group.id !== current) void moveProjectToGroup(project.id, group.id);
+    });
+    option.title = group.name;
+    if (group.id === current) option.setAttribute("aria-current", "true");
+    menu.append(option);
+  }
+  if (current) menu.append(menuItem(tr("groupMoveOut"), "ungroup", () => moveProjectToGroup(project.id, "")));
+  menu.append(menuItem(tr("newGroup"), "plus", () => editGroup(null, project.id)));
+  showMenu(menu, x, y, trigger);
+}
+
+function makeGroupHeader(group, members, searching) {
+  const id = group?.id || "";
+  const name = group?.name || tr("ungrouped");
+  const collapsed = !searching && (group ? group.collapsed : ungroupedCollapsed);
+  const row = groupElement("div", "project-group");
+  row.dataset.group = id;
+  const toggle = groupElement("button", "group-toggle");
+  toggle.type = "button";
+  toggle.title = name;
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  const copy = groupElement("span", "group-copy");
+  copy.append(groupElement("span", "group-name", name), groupElement("span", "group-current"));
+  toggle.append(groupElement("span", "group-chevron"), groupArtwork(), copy);
+  const count = groupElement("span", "group-count", members.length);
+  count.title = tr("groupCount", { n: members.length });
+  toggle.append(count);
+  row.dataset.dropLabel = tr(group ? "groupDropAction" : "groupDropRemove");
+  toggle.addEventListener("click", async () => {
+    if (searching) setProjectSearch(false);
+    await setGroupCollapsed(id, searching ? false : !collapsed);
+    groupHeader(id)?.querySelector(".group-toggle")?.focus({ preventScroll: true });
+  });
+  row.append(toggle);
+  if (group) {
+    const more = groupElement("button", "group-more", "⋯");
+    more.type = "button";
+    more.title = tr("moreActions");
+    more.setAttribute("aria-label", tr("groupOptions", { name }));
+    more.setAttribute("aria-haspopup", "menu");
+    more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => {
+      const rect = more.getBoundingClientRect();
+      openGroupMenu(group, more, rect.right, rect.bottom + 6);
+    });
+    row.append(more);
+    row.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      openGroupMenu(group, toggle, event.clientX, event.clientY);
+    });
+    row.draggable = !searching;
+    row.addEventListener("dragstart", event => startFolderDrag(event, group.id, row, true));
+    row.addEventListener("dragend", endFolderDrag);
+  }
+  return row;
+}
+
+function appendProjectSections(list, grouped, reusable) {
+  const term = projectSearch.value.trim().toLowerCase();
+  const buckets = new Map(projectGroups.map(group => [group.id, []]));
+  buckets.set("", []);
+  for (const project of projects) {
+    if (!project.archived) (buckets.get(project.groupId) || buckets.get("")).push(project);
+  }
+  const hasUngrouped = buckets.get("").length > 0;
+  const expanded = projectGroups.some(group => !group.collapsed) || (hasUngrouped && !ungroupedCollapsed);
+  toggleGroups.hidden = projectGroups.length === 0 || projectGroups.length + Number(hasUngrouped) < 2;
+  toggleGroups.dataset.action = expanded ? "collapse" : "expand";
+  toggleGroups.title = tr(expanded ? "groupFoldAll" : "groupUnfoldAll");
+  toggleGroups.setAttribute("aria-label", toggleGroups.title);
+  for (const group of [...projectGroups, null]) {
+    const id = group?.id || "";
+    const all = buckets.get(id);
+    const matchGroup = projectGroups.length && (group?.name || tr("ungrouped")).toLowerCase().includes(term);
+    const members = !term || matchGroup ? all : all.filter(project => project.name.toLowerCase().includes(term));
+    if (term && !members.length && !matchGroup) continue;
+    if (projectGroups.length) {
+      const header = makeGroupHeader(group, members, !!term);
+      if (!group && !members.length && !term) header.classList.add("empty-ungrouped");
+      list.append(header);
+      if (header.firstElementChild.getAttribute("aria-expanded") === "false") continue;
+      if (!members.length && !term) {
+        const hint = groupElement("div", "group-empty group-drop-hint", tr(group ? "groupDropHint" : "groupDropOut"));
+        hint.dataset.group = id;
+        list.append(hint);
+      }
+    }
+    let pinned = false;
+    for (const project of members) {
+      if (pinned && !project.pinned) {
+        const divider = groupElement("div", "project-pin-sep");
+        divider.setAttribute("role", "separator");
+        divider.setAttribute("aria-label", tr("pinnedProjects"));
+        divider.dataset.group = id;
+        list.append(divider);
+      }
+      pinned = !!project.pinned;
+      const row = reusable?.get(project.id) || makeProjectRow(project, grouped);
+      row.dataset.group = id;
+      row.draggable = !term;
+      list.append(row);
+    }
+  }
+  if (term && !list.childElementCount) list.append(groupElement("p", "group-empty", tr("groupNoMatch")));
 }
 
 function renderProjects() {
@@ -2528,11 +3014,17 @@ function renderProjects() {
       : tr("noInbox");
   }
 
-  // 左栏在各个视图中共用同一份项目列表。
+  projectContents = grouped;
+  renderProjectRows(true);
+}
+
+// 搜索、折叠和分组排序只重画导航，不重复扫描全部收藏。
+function renderProjectRows(refresh = false) {
   const projectList = document.querySelector("#projectList");
   // 正在改名时，重建列表会打断输入；先记下焦点是否在改名输入框上，重建后再还回去。
   const focused = projectList.contains(document.activeElement) ? document.activeElement : null;
   const focusedId = focused?.closest(".project-row")?.dataset.project;
+  const focusedGroup = focused?.closest(".project-group")?.dataset.group;
   const editing = focused?.classList.contains("project-rename");
   const selection = editing ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = projectList.scrollTop;
@@ -2540,102 +3032,27 @@ function renderProjects() {
   const previousActive = projectList.querySelector(".project-nav.active")?.dataset.project;
   // 移除正在编辑的输入框也可能触发 blur，不能把尚在输入的草稿提前提交。
   if (editing) focused.onblur = null;
+  if (folderDragId) endFolderDrag();
   if (menuTrigger && projectList.contains(menuTrigger)) closeFolderMenu();
+  const previousFold = new Map([...projectList.querySelectorAll(".project-group")].map(row =>
+    [row.dataset.group, row.querySelector(".group-toggle").getAttribute("aria-expanded")]));
+  // 仅分组、折叠或搜索发生变化时，沿用仍可见的项目行和缩略图。
+  const reusable = !refresh && !renamingId && cardProjects === projects
+    ? new Map([...projectList.querySelectorAll(".project-row")].map(row => [row.dataset.id, row]))
+    : null;
   projectList.replaceChildren();
-  const pinCount = projects.filter((project) => project.pinned).length;
-  const divider = document.createElement("div");
-  divider.className = "project-pin-sep";
-  divider.setAttribute("role", "separator");
-  divider.setAttribute("aria-label", tr("pinnedProjects"));
-
-  projects.filter((project) => !project.archived).forEach((project, index) => {
-    const row = document.createElement("div");
-    row.className = "project-row";
-    row.dataset.id = project.id;
-    row.dataset.project = project.id; // 拖拽放下时要读它，缺了会把归属写成 undefined
-
-    row.classList.toggle("is-pinned", !!project.pinned);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `project-nav${activeProject === project.id ? " active" : ""}`;
-    button.dataset.project = project.id;
-    // 每行左侧不是文件夹图标，而是该项目的缩略图（和选项目浮层里的一样）：
-    // 项目自带封面就用封面，否则取项目里某篇的封面，都没有就用名字首字做占位色块。
-    const projectItems = grouped.get(project.id) || [];
-    const thumb = projectThumb(project.name, projectCoverFor(project.id, projectItems));
-    // 置顶的项目在缩略图右下角挂一枚图钉：一眼能看出「它不是因为名字排第一，是钉住的」。
-    if (project.pinned) thumb.append(pinBadge());
-    button.append(thumb);
-
-    if (project.id === renamingId) {
-      // 改名中：名字位置换成输入框（回车保存、Esc 取消、点到别处自动保存）。
-      button.classList.add("is-renaming");
-      const input = document.createElement("input");
-      input.className = "project-rename";
-      input.value = renameDraft;
-      input.maxLength = 28;
-      input.autocomplete = "off";
-      input.setAttribute("aria-label", tr("projectNameLabel"));
-      input.addEventListener("input", () => { renameDraft = input.value; });
-      input.addEventListener("click", (event) => event.stopPropagation());
-      input.addEventListener("dblclick", (event) => event.stopPropagation());
-      input.addEventListener("keydown", (event) => {
-        if (event.isComposing) return;
-        if (event.key === "Enter") { event.preventDefault(); input.blur(); }
-        else if (event.key === "Escape") { event.preventDefault(); stopRename(); }
-      });
-      input.onblur = () => commitRename(project.id, input);
-      button.append(input);
-    } else {
-      const name = document.createElement("span");
-      name.className = "project-name";
-      name.textContent = project.name;
-      name.title = tr("projectTip", { name: project.name, pinned: project.pinned ? tr("pinnedPrefix") : "" });
-      button.append(name);
+  appendProjectSections(projectList, projectContents, reusable);
+  // 只转动发生变化的箭头。文字、缩略图和滚动位置保持稳定。
+  if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    for (const row of projectList.querySelectorAll(".project-group")) {
+      const old = previousFold.get(row.dataset.group);
+      if (!old || old === row.querySelector(".group-toggle").getAttribute("aria-expanded")) continue;
+      const from = old === "true" ? 45 : -45;
+      row.querySelector(".group-chevron").animate?.([
+        { transform: `rotate(${from}deg)` }, { transform: `rotate(${-from}deg)` }
+      ], { duration: 140, easing: "ease-out" });
     }
-
-    const count = document.createElement("strong");
-    count.className = "nav-count";   // 和顶部两个入口同一个小圆标样式
-    count.textContent = projectItems.length;
-    button.append(count);
-
-    button.addEventListener("click", () => { if (project.id !== renamingId) selectProject(project.id); });
-    button.addEventListener("dblclick", (event) => {
-      if (project.id === renamingId) return;
-      event.preventDefault();
-      startRename(project.id, project.name);
-    });
-    button.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      openFolderMenu(project.id, event.clientX, event.clientY, button);
-    });
-
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "project-more";
-    more.title = tr("moreActions");
-    more.setAttribute("aria-haspopup", "menu");
-    more.setAttribute("aria-expanded", "false");
-    more.setAttribute("aria-label", tr("projectAria", { name: project.name }));
-    more.textContent = "⋯";
-    more.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (menuTrigger === more) { closeFolderMenu(true); return; }
-      const rect = more.getBoundingClientRect();
-      openFolderMenu(project.id, rect.right, rect.bottom + 6, more);
-    });
-
-    row.append(button, more);
-    // 拖拽排序：整行可拖，抓着上下移动就能换顺序。
-    row.draggable = true;
-    row.addEventListener("dragstart", (event) => startFolderDrag(event, project.id, row));
-    row.addEventListener("dragend", endFolderDrag);
-    // 拖拽收藏到项目：监听挂在外层行上，这样右侧「⋯」那一小块也能接收放下。
-    enableDropTarget(row);
-    projectList.append(row);
-    // 置顶区和其余项目之间画一条细线：告诉用户「上面这几个是钉住的，拖下来就是取消置顶」。
-    if (pinCount && index === pinCount - 1 && projects.length > pinCount) projectList.append(divider.cloneNode(true));
-  });
+  }
 
   syncProjectNavigation();
   projectList.scrollTop = scroll;
@@ -2647,6 +3064,8 @@ function renderProjects() {
     renameFocusPending = false;
     renameInput.focus({ preventScroll: !selectAll });
     renameInput.setSelectionRange(...(selectAll ? [0, renameInput.value.length] : selection));
+  } else if (focusedGroup !== undefined) {
+    groupHeader(focusedGroup)?.querySelector(focused.classList.contains("group-more") ? ".group-more" : ".group-toggle")?.focus({ preventScroll: true });
   } else if (focusedId) {
     const row = projectList.querySelector(`.project-row[data-project="${cssEscape(focusedId)}"]`);
     row?.querySelector(focused.classList.contains("project-more") ? ".project-more" : ".project-nav")?.focus({ preventScroll: true });
@@ -2661,6 +3080,94 @@ function renderProjects() {
       else showCardProject(select, select.dataset.projectId);
     }
   }
+}
+
+function makeProjectRow(project, grouped) {
+  const row = document.createElement("div");
+  row.className = "project-row";
+  row.dataset.id = project.id;
+  row.dataset.project = project.id; // 拖拽放下时要读它，缺了会把归属写成 undefined
+
+  row.classList.toggle("is-pinned", !!project.pinned);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `project-nav${activeProject === project.id ? " active" : ""}`;
+  button.dataset.project = project.id;
+  // 每行左侧不是文件夹图标，而是该项目的缩略图（和选项目浮层里的一样）：
+  // 项目自带封面就用封面，否则取项目里某篇的封面，都没有就用名字首字做占位色块。
+  const projectItems = grouped.get(project.id) || [];
+  const thumb = projectThumb(project.name, projectCoverFor(project.id, projectItems));
+  // 置顶的项目在缩略图右下角挂一枚图钉：一眼能看出「它不是因为名字排第一，是钉住的」。
+  if (project.pinned) thumb.append(pinBadge());
+  button.append(thumb);
+
+  if (project.id === renamingId) {
+    // 改名中：名字位置换成输入框（回车保存、Esc 取消、点到别处自动保存）。
+    button.classList.add("is-renaming");
+    const input = document.createElement("input");
+    input.className = "project-rename";
+    input.value = renameDraft;
+    input.maxLength = 28;
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", tr("projectNameLabel"));
+    input.addEventListener("input", () => { renameDraft = input.value; });
+    input.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("dblclick", (event) => event.stopPropagation());
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Enter") { event.preventDefault(); input.blur(); }
+      else if (event.key === "Escape") { event.preventDefault(); stopRename(); }
+    });
+    input.onblur = () => commitRename(project.id, input);
+    button.append(input);
+  } else {
+    const name = document.createElement("span");
+    name.className = "project-name";
+    name.textContent = project.name;
+    name.title = tr("projectTip", { name: project.name, pinned: project.pinned ? tr("pinnedPrefix") : "" });
+    button.append(name);
+  }
+
+  const count = document.createElement("strong");
+  count.className = "nav-count";   // 和顶部两个入口同一个小圆标样式
+  count.textContent = projectItems.length;
+  button.append(count);
+
+  button.addEventListener("click", () => { if (project.id !== renamingId) selectProject(project.id); });
+  button.addEventListener("dblclick", (event) => {
+    if (project.id === renamingId) return;
+    event.preventDefault();
+    startRename(project.id, project.name);
+  });
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    openFolderMenu(project.id, event.clientX, event.clientY, button);
+  });
+
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "project-more";
+  more.title = tr("moreActions");
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-expanded", "false");
+  more.setAttribute("aria-label", tr("projectAria", { name: project.name }));
+  more.textContent = "⋯";
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (menuTrigger === more) { closeFolderMenu(true); return; }
+    const rect = more.getBoundingClientRect();
+    openFolderMenu(project.id, rect.right, rect.bottom + 6, more);
+  });
+
+  row.append(button, more);
+  // 拖拽排序：整行可拖，抓着上下移动就能换顺序。
+  row.draggable = true;
+  row.addEventListener("dragstart", (event) => startFolderDrag(event, project.id, row));
+  row.addEventListener("dragend", endFolderDrag);
+  // 拖拽收藏到项目：监听挂在外层行上，这样右侧「⋯」那一小块也能接收放下。
+  enableDropTarget(row);
+
+  return row;
 }
 
 function enableDropTarget(target) {
@@ -2700,16 +3207,19 @@ function clearDropHighlights() {
 const FOLDER_DRAG_TYPE = "application/x-leafmoor-folder";
 
 function isFolderDrag(event) {
+  if (folderDragId) return true;
   const types = event?.dataTransfer?.types;
   return !!types && Array.from(types).includes(FOLDER_DRAG_TYPE);
 }
 
-function startFolderDrag(event, projectId, row) {
+function startFolderDrag(event, projectId, row, group = false) {
   // 从改名输入框或「⋯」按钮上按下的，交给它们自己处理（选文字 / 开菜单）。
-  if (folderDragBlocked || renamingId) {
+  // 列表可能在按下后滚动或重绘，不能误拖到另一行。
+  if ((folderPress && folderPress !== row) || folderDragBlocked || renamingId || projectSearch.value.trim()) {
     event.preventDefault();
     return;
   }
+  draggingGroup = group;
   folderDragId = projectId;
   const transfer = event.dataTransfer;
   if (transfer) {
@@ -2736,82 +3246,100 @@ function startFolderDrag(event, projectId, row) {
   document.querySelector("#projectList")?.classList.add("is-sorting");
 }
 
-// 窄窗口按横向位置排序，置顶边界和桌面共用同一套规则。
-function moveFolderDropLine(event) {
-  const projectList = document.querySelector("#projectList");
-  if (!projectList || !folderDragId) return;
-  const rows = [...projectList.children].filter((element) => element.classList.contains("project-row"));
-  let target = null;
-  for (const row of rows) {
-    if (row.dataset.id === folderDragId) continue; // 被拖的那行不参与比较
-    const bounds = row.getBoundingClientRect();
-    const before = horizontalProjects?.matches
-      ? event.clientX < bounds.left + bounds.width / 2
-      : event.clientY < bounds.top + bounds.height / 2;
-    if (before) { target = row; break; }
-  }
-  // 先把「插到哪一行前面」换成下标（去掉被拖那项后，它前面还有几行），
-  // 夹到允许区间里，再换回行对象——这样指示线本身也只在合法的落点上出现，
-  // 用户看到的「会插到这里」和松手后的结果永远一致。
-  const others = rows.filter((row) => row.dataset.id !== folderDragId);
-  const index = target ? rows.slice(0, rows.indexOf(target)).filter((row) => row.dataset.id !== folderDragId).length : others.length;
-  const [min, max] = folderDropRange();
-  const before = others[Math.max(min, Math.min(max, index))] || null;
-  if (!folderDropLine) {
-    folderDropLine = document.createElement("div");
-    folderDropLine.className = "folder-drop-line";
-  }
-  if (folderDropLine.nextSibling === before && folderDropLine.parentNode === projectList) return;
-  projectList.insertBefore(folderDropLine, before); // before 为 null 时自动插到末尾
+// 分组标题是整组的落点。拖到项目行时用相邻项目 ID 表示位置，
+// 不把折叠、归档或分组后变化的屏幕下标写回全库。
+function clearFolderDrop() {
+  folderDrop = null;
+  folderDropLine?.remove();
+  projectListEl.querySelector(".group-drop-target")?.classList.remove("group-drop-target");
 }
 
-// 指示线上面有几行（不算被拖的那行）= 它在新顺序里该待的下标。
-function folderDropIndex() {
-  const projectList = document.querySelector("#projectList");
-  if (!projectList || !folderDropLine?.parentNode) return null;
-  const children = [...projectList.children];
-  const lineAt = children.indexOf(folderDropLine);
-  if (lineAt < 0) return null;
-  return children
-    .slice(0, lineAt)
-    .filter((element) => element.classList.contains("project-row") && element.dataset.id !== folderDragId)
-    .length;
+function showFolderLine(before) {
+  if (!folderDropLine) folderDropLine = groupElement("div", "folder-drop-line");
+  if (folderDropLine.parentNode !== projectListEl || folderDropLine.nextSibling !== before) {
+    projectListEl.insertBefore(folderDropLine, before);
+  }
+}
+
+function moveFolderDropLine(event) {
+  if (!folderDragId) return;
+  const horizontal = horizontalProjects?.matches;
+  const after = el => {
+    const rect = el.getBoundingClientRect();
+    return horizontal ? event.clientX >= rect.left + rect.width / 2 : event.clientY >= rect.top + rect.height / 2;
+  };
+  const hit = event.target.closest?.("[data-group]");
+  const header = hit?.closest(".project-group, .group-drop-hint");
+  // 指针在行间空隙时归到上方最近的分组，避免放进无关分组。
+  const groupId = hit?.dataset.group ??
+    [...projectListEl.querySelectorAll(".project-group")].findLast(after)?.dataset.group ??
+    projectGroups[0]?.id ?? "";
+  const highlighted = projectListEl.querySelector(".group-drop-target");
+  if (header && highlighted?.dataset.group === groupId && !draggingGroup) return;
+  highlighted?.classList.remove("group-drop-target");
+
+  if (draggingGroup) {
+    const headers = [...projectListEl.querySelectorAll(".project-group")];
+    const before = headers.find(row => row.dataset.group !== folderDragId && (!row.dataset.group || !after(row)));
+    folderDrop = { beforeId: before?.dataset.group || null };
+    showFolderLine(before || null);
+    return;
+  }
+
+  const dragged = projectFor(folderDragId);
+  if (!dragged) return;
+  if (header) {
+    folderDropLine?.remove();
+    if (groupIdFor(dragged) !== groupId) groupHeader(groupId)?.classList.add("group-drop-target");
+    folderDrop = { groupId };
+    return;
+  }
+
+  const rows = [...projectListEl.querySelectorAll(".project-row")].filter(row =>
+    row.dataset.group === groupId && row.dataset.id !== folderDragId);
+  const lane = rows.filter(row => row.classList.contains("is-pinned") === !!dragged.pinned);
+  const before = lane.find(row => !after(row));
+  const sectionIndex = projectGroups.findIndex(group => group.id === groupId);
+  const boundary = sectionIndex < 0 ? null : groupHeader(projectGroups[sectionIndex + 1]?.id || "");
+  const firstPlain = dragged.pinned && rows.find(row => !row.classList.contains("is-pinned"));
+  folderDrop = { groupId, beforeId: before?.dataset.id || null };
+  showFolderLine(before || firstPlain || boundary);
 }
 
 async function commitFolderOrder() {
-  const index = folderDropIndex();
-  const dragged = projects.find((project) => project.id === folderDragId);
-  if (index == null || !dragged) return;
-  const rest = projects.filter((project) => project.id !== dragged.id);
-  const [min, max] = folderDropRange();
-  const at = Math.max(min, Math.min(max, index));
-  rest.splice(at, 0, dragged);
-  if (rest.every((project, i) => project.id === projects[i].id)) return; // 位置没变，不用写库
-  if (!await commitProjectMutation({ type: "REORDER_PROJECTS", ids: rest.map(project => project.id) })) return;
-  renderProjects();
-  showToast(tr("movedToPosition", { name: dragged.name, n: rest.indexOf(dragged) + 1 }));
-}
-
-// 拖拽排序只在「自己那一区」里发生：置顶的项目只能在置顶那几个之间换位，
-// 普通项目只能在其余项目里换位。想把项目挪进 / 挪出置顶区请用右键菜单里的
-// 「置顶项目 / 取消置顶」——拖动的时候悄悄改掉置顶状态，会让「拖到第 1 个」
-// 这种动作的结果变得不可预测（拖上去就变成置顶，再拖下来就丢掉置顶）。
-// 返回值是允许的下标区间 [最小, 最大]，下标按「去掉被拖的那项之后」的列表算。
-function folderDropRange() {
-  const rest = projects.filter((project) => project.id !== folderDragId);
-  const pins = rest.filter((project) => project.pinned).length;
-  const dragged = projects.find((project) => project.id === folderDragId);
-  return dragged?.pinned ? [0, pins] : [pins, rest.length];
+  if (!folderDrop) return;
+  const { groupId, beforeId } = folderDrop;
+  if (draggingGroup) {
+    const index = projectGroups.findIndex(group => group.id === folderDragId);
+    if (index >= 0 && (projectGroups[index + 1]?.id || null) !== beforeId) await reorderGroup(folderDragId, beforeId);
+    return;
+  }
+  const dragged = projectFor(folderDragId);
+  if (!dragged) return;
+  if (groupIdFor(dragged) !== groupId) {
+    await moveProjectToGroup(dragged.id, groupId, beforeId);
+    return;
+  }
+  if (beforeId === undefined) return; // 放到自己的组名上，顺序不变。
+  const lane = projects.filter(p => !p.archived && !!p.pinned === !!dragged.pinned && (p.groupId || "") === groupId);
+  if ((lane[lane.indexOf(dragged) + 1]?.id || null) === beforeId) return;
+  if (await changeGroup("move", { projectId: dragged.id, groupId: groupId || null, beforeId })) {
+    const visible = [...projectListEl.querySelectorAll(".project-row")].filter(row => row.dataset.group === groupId);
+    const position = visible.findIndex(row => row.dataset.id === dragged.id) + 1;
+    if (position) showToast(tr("movedToPosition", { name: dragged.name, n: position }));
+  }
 }
 
 function endFolderDrag() {
+  clearFolderDrop();
+  folderPress = null;
+  draggingGroup = false;
   folderDragId = null;
   folderDragBlocked = false;
-  folderDropLine?.remove();
   folderDropLine = null;
   folderDragPreview?.remove();
   folderDragPreview = null;
-  document.querySelectorAll(".project-row.is-dragging").forEach((row) => row.classList.remove("is-dragging"));
+  projectListEl.querySelectorAll(".is-dragging").forEach((row) => row.classList.remove("is-dragging"));
   document.querySelector("#projectList")?.classList.remove("is-sorting");
   clearDropHighlights();
 }
@@ -2894,6 +3422,8 @@ function projectThumb(name, cover) {
 
 function startRename(id, currentName) {
   closeFolderMenu();
+  if (!projectSearchBar.hidden) setProjectSearch(false);
+  revealProjectGroup(id);
   renamingId = id;
   renameDraft = currentName ?? projects.find((project) => project.id === id)?.name ?? "";
   renameFocusPending = true;
@@ -2982,6 +3512,7 @@ function openFolderMenu(projectId, x, y, trigger) {
     // 置顶放在第一项：这是最常用的一步操作（把常用的项目挪到手边），
     // 也比「双击改名」更安全——点错了再点一次「取消置顶」就回来。
     menuItem(project.pinned ? tr("unpinProject") : tr("pinProject"), project.pinned ? "unpin" : "pin", () => toggleProjectPin(projectId)),
+    ...(!project.archived ? [menuItem(tr("groupMove"), "group", () => openMoveGroupMenu(project, trigger, x, y))] : []),
     menuItem(tr("rename"), "pencil", () => startRename(projectId, project.name)),
     menuItem(tr("editNote"), "note", () => editBoard(projectId)),
     menuItem(tr(project.archived ? "restoreProject" : "archiveProject"), "archive", () => toggleProjectArchive(projectId)),
@@ -3054,7 +3585,7 @@ function showMenu(menu, x, y, trigger) {
     page: window.scrollY, projects: projectListEl.scrollTop, left: projectListEl.scrollLeft,
     width: window.innerWidth, height: window.innerHeight
   };
-  if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
+  if (trigger?.getAttribute("aria-haspopup") === "menu") trigger.setAttribute("aria-expanded", "true");
   const buttons = [...menu.querySelectorAll(".folder-menu-item")];
   menu.addEventListener("keydown", event => {
     if (event.key === "Tab") {
@@ -3109,6 +3640,10 @@ function menuItem(label, icon, onPick, danger = false) {
     refresh: "M20.5 9a9 9 0 0 0-15.4-3L3 9m0-5v5h5m-4.5 6a9 9 0 0 0 15.4 3l2.1-3m0 5v-5h-5",
     read: "M4 5h16v14H4zM8 12l3 3 5-6",
     folder: "M3 5h7l2 3h9v11H3z",
+    group: "M3 6h7l2 3h9v11H3zM5 3h7l2 3h5",
+    ungroup: "M10 5H4v14h12v-4M9 12h12m-4-4 4 4-4 4",
+    plus: "M12 5v14M5 12h14", check: "m5 12 4 4 10-10",
+    up: "M12 20V4m-7 7 7-7 7 7", down: "M12 4v16m-7-7 7 7 7-7",
     collapse: "m6 15 6-6 6 6",
     spark: "M10 3q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Zm8 11q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Z",
     // 下面几个是「单篇收藏菜单」用的：
@@ -3142,13 +3677,13 @@ function closeFolderMenu(restoreFocus = false) {
   folderMenu = null;
   menuTrigger = null;
   menuPosition = null;
-  if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
+  if (trigger?.getAttribute("aria-haspopup") === "menu") trigger.setAttribute("aria-expanded", "false");
   if (restoreFocus === true && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 
 document.addEventListener("pointerdown", (event) => {
   if (!folderMenu || folderMenu.contains(event.target)) return;
-  if (menuTrigger?.matches(".project-more, .reading-more") && menuTrigger.contains(event.target)) return;
+  if (menuTrigger?.matches(".project-more, .group-more, .reading-more") && menuTrigger.contains(event.target)) return;
   closeFolderMenu();
 }, true);
 window.addEventListener("blur", closeFolderMenu);

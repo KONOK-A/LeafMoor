@@ -76,6 +76,28 @@
             </button>
             <!-- 项目列表始终接在“全部项目”下方，并通过缩进和较小尺寸表达从属关系。 -->
             <div class="projects-section">
+              <div class="project-tools">
+                <span data-i18n="groupProjectsLabel">项目</span>
+                <button id="toggleGroups" type="button" aria-controls="projectList" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path class="fold-all" d="m6 4 6 5 6-5M6 20l6-5 6 5"/>
+                    <path class="unfold-all" d="m6 9 6-5 6 5M6 15l6 5 6-5"/>
+                  </svg>
+                </button>
+                <button id="findProject" type="button" aria-expanded="false" aria-controls="projectSearchBar" data-i18n-title="groupFind" data-i18n-aria-label="groupFind" title="查找项目或分组" aria-label="查找项目或分组">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+                </button>
+                <button id="newGroup" type="button" data-i18n-title="newGroup" data-i18n-aria-label="newGroup" title="新建分组" aria-label="新建分组">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newGroup">新建分组</span>
+                </button>
+              </div>
+              <div id="projectSearchBar" class="project-tools project-search" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+                <input id="projectSearch" type="search" autocomplete="off" aria-controls="projectList" data-i18n-placeholder="groupFind" data-i18n-aria-label="groupFind" placeholder="查找项目或分组" aria-label="查找项目或分组" />
+                <button id="closeProjectSearch" type="button" data-i18n-title="groupFindClose" data-i18n-aria-label="groupFindClose" title="关闭项目搜索" aria-label="关闭项目搜索">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+                </button>
+              </div>
               <div id="projectList" class="project-list"></div>
             </div>
             <div class="sidebar-footer">
@@ -191,6 +213,17 @@
       </div>
     </div>
 
+    <template id="groupArtwork">
+      <svg class="group-art" viewBox="0 0 32 32" aria-hidden="true" stroke="none">
+        <!-- Three paper layers stay separated at the 21px navigation size. -->
+        <path class="group-base" fill="#875a40" d="m3 20.7 2.8-1.5 10.2 5.5 10.2-5.5 2.8 1.5a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 22.1a.8.8 0 0 1 0-1.4Z"/>
+        <path fill="#e86232" d="m3 14.2 2.8-1.5 10.2 5.5 10.2-5.5 2.8 1.5a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 15.6a.8.8 0 0 1 0-1.4Z"/>
+        <path fill="#bd4627" d="m5.8 12.7 10.2 5.5v4.2l-.8-.2L3 15.6a.8.8 0 0 1 0-1.4Z"/>
+        <path fill="#efac48" d="M15.2 1.8a1.7 1.7 0 0 1 1.6 0L29 8.4a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 9.8a.8.8 0 0 1 0-1.4Z"/>
+        <path fill="#d78b35" d="M3 8.4 16 11v5.6l-.8-.2L3 9.8a.8.8 0 0 1 0-1.4Z"/>
+        <path fill="#ffe3a7" d="m16 11 6.6-6.1L29 8.4a.8.8 0 0 1 0 1.4Z"/>
+      </svg>
+    </template>
     <template id="cardTemplate">
       <article class="card">
         <label class="select-badge" data-i18n-aria-label="selectItem" aria-label="选择此网页"><input type="checkbox" class="select-check" /></label>

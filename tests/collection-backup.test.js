@@ -95,6 +95,61 @@ const send = (message, from) => new Promise((resolve) => {
 });
 const importFile = (commit = false) => send({ type: "IMPORT_COLLECTION_BACKUP", file, commit }, sender);
 
+async function verifyProjectGroups() {
+  store.leafMoorProjectGroups = [{ id: "existing-group", name: "Local name", collapsed: false }];
+  store.leafMoorProjects = [{ id: "existing-project", name: "Local Project", groupId: "existing-group" }];
+  availableFile = {
+    version: 6, items: [],
+    projectGroups: [
+      { id: "existing-group", name: "Old name", collapsed: true },
+      { id: "alias", name: "local name", collapsed: true },
+      { id: "research", name: "   Research    Notes ", collapsed: true },
+      { id: "empty-group", name: "Empty" },
+      { id: "repeated", name: "Ambiguous" }, { id: "repeated", name: "Ambiguous duplicate" },
+      { id: "constructor", name: "Invalid" }
+    ],
+    projects: [
+      { id: "existing-project", name: "Earlier Project", groupId: "research" },
+      { id: "research-one", name: "Research", groupId: "research", pinned: true },
+      { id: "archived-note", name: "Historic", groupId: "alias", archived: true },
+      { id: "renamed-group", name: "Renamed Group Member", groupId: "existing-group" },
+      { id: "orphan-project", name: "Orphan", groupId: "repeated" }
+    ]
+  };
+  const before = structuredClone(store);
+  const preview = await importFile();
+  assert.equal(preview.summary.groups, 2);
+  assert.deepEqual(store, before);
+  rejectNextWrite = true;
+  assert.equal((await importFile(true)).ok, false);
+  rejectNextWrite = false;
+  assert.deepEqual(store, before);
+  assert.deepEqual(plain((await importFile(true)).summary), plain(preview.summary));
+  assert.deepEqual(store.leafMoorProjectGroups, [
+    { id: "existing-group", name: "Local name", collapsed: false },
+    { id: "research", name: "Research Notes", collapsed: true },
+    { id: "empty-group", name: "Empty", collapsed: false }
+  ]);
+  const project = id => store.leafMoorProjects.find(project => project.id === id);
+  assert.equal(project("existing-project").groupId, "existing-group");
+  assert.equal(project("research-one").groupId, "research");
+  assert.equal(project("research-one").pinned, true);
+  assert.equal(project("renamed-group").groupId, "existing-group");
+  assert.equal(project("archived-note").groupId, "existing-group");
+  assert.equal(project("archived-note").archived, true);
+  assert.equal(project("orphan-project").groupId, undefined);
+  const after = structuredClone(store);
+  assert.equal((await importFile(true)).summary.groups, 0);
+  assert.deepEqual(store, after);
+
+  availableFile = { version: 6, items: [], projectGroups: [{ id: "solo", name: "Group only", collapsed: true }] };
+  assert.equal((await importFile()).summary.groups, 1);
+  assert.equal((await importFile(true)).summary.groups, 1);
+  assert.deepEqual(store.leafMoorProjectGroups.at(-1), { id: "solo", name: "Group only", collapsed: true });
+  assert.deepEqual(store.leafMoorItems, after.leafMoorItems);
+  assert.deepEqual(store.leafMoorProjects, after.leafMoorProjects);
+}
+
 async function verifyDelayedQuickWrite() {
   const id = "handwritten";
   const original = page(id, "https://writing.test/article", {
@@ -408,6 +463,7 @@ async function run() {
   assert.equal((await importFile(true)).summary.added, 2);
   assert.equal(store.leafMoorItems.find(item => item.id === "repo").githubText, "Saved README");
   assert.equal(store.leafMoorItems.find(item => item.id === "other").githubText, undefined);
+  await verifyProjectGroups();
   console.log("PASS backup validation, isolated preview, serialized merge, idempotent restore, and delayed quick writing");
 }
 

@@ -165,6 +165,8 @@
     // 输入法确认或取消候选时，仍由输入法处理回车和 Esc。
     if (!settle || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
+      // 搜索框先清空查询，避免误关仍有未保存选择的弹窗。
+      if (event.target.matches?.("input[type=search]") && event.target.value) return;
       if (!current?.cancelable) return;
       event.preventDefault();
       event.stopPropagation();
@@ -190,9 +192,9 @@
       return;
     }
     if (event.key === "Enter") {
-      // 按钮、链接和折叠区标题按回车时由浏览器处理。
+      // 搜索框自己处理回车，按钮、链接和折叠区标题交给浏览器。
       const active = document.activeElement;
-      if (active?.matches("button, a[href], summary, select, input[type=file], input[type=checkbox], input[type=radio]")) return;
+      if (active?.matches("button, a[href], summary, select, input[type=search], input[type=file], input[type=checkbox], input[type=radio]")) return;
       // 多行输入框里回车 = 换行（写摘要时要分段）；想直接保存按 ⌘/Ctrl + 回车。
       if (active?.tagName === "TEXTAREA" && !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
@@ -576,7 +578,8 @@
     });
     extraEl.hidden = !extraEl.childElementCount;
     renderCover(config.cover);
-    iconEl.innerHTML = ICONS[config.tone] || ICONS.question;
+    if (config.icon) iconEl.replaceChildren(config.icon);
+    else iconEl.innerHTML = ICONS[config.tone] || ICONS.question;
     okBtn.textContent = config.confirmText;
     cancelBtn.textContent = config.cancelText;
     cancelBtn.hidden = !config.cancelable;

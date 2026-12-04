@@ -231,7 +231,7 @@ const cardFolderOptions = () => {
   rightClick(rowOf("work").querySelector(".project-nav"));
   await tick(10);
   check("右键弹出菜单", !!document.querySelector(".folder-menu"));
-  check("菜单里是「置顶项目 / 重命名 / 编辑简介 / 归档项目 / 删除项目」", menuItems().map((item) => item.textContent).join(" / ") === "置顶项目 / 重命名 / 编辑简介 / 归档项目 / 删除项目", menuItems().map((i) => i.textContent).join(" / "));
+  check("菜单里是「置顶项目 / 移到分组 / 重命名 / 编辑简介 / 归档项目 / 删除项目」", menuItems().map((item) => item.textContent).join(" / ") === "置顶项目 / 移到分组 / 重命名 / 编辑简介 / 归档项目 / 删除项目", menuItems().map((i) => i.textContent).join(" / "));
   check("菜单顶部标着项目名", document.querySelector(".folder-menu-title")?.textContent === "工作与灵感");
   pointerdown(document.body);
   await tick(10);
@@ -300,6 +300,39 @@ const cardFolderOptions = () => {
   await tick(20);
   check("放下后收藏进入该项目", store.leafMoorItems.find((item) => item.id === "i2")?.projectId === design.id, String(store.leafMoorItems.find((item) => item.id === "i2")?.projectId));
   check("高亮已经清掉", !designRow.classList.contains("drop-target"));
+
+  console.log("\n── 分组只改变左栏组织方式，查找和解散均保留收藏 ──");
+  const savedItems = JSON.stringify(store.leafMoorItems);
+  rightClick(rowOf(design.id).querySelector(".project-nav"));
+  click(menuItem("移到分组"));
+  await tick();
+  const member = document.querySelector(`.group-member input[value="${design.id}"]`);
+  check("从项目新建首个分组时预选该项目", member?.checked);
+  document.querySelector('.lod-fields [data-field="name"]').value = "设计参考";
+  click(document.querySelector(".lod-ok"));
+  await tick(30);
+  const group = store.leafMoorProjectGroups[0];
+  const groupRow = () => document.querySelector(`.project-group[data-group="${group.id}"]`);
+  check("项目移入新分组", rowOf(design.id)?.dataset.group === group.id);
+  click(groupRow().querySelector(".group-toggle"));
+  await tick(20);
+  check("折叠隐藏成员并保存状态", !rowOf(design.id) && store.leafMoorProjectGroups[0].collapsed);
+  click(document.querySelector("#findProject"));
+  const search = document.querySelector("#projectSearch");
+  search.value = "设计参考";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  check("按组名查找会临时展示折叠的成员", !!rowOf(design.id) && store.leafMoorProjectGroups[0].collapsed);
+  pressKey(search, "Enter");
+  await tick(30);
+  check("回车选中项目、展开分组并将焦点移到该项目",
+    document.activeElement === rowOf(design.id)?.querySelector(".project-nav.active") && !store.leafMoorProjectGroups[0].collapsed);
+  rightClick(groupRow().querySelector(".group-toggle"));
+  click(menuItem("解散分组"));
+  await tick();
+  click(document.querySelector(".lod-ok"));
+  await tick(30);
+  check("解散最后一个分组后恢复普通列表", !document.querySelector(".project-group") && !!rowOf(design.id));
+  check("分组操作没有改写收藏", JSON.stringify(store.leafMoorItems) === savedItems);
 
   console.log("\n── 项目行的视觉规矩（静态锁，jsdom 看不出排版）──");
   // 项目行左侧是「实心缩略图」而不是线框图标：图标时代它自带一圈留白，

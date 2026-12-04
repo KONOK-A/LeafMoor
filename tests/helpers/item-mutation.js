@@ -26,6 +26,7 @@ module.exports = function install(window) {
     UPDATE_PROJECT: message => context.updateProject(message.id, message.patch),
     TOGGLE_PROJECT_PIN: message => context.toggleProjectPin(message.id),
     REORDER_PROJECTS: message => context.reorderProjects(message.ids),
+    PROJECT_GROUP: message => context.mutateProjectGroup(message),
     ORDER_ITEMS: message => context.updateItemOrder(message.scope, message.ids),
     CLEAR_COLLECTION: () => context.clearCollection(),
     UPDATE_SETTINGS: message => context.updateCollectionSettings(message.patch)

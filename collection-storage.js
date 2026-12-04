@@ -1,6 +1,7 @@
 const collectionStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 const POSITIONS_KEY = "leafMoorReadingPositions";
 const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
+const PROJECT_GROUPS_KEY = "leafMoorProjectGroups";
 let itemWriteQueue = Promise.resolve();
 
 // Serialize each read-modify-write, leaving metadata extraction and UI feedback outside the queue.
@@ -228,6 +229,123 @@ function reorderProjects(ids) {
     const next = projects.map(project => rank.has(project.id) ? moved[index++] : project);
     await collectionStore.set({ [PROJECTS_KEY]: next });
     return { ok: true };
+  });
+}
+
+function projectGroupName(value) {
+  if (typeof value !== "string") return "";
+  return [...value.trim().replace(/\s+/g, " ")].slice(0, 28).join("").trimEnd();
+}
+
+function withProjectGroup(project, groupId) {
+  if ((project.groupId || null) === groupId) return project;
+  const next = { ...project };
+  if (groupId) next.groupId = groupId;
+  else delete next.groupId;
+  return next;
+}
+
+function mutateProjectGroup({ operation, id, name, projectId, groupId, collapsed, beforeId,
+  addIds = [], removeIds = [], originalName, previousGroups }) {
+  return queueItemWrite(async () => {
+    const keys = ["collapse", "collapseAll", "reorder"].includes(operation) ? [PROJECT_GROUPS_KEY] : [PROJECT_GROUPS_KEY, PROJECTS_KEY];
+    const stored = await collectionStore.get(keys);
+    const groups = stored[PROJECT_GROUPS_KEY] || [];
+    const projects = stored[PROJECTS_KEY] || [];
+    const ok = { ok: true };
+    const invalid = { ok: false, error: "invalidGroup" };
+    const group = groups.find(entry => entry.id === id);
+    const write = (nextGroups, nextProjects) => collectionStore.set({
+      ...(nextGroups && { [PROJECT_GROUPS_KEY]: nextGroups }),
+      ...(nextProjects && { [PROJECTS_KEY]: nextProjects })
+    });
+
+    if (operation === "create" || operation === "rename") {
+      // 编辑期间其他窗口可能改过名称或成员归属，只更新仍匹配的操作。
+      if (originalName !== undefined && originalName !== group?.name) return invalid;
+      const clean = projectGroupName(name);
+      if (!clean || (operation === "rename" && !group) ||
+          !Array.isArray(addIds) || !Array.isArray(removeIds) ||
+          (operation === "create" && removeIds.length)) return invalid;
+      if (groups.some(entry => entry !== group && entry.name.toLowerCase() === clean.toLowerCase())) {
+        return { ok: false, error: "duplicateGroup" };
+      }
+      const add = new Set(addIds);
+      if (operation === "create" && projectId !== undefined) add.add(projectId);
+      const remove = new Set(removeIds);
+      const byId = new Map(projects.map(project => [project.id, project]));
+      const expected = previousGroups && new Map(previousGroups);
+      for (const projectId of add) {
+        const project = byId.get(projectId);
+        if (!project || project.archived || remove.has(projectId) ||
+            (expected && expected.get(projectId) !== (project.groupId || null))) return invalid;
+      }
+      for (const projectId of remove) {
+        const project = byId.get(projectId);
+        if (!project || project.archived || project.groupId !== group.id) return invalid;
+      }
+      const next = operation === "create" ? { id: crypto.randomUUID(), name: clean, collapsed: false }
+        : { ...group, name: clean, collapsed: add.size ? false : group.collapsed };
+      const nextGroups = operation === "create" ? [...groups, next] : groups.map(entry => entry === group ? next : entry);
+      const nextProjects = add.size || remove.size ? projects.map(project => {
+        if (add.has(project.id)) return withProjectGroup(project, next.id);
+        if (remove.has(project.id)) return withProjectGroup(project, null);
+        return project;
+      }) : null;
+      await write(nextGroups, nextProjects);
+      return { ok: true, group: next };
+    }
+
+    if (operation === "move") {
+      const project = projects.find(entry => entry.id === projectId && !entry.archived);
+      const target = groups.find(entry => entry.id === groupId);
+      if (!project || (groupId !== null && !target)) return invalid;
+      const inLane = entry => !entry.archived && (entry.groupId || null) === groupId &&
+        Boolean(entry.pinned) === Boolean(project.pinned);
+      if (beforeId !== undefined && beforeId !== null &&
+          !projects.some(entry => entry.id === beforeId && inLane(entry))) return invalid;
+      const moved = withProjectGroup(project, groupId);
+      const next = projects.map(entry => entry === project ? moved : entry);
+      if (beforeId !== undefined && beforeId !== projectId) {
+        next.splice(next.indexOf(moved), 1);
+        const at = beforeId === null ? next.findLastIndex(inLane) : next.findIndex(entry => entry.id === beforeId);
+        // Without a peer in the target lane, keep the global position used by the overview.
+        next.splice(at < 0 ? projects.indexOf(project) : at + Number(beforeId === null), 0, moved);
+      }
+      const expanded = target?.collapsed ? groups.map(entry => entry === target ? { ...entry, collapsed: false } : entry) : null;
+      if (expanded || next.some((entry, index) => entry !== projects[index])) await write(expanded, next);
+      return ok;
+    }
+
+    if (operation === "collapseAll" && typeof collapsed === "boolean") {
+      await collectionStore.set({
+        [PROJECT_GROUPS_KEY]: groups.map(entry => ({ ...entry, collapsed })),
+        leafMoorUngroupedCollapsed: collapsed
+      });
+      return ok;
+    }
+    if (!group) return invalid;
+    if (operation === "collapse" && typeof collapsed === "boolean") {
+      if (group.collapsed !== collapsed) {
+        await write(groups.map(entry => entry === group ? { ...entry, collapsed } : entry));
+      }
+      return ok;
+    }
+    if (operation === "delete") {
+      await write(groups.filter(entry => entry !== group),
+        projects.map(project => project.groupId === id ? withProjectGroup(project, null) : project));
+      return ok;
+    }
+    if (operation === "reorder") {
+      if (beforeId === id) return ok;
+      const next = groups.filter(entry => entry !== group);
+      const at = beforeId === null ? next.length : next.findIndex(entry => entry.id === beforeId);
+      if (at === -1) return invalid;
+      next.splice(at, 0, group);
+      if (next.some((entry, index) => entry !== groups[index])) await write(next);
+      return ok;
+    }
+    return invalid;
   });
 }
 

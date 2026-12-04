@@ -4,6 +4,7 @@
   const keys = {
     items: "leafMoorItems",
     projects: "leafMoorProjects",
+    groups: "leafMoorProjectGroups",
     covers: "leafMoorCovers",
     order: "leafMoorOrder",
     positions: "leafMoorReadingPositions",
@@ -66,10 +67,32 @@
       supported &&
       (value.version === undefined || [1, 2, 3, 4, 5, 6].includes(value.version)) &&
       (value.projects === undefined || Array.isArray(value.projects)) &&
+      (value.projectGroups === undefined || Array.isArray(value.projectGroups)) &&
       ["covers", "order", "positions", "videoSummaries"].every((key) => value[key] === undefined || isRecord(value[key]));
   }
 
-  function restoreProjects(incoming, current) {
+  function restoreProjectGroups(incoming, current) {
+    const counts = countIds(incoming);
+    const byId = new Map(current.map(group => [group.id, group]));
+    const byName = new Map(current.map(group => [projectGroupName(group.name).toLowerCase(), group]));
+    const restored = [];
+    const groupIds = new Map();
+    for (const group of incoming) {
+      const name = projectGroupName(group?.name);
+      if (counts.get(group?.id) !== 1 || !name) continue;
+      const key = name.toLowerCase();
+      let target = byId.get(group.id) || byName.get(key);
+      if (!target) {
+        target = { id: group.id, name, collapsed: group.collapsed === true };
+        restored.push(target);
+        byName.set(key, target);
+      }
+      groupIds.set(group.id, target.id);
+    }
+    return { groups: [...current, ...restored], groupIds, addedGroups: restored.length };
+  }
+
+  function restoreProjects(incoming, current, groupIds) {
     const counts = countIds(incoming);
     const projects = new Map(current.map((project) => [project.id, project]));
     const restored = [];
@@ -87,6 +110,8 @@
         pinned: project.pinned === true
       };
       if (next.pinned && Number.isSafeInteger(project.pinFrom) && project.pinFrom >= 0) next.pinFrom = project.pinFrom;
+      const groupId = groupIds.get(project.groupId);
+      if (groupId) next.groupId = groupId;
       projects.set(next.id, next);
       restored.push({ source: project, project: next });
     }
@@ -236,7 +261,8 @@
   async function merge(backup, stored, commit) {
     const localItems = stored[keys.items] || [];
     const localProjects = stored[keys.projects] || [];
-    const { projects, restored } = restoreProjects(backup.projects || [], localProjects);
+    const { groups, groupIds, addedGroups } = restoreProjectGroups(backup.projectGroups || [], stored[keys.groups] || []);
+    const { projects, restored } = restoreProjects(backup.projects || [], localProjects, groupIds);
     const pages = localItems.filter((item) => item.kind !== "tabs");
     const urls = new Set(pages.map((item) => LeafMoorUrl.normalize(item.url)));
     const packs = new Set(localItems.filter((item) => item.kind === "tabs")
@@ -262,7 +288,10 @@
       }
       return restoredOperations.get(sourceId);
     }
-    const summary = { added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0 };
+    const summary = {
+      added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0,
+      ...(backup.projectGroups && { groups: addedGroups })
+    };
 
     for (const item of backup.items) {
       const tabs = item?.kind === "tabs" ? restoreTabs(item.tabs) : null;
@@ -304,7 +333,10 @@
       if (!tabs && Number.isFinite(y) && y >= 0) positions[id] = y;
     }
 
-    if (!commit || (!summary.added && !summary.projects)) return { summary };
+    if (!commit) return { summary };
+    if (!summary.added && !summary.projects) {
+      return addedGroups ? { summary, write: { [keys.groups]: groups } } : { summary };
+    }
     for (const { entry, record } of summaries) {
       const operationId = validId(record.operationId) && record.operationId.length <= 128
         ? operationFor(record.operationId).id : undefined;
@@ -349,6 +381,7 @@
     });
     const write = {
       [keys.items]: [...localItems, ...importedById.values()],
+      ...(addedGroups && { [keys.groups]: groups }),
       ...(restored.length ? {
         [keys.projects]: [
           ...mergedProjects.filter((project) => project.pinned),
@@ -389,6 +422,7 @@
     const commit = message.commit === true;
     const readAndMerge = async () => {
       const collectionKeys = [keys.items, keys.projects, keys.covers, keys.order, keys.positions];
+      if (backup.projectGroups) collectionKeys.push(keys.groups);
       if (commit && backup.version === 6 && (backup.videoSummaries || backup.items.some(item => isRecord(item?.aiUndo)))) {
         collectionKeys.push(keys.generation, keys.jobs, keys.batches);
       }

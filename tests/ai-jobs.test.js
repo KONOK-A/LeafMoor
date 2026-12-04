@@ -144,6 +144,7 @@ function makeWorker({ store = {}, sessionStore, enabled = true, autoApply = fals
   return {
     request, write, saveNew, config, calls, extractions, lookups, writes, reads, hashes, store, engine,
     mutate: (id, patch) => ctx.mutateItems({ operation: "update", ids: [id], patch }),
+    changeGroup: message => ctx.mutateProjectGroup(message),
     viewedItem(id) {
       const entry = store[keys.items].find(candidate => candidate.id === id);
       const writer = ctx.LeafMoorWriting;
@@ -313,6 +314,20 @@ test("auto applies only with unique current evidence and permits atomic review, 
   assert.equal(moves[0][keys.jobs].find(job => job.id === ambiguous.id).appliedBy, "user");
   assert.equal((await worker.request("AI_DISMISS", { jobId: lookup("no-evidence").id })).success, true);
   assert.equal((await worker.request("AI_REVIEW_STATE")).associations["no-evidence"].suppressed, true);
+});
+
+test("grouping a destination while AI is classifying preserves the result", async () => {
+  const gate = defer();
+  const worker = makeWorker({ autoApply: true, execute: () => gate.promise, store: { [keys.projects]: [project()] } });
+  await worker.saveNew([item("grouped")]);
+  await until(() => worker.calls.length === 1, "dispatch before assigning the destination to a group");
+  const { group } = await worker.changeGroup({ operation: "create", name: "Research", addIds: ["work"] });
+  await worker.changeGroup({ operation: "collapse", id: group.id, collapsed: true });
+  gate.resolve(answer());
+  await until(() => status(worker, "grouped") === "applied", "grouping alone should not invalidate the project");
+  assert.equal(worker.store[keys.items][0].projectId, "work");
+  assert.equal(worker.store[keys.projects][0].groupId, group.id);
+  assert.equal(worker.calls.length, 1);
 });
 
 test("manual move ABA, target changes, deletion, and clear reject old responses", async () => {

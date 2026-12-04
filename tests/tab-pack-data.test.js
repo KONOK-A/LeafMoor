@@ -156,18 +156,26 @@ async function run() {
   assert.equal((await importFile(true)).summary.duplicates, 2);
   assert.deepEqual(store, edited, "reimport retains the edited pack and does not make another remapped copy");
 
+  const grouping = await library({ type: "PROJECT_GROUP", operation: "create", name: "Research folder", projectId: "project" });
+  assert.equal(grouping.ok, true);
+  await library({ type: "PROJECT_GROUP", operation: "collapse", id: grouping.group.id, collapsed: true });
   const exported = await exportFile();
   assert.equal(exported.version, 6);
+  assert.deepEqual(exported.projectGroups, [{ id: grouping.group.id, name: "Research folder", collapsed: true }]);
+  assert.equal(exported.projects.find(project => project.id === "project").groupId, grouping.group.id);
   assert.equal(exported.items.find((item) => item.id === restored.id).title, "Renamed");
   assert.deepEqual(exported.items.find((item) => item.id === restored.id).tabs, tabs);
   const originalBackup = backup;
   backup = exported;
   store.leafMoorItems = [before.leafMoorItems[0]];
   store.leafMoorProjects = [];
+  store.leafMoorProjectGroups = [];
   store.leafMoorCovers = before.leafMoorCovers;
   store.leafMoorOrder = {};
   assert.equal((await exportFile()).version, 6, "page-only exports use the same v6 format");
-  assert.deepEqual(plain((await importFile(true)).summary), { added: 3, projects: 1, duplicates: 1, skipped: 0, remapped: 0 });
+  assert.deepEqual(plain((await importFile(true)).summary), { added: 3, projects: 1, groups: 1, duplicates: 1, skipped: 0, remapped: 0 });
+  assert.deepEqual(store.leafMoorProjectGroups, exported.projectGroups);
+  assert.equal(store.leafMoorProjects.find(project => project.id === "project").groupId, grouping.group.id);
   backup = originalBackup;
   assert.equal((await importFile(true)).summary.duplicates, 2, "the re-export preserves the identity of a remapped pack");
   assert.equal((await library({ type: "MUTATE_ITEMS", operation: "update", ids: ["other"],

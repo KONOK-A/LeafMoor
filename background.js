@@ -334,6 +334,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     DELETE_PROJECT: () => deleteProject(message.id),
     UPDATE_PROJECT: () => updateProject(message.id, message.patch),
     REORDER_PROJECTS: () => reorderProjects(message.ids),
+    PROJECT_GROUP: () => mutateProjectGroup(message),
     TOGGLE_PROJECT_PIN: () => toggleProjectPin(message.id),
     ORDER_ITEMS: () => updateItemOrder(message.scope, message.ids),
     MIGRATE_COLLECTION: () => migrateCollectionItems(message.withDates === true),
