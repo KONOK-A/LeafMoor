@@ -38,7 +38,9 @@
       projects: "Choose a project", newProject: "New project name", cancel: "Cancel", moveTitle: "Move this save to which project?",
       saveTitle: "Add to which project?", saveSingleTitle: "Add this page to which project?",
       singleSaved: "This page is already added — confirming will move it to the selected project", singleNew: "Choose a project to add this page",
-      singleWriting: "Choose a project. AI will draft a title and summary.",
+      singleWriting: "AI will draft a title and summary with one request at most. Your provider may charge for it.",
+      saveAndDraft: (name) => `Add to “${name}” and draft`,
+      createAndDraft: (name) => `Create “${name}” and draft`, reload: "Review updated plan",
       batchSaved: (total, saved) => `${total} tabs, including ${saved} already added — confirming will move them to the selected project`,
       batchNew: (total) => `${total} tabs — choose a project to start adding them`, pages: (n) => `View the ${n} pages to be added`,
       newMove: "Type a new project name and press Enter to move", newSave: "Type a new project name and press Enter to add", inbox: "Inbox",
@@ -50,7 +52,9 @@
       projects: "选择项目", newProject: "新建项目名称", cancel: "取消", moveTitle: "把这篇放到哪个项目？",
       saveTitle: "添加到哪个项目？", saveSingleTitle: "把这个网页添加到哪个项目？",
       singleSaved: "这个网页已经添加过——确认后会一并移进你选的项目", singleNew: "选好项目后就会添加这个网页",
-      singleWriting: "选好项目后，AI 会为网页撰写标题和摘要。",
+      singleWriting: "AI 会为网页拟写标题和摘要，最多发送 1 次请求，服务商可能计费。",
+      saveAndDraft: (name) => `添加到「${name}」并拟写`,
+      createAndDraft: (name) => `新建「${name}」并拟写`, reload: "查看更新后的方案",
       batchSaved: (total, saved) => `共 ${total} 个标签页，其中 ${saved} 个已经添加过——确认后会一并移进你选的项目`,
       batchNew: (total) => `共 ${total} 个标签页，选好项目后就会开始添加`, pages: (n) => `查看将要添加的 ${n} 个网页`,
       newMove: "输入新项目名，回车直接移入", newSave: "输入新项目名，回车直接添加进去", inbox: "等待整理",
@@ -123,6 +127,7 @@
           <button type="button" class="lon-ghost">${copy.cancel}</button>
           <button type="button" class="lon-ghost lon-alternative" hidden></button>
           <button type="button" class="lon-primary"></button>
+          <button type="button" class="lon-reload" hidden>${copy.reload}</button>
         </footer>
       </div>
     `;
@@ -138,6 +143,7 @@
     const folderList = $(".lon-folder-list");
     const newInput = $(".lon-new-input");
     const confirmBtn = $(".lon-primary");
+    const reloadBtn = $(".lon-reload");
     const cancelBtn = $(".lon-foot .lon-ghost");
     const alternative = $(".lon-alternative");
     const writing = $(".lon-writing");
@@ -211,8 +217,8 @@
     };
     const applyLabel = () => {
       const name = pendingNewName();
-      const add = data.writing ? copy.justSaveTo : copy.saveTo;
-      const create = data.writing ? copy.justCreateSave : copy.createSave;
+      const add = data.writeSingle ? copy.saveAndDraft : data.writing ? copy.justSaveTo : copy.saveTo;
+      const create = data.writeSingle ? copy.createAndDraft : data.writing ? copy.justCreateSave : copy.createSave;
       if (busy) confirmBtn.textContent = copy.processing;
       else if (name) confirmBtn.textContent = isPopover ? copy.createMove(name) : create(name);
       else confirmBtn.textContent = isPopover ? copy.moveTo(selectedName()) : add(selectedName());
@@ -381,7 +387,7 @@
     };
 
     const submitSelection = async () => {
-      if (busy || closed) return;
+      if (busy || closed || !reloadBtn.hidden) return;
       busy = true;
       const submitter = shadow.activeElement;
       if (submitter === confirmBtn) panel.focus({ preventScroll: true });
@@ -412,7 +418,13 @@
         confirmBtn.disabled = false;
         applyLabel();
         if (result.error) summaryEl.textContent = result.error;
-        if (shadow.activeElement === panel && submitter === confirmBtn) confirmBtn.focus({ preventScroll: true });
+        if (result.code === "AI_CONFIG_CHANGED" && data.reloadPlan) {
+          confirmBtn.hidden = true;
+          reloadBtn.hidden = false;
+          reloadBtn.focus({ preventScroll: true });
+        } else if (shadow.activeElement === panel && submitter === confirmBtn) {
+          confirmBtn.focus({ preventScroll: true });
+        }
         if (isPopover) queuePosition();
         return;
       }
@@ -484,6 +496,7 @@
       applySelection();
     });
     confirmBtn.addEventListener("click", submitSelection);
+    reloadBtn.addEventListener("click", () => data.reloadPlan?.());
     cancelBtn.addEventListener("click", cancel);
     alternative.addEventListener("click", () => {
       if (!busy && !closed) data.alternative?.open();
@@ -656,11 +669,11 @@
       }
       .lon-ghost, .lon-writing { flex: 1; border: 1px solid var(--lon-line); background: transparent; color: var(--lon-ink); font-weight: 650; }
       .lon-ghost:hover, .lon-writing:hover { background: var(--lon-soft); }
-      .lon-primary {
+      .lon-reload, .lon-primary {
         flex: 1.7; border: 0; background: var(--lon-primary);
         color: var(--lon-on-primary); font-weight: 700;
       }
-      .lon-primary:is(:hover, :active):not(:disabled) { background: var(--lon-primary-hover); }
+      :is(.lon-primary, .lon-reload):is(:hover, :active):not(:disabled) { background: var(--lon-primary-hover); }
       .lon-primary:disabled { opacity: .62; cursor: default; box-shadow: none; }
 
       .lon-folders::-webkit-scrollbar, .lon-page-list::-webkit-scrollbar { width: 8px; }

@@ -46,7 +46,7 @@
       const active = config.profiles.find(({ id, tested }) => id === config.activeId && tested);
       return {
         ok: true, enabled: config.enabled === true, autoOnSave: config.autoOnSave !== false,
-        autoWrite: config.autoWrite === true, autoApply: config.autoApply === true,
+        autoWrite: config.autoWrite === true, autoClassify: config.autoClassify !== false, autoApply: config.autoApply === true,
         ready: !!active, activeName: active?.name || ""
       };
     } catch {

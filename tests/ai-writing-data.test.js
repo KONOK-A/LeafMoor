@@ -144,7 +144,7 @@ test("current descriptions and explicit clears take precedence over historical s
   }
 });
 
-test("quick writing receipts do not travel in backups, and quick undo advances an unlocked field revision", () => {
+test("runtime undo fingerprints stay local and quick undo advances an unlocked field revision", () => {
   const page = { title: "Original", aiRevision: 4 };
   const initial = writer.snapshot(page);
   const written = writer.apply(page, { title: "Generated" }, initial);
@@ -353,4 +353,52 @@ test("changing a legacy edit flag advances its revision and keeps its stored sum
   writer.recordManualEdits(withPlaceholder, reenabledFallback, { descriptionEdited: false });
   assert.equal(writer.description(reenabledFallback), page.summary);
   assert.equal(writer.quickWritable(reenabledFallback, "description"), true);
+});
+
+test("AI writes retain the immediately preceding text despite later updates to the webpage original", async () => {
+  const page = { id: "a", url: "https://example.com/read", title: "Original", description: "Initial page summary" };
+  const edited = { ...page, title: "  My handwritten title  ", titleEdited: true };
+  writer.recordManualEdits(page, edited, { title: edited.title, titleEdited: true });
+  const draft = { title: "New title", description: "New summary" };
+  const editedByAI = writer.apply(edited, draft, writer.snapshot(edited), { manual: true });
+  assert.deepEqual(await writer.recordAIWrite(edited, editedByAI, 7, "draft-op", ["title", "description"]), ["title", "description"]);
+  const refreshed = { ...editedByAI, originalMetadata: { title: "Updated origin", description: "Updated page summary" } };
+  assert.deepEqual(await writer.undoFields(refreshed, 7, "draft-op"), ["title", "description"]);
+  assert.deepEqual(await writer.undoFields(refreshed, 8, "draft-op"), []);
+  assert.equal(writer.restore(refreshed, ["description"]).description, "Updated page summary");
+  const latest = { ...refreshed, title: "Keep this later edit", titleEdited: true };
+  writer.recordManualEdits(refreshed, latest, { title: latest.title, titleEdited: true });
+  assert.deepEqual(await writer.undoFields(latest, 7, "draft-op"), ["description"]);
+  const undone = writer.restore(refreshed, ["title", "description"], { quickWrite: true });
+  assert.equal(undone.title, edited.title);
+  assert.equal(undone.titleEdited, true);
+  assert.equal(undone.description, page.description);
+  assert.deepEqual(await writer.undoFields(undone, 7, "draft-op"), []);
+});
+
+test("portable AI undo contains plain previous values, with fresh receipts for the restored identity", async () => {
+  const page = { id: "a", url: "https://example.com/read", title: "Original", description: "Publisher summary" };
+  const first = writer.apply(page, { title: "First AI title" }, writer.snapshot(page), { manual: true });
+  await writer.recordAIWrite(page, first, 7, "first", ["title"]);
+  const second = writer.apply(first, { title: "Second AI title" }, writer.snapshot(first), { manual: true });
+  await writer.recordAIWrite(first, second, 7, "second", ["title"]);
+  assert.deepEqual(await writer.undoFields(second, 7, "first"), []);
+  const portable = await writer.portableUndo(second, 7);
+  assert.deepEqual(portable, {
+    title: {
+      operationId: "second", appliedAt: second.aiWriting.title.quickWrite.appliedAt,
+      previous: { value: first.title, source: "ai", edited: false }
+    }
+  });
+  assert.deepEqual(await writer.portableUndo(second, 8), {});
+  const imported = { ...second, id: "different", aiWriting: { ...writer.portable(second), identityRevision: "new identity" } };
+  assert.equal(await writer.restorePortableReceipt(imported, 12, "title", portable.title, "new operation"), true);
+  assert.deepEqual(await writer.undoFields(imported, 12, "second"), []);
+  assert.deepEqual(await writer.undoFields(imported, 12, "new operation"), ["title"]);
+  const undone = writer.restore(imported, ["title"], { quickWrite: true });
+  assert.equal(undone.title, first.title);
+  assert.equal(writer.original(undone, "title"), page.title);
+  assert.equal(writer.quickWriteId(undone), undefined);
+  const malformed = { operationId: "bad", previous: { value: "bad", source: "other", edited: true } };
+  assert.equal(await writer.restorePortableReceipt(imported, 12, "title", malformed, "new"), false);
 });

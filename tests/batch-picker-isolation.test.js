@@ -171,7 +171,7 @@ async function awaitRecord(url) {
   assert.equal((await request("AI_CONFIG_GET", first, {}, extensionPage("ai-settings"))).ok, true);
   const aiStatus = await request("AI_SETTINGS_STATUS", first, {}, extensionPage("settings"));
   assert.deepEqual({ ...aiStatus }, {
-    ok: true, enabled: true, autoOnSave: true, autoWrite: false, autoApply: false, ready: true, activeName: "Fixture model"
+    ok: true, enabled: true, autoOnSave: true, autoWrite: false, autoClassify: true, autoApply: false, ready: true, activeName: "Fixture model"
   });
   assert.equal((await request("AI_CONFIG_UPDATE", first, {}, extensionPage("ai-settings"))).ok, true);
   assert.equal(configChanges, 1);
@@ -230,6 +230,7 @@ async function awaitRecord(url) {
   assert.equal(staged[0].tab.documentId, "doc-22");
   assert.equal(staged[0].tab.navigationEntryId, "nav-22");
   assert.equal(staged[0].batch.batchId, tokenFrom(aiPicker.url));
+  assert.deepEqual({ ...staged[0].batch.policy }, { write: true, classify: true, movePolicy: "suggest" });
   assert.equal(staged[0].batch.total, 1);
   assert.deepEqual(staged[0].batch.approval, { revision: 1, profileId: "tested", generation: staged[0].generation });
   assert.equal(store.leafMoorAIJobs[0].itemId, staged[0].item.id);
@@ -307,7 +308,9 @@ async function awaitRecord(url) {
   assert.equal(store.leafMoorItems.find(({ id }) => id === privateRecord.id).aiExcluded, true, "普通重复收藏不会解除已存条目的隐私排除");
 
   const excludedTab = { ...privateTab, incognito: false, title: "Excluded alias", url: "https://youtu.be/abcdefghijk" };
-  context.LeafMoorAIModel.getConfig = async () => ({ excludedDomains: ["youtu.be"] });
+  context.LeafMoorAIModel.getConfig = async () => ({
+    enabled: true, activeId: "tested", profiles: [{ id: "tested", tested: true }], excludedDomains: ["youtu.be"]
+  });
   context.LeafMoorAIModel.blocked = (item, config) => config.excludedDomains.includes(new URL(item.url).hostname);
   const excludedSave = await context.quickSave(excludedTab);
   assert.equal(excludedSave.duplicated, true);
@@ -322,7 +325,8 @@ async function awaitRecord(url) {
   approvalRevision++;
   const stale = await request("CONFIRM_BATCH_SAVE", stalePicker, { mode: "ai" });
   assert.equal(stale.ok, false, "配置变更后旧确认不能启动批次");
-  assert.match(stale.error, /configuration changed/);
+  assert.equal(stale.code, "AI_CONFIG_CHANGED");
+  assert.match(stale.error, /settings changed/);
   assert.equal(staged.length, privacyBefore);
   await request("GET_BATCH_PICKER", stalePicker);
   rejectJobWrite = true;
@@ -355,13 +359,15 @@ async function awaitRecord(url) {
   approvalRevision++;
   const staleWriting = await request("CONFIRM_BATCH_SAVE", writingPicker, { mode: "write", projectId: "work" });
   assert.equal(staleWriting.ok, false, "选择项目后的写作仍需匹配确认时的配置");
-  assert.match(staleWriting.error, /configuration changed/);
+  assert.equal(staleWriting.code, "AI_CONFIG_CHANGED");
+  assert.match(staleWriting.error, /settings changed/);
   assert.equal(staged.length, stagedBefore);
   await request("GET_BATCH_PICKER", writingPicker);
   assert.equal((await request("CONFIRM_BATCH_SAVE", writingPicker, { mode: "write", projectId: "work" })).ok, true);
   await awaitRecord(excludedWritingTab.url);
   assert.equal(staged.length, stagedBefore + 1);
   assert.equal(staged.at(-1).intent, "write-only");
+  assert.deepEqual({ ...staged.at(-1).batch.policy }, { write: true, classify: false, movePolicy: "keep" });
   assert.equal(staged.at(-1).item.projectId, "work");
   assert.equal(store.leafMoorItems.find(({ url }) => url === excludedWritingTab.url).projectId, "work");
 
@@ -386,11 +392,28 @@ async function awaitRecord(url) {
   assert.equal(staged.at(-1).item.projectId, null, "明确选了等待整理就保持该去向");
   assert.equal(staged.length, stagedBefore + 2);
 
+  const changedTab = sample(61, "single-settings-changed");
+  await context.quickSave(changedTab);
+  const changedPicker = opened.at(-1);
+  assert.equal((await request("GET_BATCH_PICKER", changedPicker)).payload.writeSingle, true);
+  autoOnSave = false;
+  const staleSingle = await request("CONFIRM_BATCH_SAVE", changedPicker, { projectId: null });
+  assert.equal(staleSingle.code, "AI_CONFIG_CHANGED");
+  assert.ok(!store.leafMoorItems.some(({ url }) => url === changedTab.url));
+  assert.equal(staged.length, stagedBefore + 2);
+  assert.equal((await request("GET_BATCH_PICKER", changedPicker)).payload.writeSingle, undefined);
+  await request("CONFIRM_BATCH_SAVE", changedPicker, { projectId: null });
+  await awaitRecord(changedTab.url);
+
   autoOnSave = false;
   const manualOnlyTab = sample(60, "manual-only");
   await context.quickSave(manualOnlyTab);
   const manualOnlyPicker = opened.at(-1);
   assert.equal((await request("GET_BATCH_PICKER", manualOnlyPicker)).payload.writeSingle, undefined);
+  autoOnSave = true;
+  assert.equal((await request("CONFIRM_BATCH_SAVE", manualOnlyPicker, { projectId: "work" })).code, "AI_CONFIG_CHANGED");
+  assert.ok(!store.leafMoorItems.some(({ url }) => url === manualOnlyTab.url));
+  autoOnSave = false;
   await request("CONFIRM_BATCH_SAVE", manualOnlyPicker, { projectId: "work" });
   await awaitRecord(manualOnlyTab.url);
   assert.equal(staged.length, stagedBefore + 2);
@@ -436,7 +459,9 @@ async function awaitRecord(url) {
   assert.equal((await context.saveAllTabsInWindow("menu", noPickerTab.windowId)).ok, true);
   assert.equal(opened.length, windowsBefore);
   assert(store.leafMoorItems.some(({ url }) => url === noPickerTab.url));
-  assert.equal(staged.length, stagedBefore + 2, "关闭批量项目选择时，普通整窗收藏不发送请求");
+  assert.equal(staged.length, stagedBefore + 3, "跳过整窗选择窗口时按自动整理设置准备任务");
+  assert.equal(staged.at(-1).intent, "write-only", "保留上次明确选择的项目");
+  assert.equal(staged.at(-1).item.projectId, "work");
 
   const deletedTab = sample(57, "deleted-mid-batch");
   const laterCopy = { ...deletedTab, id: 58 };
@@ -453,6 +478,30 @@ async function awaitRecord(url) {
   });
   assert.equal(deletedBatch.ok, true);
   assert(!store.leafMoorItems.some(({ url }) => url === deletedTab.url), "后续重复标签不会还原用户已删除的新收藏");
-  assert.equal(staged.length, stagedBefore + 3, "同一已确认网址最多安排一次模型请求");
+  assert.equal(staged.length, stagedBefore + 4, "同一已确认网址最多安排一次模型请求");
+
+  context.LeafMoorAIModel.getConfig = async () => ({
+    enabled: true, autoOnSave: false, autoWrite: false, autoClassify: false, autoApply: true,
+    activeId: "tested", profiles: [{ id: "tested", tested: true }]
+  });
+  const manualBatchTab = sample(62, "paused-manual-batch");
+  await context.askFolderThenSave({ tabs: [manualBatchTab], allowAI: true });
+  const manualBatchPicker = opened.at(-1);
+  const manualBatchOffer = (await request("GET_BATCH_PICKER", manualBatchPicker)).payload.ai;
+  assert.equal(manualBatchOffer.writing, true, "显式拟写不受自动收藏模式限制");
+  assert.equal(manualBatchOffer.autoMove, true);
+  assert.equal((await request("CONFIRM_BATCH_SAVE", manualBatchPicker, { mode: "ai" })).ok, true);
+  await awaitRecord(manualBatchTab.url);
+  assert.deepEqual({ ...staged.at(-1).batch.policy }, { write: true, classify: true, movePolicy: "auto" });
+
+  context.LeafMoorAIModel.getConfig = async () => ({ enabled: false, profiles: [] });
+  const unavailableBatchTab = sample(63, "unavailable-manual-batch");
+  await context.askFolderThenSave({ tabs: [unavailableBatchTab], aiOnly: true, allowAI: true });
+  const unavailablePicker = opened.at(-1);
+  assert.equal((await request("GET_BATCH_PICKER", unavailablePicker)).payload.ai.maxRequests, 0);
+  const noTasksBefore = staged.length;
+  assert.equal((await request("CONFIRM_BATCH_SAVE", unavailablePicker, { mode: "plain" })).ok, true);
+  await awaitRecord(unavailableBatchTab.url);
+  assert.equal(staged.length, noTasksBefore);
   console.log("PASS 收藏批次独立、扩展窗口校验、重复确认、关闭窗口清理和 AI 保存回退");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

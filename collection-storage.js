@@ -16,6 +16,10 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
     if (!shouldDelete(item)) return true;
     deletedIds.add(item.id);
     return false;
+  }).map(item => {
+    const move = item.aiWriting?.projectMove;
+    if (!move || projectId === undefined || move.previousId !== projectId || move.previousMissing) return item;
+    return { ...item, aiWriting: { ...item.aiWriting, projectMove: { ...move, previousMissing: true } } };
   });
   if (!deletedIds.size && projectId === undefined) return 0;
   // Legacy imports could reuse an ID. Retain associated data if a surviving item still references it.
@@ -85,6 +89,7 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
     delete next.aiRevision;
     delete next.aiExcluded;
     delete next.aiWriting;
+    delete next.aiUndo;
     delete next.xPost;
     delete next.githubText;
     delete next.originalMetadata;
@@ -136,6 +141,7 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
       else delete covers[id];
       write[COVERS_KEY] = covers;
     }
+    await globalThis.LeafMoorAIJobs?.markManualChanges?.(write, matches, next);
     if (changedUrls.size) {
       await globalThis.LeafMoorRefresh?.purgeItems(write, changedUrls);
       await globalThis.LeafMoorDeep?.purgeStatus(write, changedUrls, true);

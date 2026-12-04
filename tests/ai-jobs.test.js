@@ -426,12 +426,12 @@ test("retention removes old and excess terminal jobs and preserves live suggesti
   assert.ok(!state.jobs.some(job => job.id === "expired"));
 });
 
-test("empty review and passive wakes avoid loading the entire collection", async () => {
+test("empty summary and passive wakes avoid loading the entire collection", async () => {
   const worker = makeWorker({ enabled: false, store: { [keys.items]: [item("existing")], [keys.projects]: [project()] } });
   await worker.engine.wake();
   await worker.saveNew([item("saved-without-ai")]);
-  const view = await worker.request("AI_REVIEW_STATE");
-  assert.deepEqual(view.jobs, []);
+  const view = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
+  assert.deepEqual(view.itemStates, []);
   assert.equal(view.ready, false);
   assert.equal(view.enabled, false);
   assert.ok(worker.reads.length > 0);
@@ -447,9 +447,13 @@ test("review summary reports retained history without loading collection data or
   worker.reads.length = 0;
   worker.writes.length = 0;
   worker.hashes.length = 0;
-  assert.deepEqual(await worker.request("AI_REVIEW_STATE", { summaryOnly: true }), {
-    success: true, enabled: false, ready: false, hasHistory: true
+  const summary = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
+  const { itemStates, ...flags } = summary;
+  assert.deepEqual(flags, {
+    success: true, enabled: false, ready: false, autoApply: false, hasHistory: true
   });
+  assert.deepEqual(itemStates.map(({ itemId, classificationStatus, canRetry }) =>
+    [itemId, classificationStatus, canRetry]), [["old", "failed", false]]);
   assert.deepEqual(worker.reads, [[keys.jobs, keys.batches]]);
   assert.deepEqual(worker.writes, []);
   assert.deepEqual(worker.hashes, []);
@@ -469,7 +473,7 @@ test("single-item review bypasses missing items and leaves unrelated jobs untouc
   worker.hashes.length = 0;
   const missing = await worker.request("AI_REVIEW_STATE", { itemId: "missing" });
   assert.deepEqual(missing.jobs, []);
-  assert.ok(worker.reads.every(request => !request.includes(keys.items) && !request.includes(keys.projects)));
+  assert.deepEqual(worker.hashes, [], "a single-item lookup does not verify receipts belonging to other pages");
   const current = await worker.request("AI_REVIEW_STATE", { itemId: "current" });
   assert.deepEqual(current.jobs.map(job => job.itemId), ["current"]);
   assert.equal(current.jobs[0].canApply, true);
@@ -485,6 +489,7 @@ test("explicit picker saves share durable progress and cancel across future comm
   const group = { batchId: "picker-operation", total: 6, approval: await approvalFor(worker) };
   await worker.saveNew([item("a"), item("b"), item("c")], {}, group);
   await until(() => worker.calls.length === 2, "first picker chunk should send two requests");
+  assert.deepEqual((await worker.request("AI_REVIEW_STATE", { summaryOnly: true })).activeBatchIds, [group.batchId]);
   assert.deepEqual(await worker.request("AI_CANCEL", { batchId: group.batchId }), {
     success: true, canceled: 1, futureCanceled: true
   });
@@ -494,6 +499,7 @@ test("explicit picker saves share durable progress and cancel across future comm
   gate.resolve(answer());
   await until(() => status(worker, "a") === "applied" && status(worker, "b") === "applied", "new picker saves honor auto apply");
   assert.equal(worker.calls.length, 2);
+  assert.deepEqual((await worker.request("AI_REVIEW_STATE", { summaryOnly: true })).activeBatchIds ?? [], []);
   const { id, planned, total, canceled, applied, done, open, cancelRequested } = (await worker.request("AI_REVIEW_STATE")).batches[0];
   assert.deepEqual({ id, planned, total, canceled, applied, done, open, cancelRequested }, {
     id: group.batchId, planned: 6, total: 5, canceled: 3, applied: 2, done: 5, open: undefined, cancelRequested: true
@@ -603,16 +609,15 @@ test("approval cannot be reused after model or data changes, including later pic
 
 test("undo survives taxonomy and settings changes while respecting intervening placement decisions", async () => {
   const store = { [keys.projects]: [project()] };
-  const worker = makeWorker({ store, autoApply: true });
+  const worker = makeWorker({ store, autoApply: true, forWriting() {} });
   await worker.saveNew([item("still-assigned"), item("manually-moved")]);
   await until(() => jobs(worker).length === 2 && jobs(worker).every(job => job.status === "applied"), "two moves finish");
   worker.config.enabled = false;
   worker.config.revision++;
   const renamed = { ...project("work", "New label"), aiKeywords: ["Different word"] };
-  await worker.write({
-    [keys.projects]: [renamed],
-    [keys.items]: store[keys.items].map(entry => entry.id === "manually-moved" ? { ...entry, aiRevision: entry.aiRevision + 2 } : entry)
-  });
+  await worker.write({ [keys.projects]: [renamed] });
+  await worker.mutate("manually-moved", { projectId: null });
+  await worker.mutate("manually-moved", { projectId: "work" });
   const state = await worker.request("AI_REVIEW_STATE");
   const unchanged = state.jobs.find(job => job.itemId === "still-assigned");
   const changed = state.jobs.find(job => job.itemId === "manually-moved");
@@ -937,7 +942,7 @@ test("explicit overwrite keeps concurrent same-value and edit-away-and-back chan
     assert.equal(saved(worker, id).title, "Current words");
     assert.equal(saved(worker, id).description, draft.description);
     assert.equal(saved(worker, id).aiWriting.title?.quickWrite, undefined);
-    assert.equal(saved(worker, id).aiWriting.description.quickWrite.previous, undefined);
+    assert.deepEqual(saved(worker, id).aiWriting.description.quickWrite.previous, { value: "Saved description", source: "page", edited: false });
   }
   assert.equal(worker.calls.length, 2);
 });
@@ -1221,7 +1226,7 @@ test("quick writing skips protected and newer fields and undo preserves later ma
   await worker.mutate("one-field", { description: "Manually kept summary", status: "done" });
   worker.config.enabled = false;
   const single = await worker.request("AI_UNDO_QUICK_WRITE", { itemId: "one-field", batchId: enqueue.batchId });
-  assert.deepEqual(single, { success: true, undone: 1, skipped: 0 });
+  assert.deepEqual(single, { success: true, undone: 1, skipped: 0, skippedFields: 1 });
   assert.equal(saved(worker, "one-field").title, "Work private topic");
   assert.equal(saved(worker, "one-field").description, "Manually kept summary");
   assert.equal(saved(worker, "one-field").status, "done");
@@ -1253,7 +1258,8 @@ test("quick writing recovers queued work and retains bulk undo beyond terminal j
   assert.equal(jobs(restarted).filter(job => job.status === "written").length, 100);
   assert.deepEqual((await restarted.request("AI_REVIEW_STATE", { summaryOnly: true })).latestWritingBatch, {
     id: batchId, kind: "writing", total: 103, applied: 101, failed: 2, skipped: 0,
-    canceled: 0, queued: 0, running: 0, undone: 0, done: 103, needsText: 0
+    canceled: 0, queued: 0, running: 0, undone: 0, done: 103, needsText: 0,
+    source: "selected", suggested: 0, canUndoOperation: true
   });
   assert.equal((await restarted.request("AI_REVIEW_STATE")).latestWritingBatch.canUndoWriting, true);
   assert.equal((await restarted.request("AI_UNDO_QUICK_WRITE", { batchId })).undone, 101);
@@ -1302,7 +1308,9 @@ test("quick writing keeps the earliest actionable items from a large batch after
   assert.equal(results.get("partial-text")?.code, "SUMMARY_NEEDS_TEXT");
   assert.equal(results.get("model-failed")?.canRetry, true);
   assert.equal(review.batches.find(batch => batch.id === batchId).needsText, 2);
-  assert.ok(!results.has("large-0"), "routine successes still follow the normal retention limit");
+  assert.equal(results.get("large-0").receiptOnly, true, "the expired success only exposes its current undo");
+  assert.equal(results.get("large-0").canRetry, undefined);
+  assert.equal(results.get("large-0").canUndoOperation, true);
   await reopened.purge(["missing-text"]);
   const afterDeletion = await reopened.request("AI_REVIEW_STATE");
   assert.equal(afterDeletion.batches.find(batch => batch.id === batchId).needsText, 1);
@@ -1339,7 +1347,7 @@ test("writing progress reads only job metadata and history checks undo on demand
     const result = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
     assert.deepEqual(worker.reads, [[keys.jobs, keys.batches]]);
     assert.deepEqual(worker.hashes, []);
-    assert.equal(result.hasHistory, false);
+    assert.equal(result.hasHistory, true);
     assert.equal(result.latestWritingBatch.applied, 1);
     assert.equal(Object.hasOwn(result.latestWritingBatch, "canUndoWriting"), false);
   }
@@ -1626,6 +1634,379 @@ test("manual previews remain usable across worker restarts within the same brows
   assert.deepEqual(sessionStore, {});
   assert.deepEqual(Object.keys(store), [keys.items]);
 });
+
+test("an editor preview protects handwritten fields and keeps a usable draft through a failed regeneration", async () => {
+  let attempts = 0;
+  const worker = makeWorker({ autoWrite: true, store: { [keys.items]: [item("editor")] },
+    execute: () => {
+      if (++attempts === 2) throw new Error("RATE_LIMIT");
+      return writingAnswer();
+    }
+  });
+  await worker.mutate("editor", { title: "My own title", titleEdited: true });
+  const expected = worker.viewedItem("editor");
+  const preview = overwriteHandwritten => worker.request("AI_WRITE_PREVIEW", {
+    itemId: "editor", expected, overwriteHandwritten, fields: ["title", "description"]
+  });
+  const first = await preview(false);
+  assert.deepEqual(first.draft, { title: null, description: draft.description });
+  assert.equal(saved(worker, "editor").title, "My own title");
+  assert.equal((await preview(true)).code, "RATE_LIMIT");
+  const result = await worker.request("AI_WRITE_ADOPT", {
+    itemId: "editor", expected, fields: ["description"], edits: { tokens: { description: first.token } }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.item.title, "My own title");
+  assert.equal(result.item.description, draft.description);
+  assert.equal(jobs(worker)[0].source, "editor");
+  assert.equal(worker.calls.length, 2);
+});
+
+test("editor saves an AI field, manual field and cover together and undo recovers the replaced handwritten title", async () => {
+  const oldCover = "data:image/png;base64,AA==";
+  const newCover = "data:image/png;base64,AQ==";
+  const worker = makeWorker({ autoWrite: true, store: {
+    [keys.items]: [item("editor", { image: "local://editor" })], leafMoorCovers: { editor: oldCover }
+  }, execute: () => writingAnswer() });
+  await worker.mutate("editor", { title: "My own title", titleEdited: true });
+  const expected = worker.viewedItem("editor");
+  const { token } = await worker.request("AI_WRITE_PREVIEW", { itemId: "editor", expected, overwriteHandwritten: true });
+  const result = await worker.request("AI_WRITE_ADOPT", {
+    itemId: "editor", expected, fields: ["title"], edits: {
+      tokens: { title: token }, patch: { description: "My final summary" }, cover: newCover, expectedImage: oldCover
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.item.title, draft.title);
+  assert.equal(result.item.description, "My final summary");
+  assert.equal(result.item.descriptionEdited, true);
+  assert.equal(worker.store.leafMoorCovers.editor, newCover);
+  const writes = worker.writes.filter(write => write.leafMoorCovers?.editor === newCover);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][keys.items][0].title, draft.title);
+  assert.equal(writes[0][keys.jobs][0].batchId, result.batchId);
+  worker.config.enabled = false;
+  const undone = await worker.request("AI_UNDO_QUICK_WRITE", { itemId: "editor", batchId: result.batchId, includeFields: true });
+  assert.equal(undone.success, true);
+  assert.equal(undone.item.title, "My own title");
+  assert.equal(undone.item.titleEdited, true);
+  assert.equal(undone.item.description, "My final summary");
+  assert.equal(worker.store.leafMoorCovers.editor, newCover);
+  assert.equal(worker.calls.length, 1);
+});
+
+test("editor saves no staged data if a newer replacement cover or field conflicts", async () => {
+  const worker = makeWorker({ autoWrite: true, store: {
+    [keys.items]: [item("editor", { image: "local://editor" })], leafMoorCovers: { editor: "data:image/png;base64,AA==" }
+  }, execute: () => writingAnswer() });
+  const expected = worker.viewedItem("editor");
+  const { token } = await requestPreview(worker, "editor");
+  const commit = {
+    itemId: "editor", expected, fields: ["title"], edits: {
+      tokens: { title: token }, patch: { description: "My final summary" }, cover: "", expectedImage: "data:image/png;base64,AA=="
+    }
+  };
+  await worker.write({ leafMoorCovers: { editor: "data:image/png;base64,AQ==" } });
+  assert.equal((await worker.request("AI_WRITE_ADOPT", commit)).code, "CONFLICT");
+  assert.equal(saved(worker, "editor").title, expected.title);
+  assert.equal(saved(worker, "editor").description, expected.description);
+  assert.equal(worker.store.leafMoorCovers.editor, "data:image/png;base64,AQ==");
+  await worker.mutate("editor", { description: "Saved elsewhere", descriptionEdited: true });
+  assert.equal((await worker.request("AI_WRITE_ADOPT", commit)).code, "CONFLICT");
+  assert.equal(saved(worker, "editor").title, expected.title);
+  assert.equal(saved(worker, "editor").description, "Saved elsewhere");
+  assert.equal(jobs(worker).length, 0);
+});
+
+test("explicit image drafting with no usable image returns before contacting the model", async () => {
+  const worker = makeWorker({ autoWrite: true, store: { [keys.items]: [item("editor")] },
+    forWriting: () => ({ text: "An article with text but no images", source: "live" })
+  });
+  const result = await worker.request("AI_WRITE_PREVIEW", {
+    itemId: "editor", expected: worker.viewedItem("editor"), forceVision: true
+  });
+  assert.equal(result.code, "NO_VISION_MATERIAL");
+  assert.equal(worker.calls.length, 0);
+});
+
+
+test("smart organization drafts and files an Inbox page in one request and undoes only valid fields", async () => {
+  const firstTitle = "My work title";
+  const worker = makeWorker({ autoApply: true, forWriting: () => ({ source: "live", text: "Visible article." }),
+    execute: () => writingAnswer(), store: { [keys.projects]: [project()],
+      [keys.items]: [item("smart", { title: firstTitle, titleEdited: true })] } });
+  const result = await worker.request("AI_QUICK_WRITE", { itemId: "smart", mode: "smart", expected: worker.viewedItem("smart") });
+  assert.ok(result.queued && result.jobId);
+  await until(() => status(worker, "smart") === "applied", "combined work is filed");
+  assert.equal(worker.calls.length, 1);
+  assert.deepEqual(clone(worker.calls[0].options.fields), ["description"]);
+  assert.equal(worker.calls[0].candidates.length, 1);
+  assert.deepEqual([saved(worker, "smart").title, saved(worker, "smart").description, saved(worker, "smart").projectId],
+    [firstTitle, draft.description, "work"]);
+  assert.equal((await worker.request("AI_REVIEW_STATE", { summaryOnly: true })).latestWritingBatch.jobId, result.jobId);
+  let job = (await worker.request("AI_REVIEW_STATE", { itemId: "smart" })).jobs[0];
+  assert.deepEqual(job.undoFields, ["description", "projectId"]);
+  assert.equal(job.classificationStatus, "applied");
+  assert.equal(job.writingStatus, "written");
+  await worker.mutate("smart", { description: "The latest manual summary", descriptionEdited: true });
+  job = (await worker.request("AI_REVIEW_STATE", { itemId: "smart" })).jobs[0];
+  assert.deepEqual(job.undoFields, ["projectId"]);
+  assert.equal((await worker.request("AI_UNDO_QUICK_WRITE", { jobId: result.jobId, itemId: "smart" })).undone, 1);
+  assert.equal(saved(worker, "smart").projectId, null);
+  assert.equal(saved(worker, "smart").description, "The latest manual summary");
+  assert.equal(worker.calls.length, 1);
+});
+
+test("editor undo removes the writing from a combined task and preserves its project move", async () => {
+  const worker = makeWorker({ autoApply: true, forWriting() {}, execute: () => writingAnswer(),
+    store: { [keys.projects]: [project()], [keys.items]: [item("combined-editor")] } });
+  const itemId = "combined-editor";
+  const { batchId, jobId } = await worker.request("AI_QUICK_WRITE", { itemId, mode: "smart", expected: worker.viewedItem(itemId) });
+  await until(() => status(worker, itemId) === "applied", "combined job applied");
+  const result = await worker.request("AI_UNDO_QUICK_WRITE", {
+    itemId, batchId, fields: ["title", "description"], includeFields: true
+  });
+  assert.deepEqual(result.fields, ["title", "description"]);
+  assert.equal(saved(worker, itemId).title, "Work private topic");
+  assert.equal(saved(worker, itemId).description, "Saved description");
+  assert.equal(saved(worker, itemId).projectId, "work");
+  assert.deepEqual((await worker.request("AI_REVIEW_STATE", { itemId })).jobs[0].undoFields, ["projectId"]);
+  assert.equal((await worker.request("AI_UNDO_QUICK_WRITE", { itemId, jobId, fields: ["projectId"] })).undone, 1);
+  assert.equal(saved(worker, itemId).projectId, null);
+  assert.equal(worker.calls.length, 1);
+});
+
+test("explicit AI classification can suggest a new project and restore the previous assignment", async () => {
+  const worker = makeWorker({ autoApply: true, forWriting() {}, execute: () => answer(),
+    store: { [keys.projects]: [project(), project("other", "Other")],
+      [keys.items]: [item("already-filed", { projectId: "other" })] } });
+  const run = mode => worker.request("AI_QUICK_WRITE", {
+    itemId: "already-filed", mode, expected: worker.viewedItem("already-filed")
+  });
+  const result = await run("classify");
+  assert.ok(result.queued);
+  await until(() => status(worker, "already-filed") === "suggested", "assigned page only gets a suggestion");
+  assert.equal(worker.calls.length, 1);
+  assert.equal(worker.calls[0].options.write, undefined);
+  assert.equal(saved(worker, "already-filed").projectId, "other");
+  assert.equal((await worker.request("AI_APPLY", { jobId: result.jobId, projectId: "work" })).success, true);
+  assert.equal(saved(worker, "already-filed").projectId, "work");
+  assert.equal((await worker.request("AI_UNDO_QUICK_WRITE", { jobId: result.jobId, itemId: "already-filed" })).undone, 1);
+  assert.equal(saved(worker, "already-filed").projectId, "other");
+});
+
+test("unified batch approval binds the original selection, mode and writable field count", async () => {
+  const worker = makeWorker({ forWriting() {}, execute: () => writingAnswer(),
+    store: { [keys.projects]: [project()], [keys.items]: [
+      item("selected", { titleEdited: true, descriptionEdited: true }),
+      item("assigned", { projectId: "work", titleEdited: true }), item("spare")
+    ] } });
+  const itemIds = ["selected", "assigned"];
+  const preview = await worker.request("AI_PREVIEW_QUICK_WRITE", { itemIds, mode: "smart" });
+  assert.equal(preview.eligible, 2);
+  assert.equal(preview.maxRequests, 2);
+  assert.equal(preview.writeCount, 1);
+  assert.equal(preview.classifyCount, 1);
+  assert.equal(preview.protectedCount, 3);
+  assert.equal(preview.withHandwritten.protectedCount, 0);
+  const wrongMode = await worker.request("AI_ENQUEUE_QUICK_WRITE", { itemIds, mode: "both", approval: preview.approval });
+  const wrongIds = await worker.request("AI_ENQUEUE_QUICK_WRITE", { itemIds: ["selected"], mode: "smart", approval: preview.approval });
+  assert.equal(wrongMode.code, "STALE");
+  assert.equal(wrongIds.code, "STALE");
+  await worker.mutate("selected", { projectId: "work" });
+  const accepted = await worker.request("AI_ENQUEUE_QUICK_WRITE", { itemIds, mode: "smart", approval: preview.approval });
+  assert.equal(accepted.queued, 1);
+  await until(() => status(worker, "assigned") === "written", "fresh approved item writes");
+  assert.deepEqual(worker.calls.map(call => [call.page.id, call.candidates.length]), [["assigned", 0]]);
+  assert.deepEqual(clone(worker.calls[0].options.fields), ["description"]);
+});
+
+test("unified writing keeps no-match and writing results independent and removes stale manual actions", async () => {
+  const worker = makeWorker({ forWriting() {}, execute: () => ({ ...writingAnswer(), choice: null }),
+    store: { [keys.projects]: [project()], [keys.items]: [item("unknown")] } });
+  const result = await worker.request("AI_QUICK_WRITE", { itemId: "unknown", mode: "smart", expected: worker.viewedItem("unknown") });
+  await until(() => status(worker, "unknown") === "written", "writing succeeds without a project match");
+  let review = await worker.request("AI_REVIEW_STATE", { itemId: "unknown" });
+  assert.equal(review.jobs[0].writingStatus, "written");
+  assert.equal(review.jobs[0].classificationStatus, "no_match");
+  assert.equal(review.jobs[0].needsAttention, true);
+  const retry = await worker.request("AI_PREVIEW_QUICK_WRITE", { mode: "smart", retryBatchId: result.batchId });
+  assert.equal(retry.maxRequests, 0);
+  await worker.mutate("unknown", { projectId: "work" });
+  const committed = worker.writes.find(write => write[keys.items]?.[0]?.projectId === "work");
+  assert.equal(committed[keys.jobs][0].classificationStatus, "manual");
+  review = await worker.request("AI_REVIEW_STATE", { itemId: "unknown" });
+  assert.equal(review.jobs[0].classificationStatus, "manual");
+  assert.equal(review.jobs[0].needsAttention, false);
+  assert.equal(worker.calls.length, 1);
+});
+
+test("forcing unavailable images produces no paid request and automatic fallback is disclosed", async () => {
+  const worker = makeWorker({ forWriting: () => ({ source: "metadata", text: "", imageFallback: true }),
+    execute: () => writingAnswer(), store: { [keys.items]: [item("no-image"), item("text-fallback")] } });
+  const run = (id, forceVision = false) => worker.request("AI_QUICK_WRITE", {
+    itemId: id, mode: "write", expected: worker.viewedItem(id), forceVision
+  });
+  await run("no-image", true);
+  await until(() => status(worker, "no-image") === "writing_skipped", "forced request needs an accessible image");
+  const refused = (await worker.request("AI_REVIEW_STATE", { itemId: "no-image" })).jobs[0];
+  assert.equal(refused.code, "NO_VISION_MATERIAL");
+  assert.equal(worker.calls.length, 0);
+  await run("text-fallback");
+  await until(() => status(worker, "text-fallback") === "written", "the automatic mode can use text");
+  const written = (await worker.request("AI_REVIEW_STATE", { itemId: "text-fallback" })).jobs[0];
+  assert.deepEqual(written.materials, { source: "metadata", imageCount: 0, imageFallback: true });
+  assert.equal(worker.calls.length, 1);
+});
+
+test("batch retry sends only the incomplete field and excludes completed pages and classification", async () => {
+  let count = 0;
+  const worker = makeWorker({ autoApply: true, forWriting() {}, execute: ({ page }) =>
+    page.id === "partial" && count++ === 0 ? { ...answer(), writing: { title: draft.title } } : writingAnswer(),
+    store: { [keys.projects]: [project()], [keys.items]: [item("partial"), item("complete")] } });
+  const itemIds = ["partial", "complete"];
+  const preview = await worker.request("AI_PREVIEW_QUICK_WRITE", { itemIds, mode: "smart" });
+  const initial = await worker.request("AI_ENQUEUE_QUICK_WRITE", { itemIds, mode: "smart", approval: preview.approval });
+  await until(() => itemIds.every(id => status(worker, id) === "applied"), "writes and filing complete");
+  const retry = await worker.request("AI_PREVIEW_QUICK_WRITE", { mode: "smart", retryBatchId: initial.batchId });
+  assert.equal(retry.maxRequests, 1);
+  assert.deepEqual(retry.eligibleIds, ["partial"]);
+  assert.equal(retry.classifyCount, 0);
+  const next = await worker.request("AI_ENQUEUE_QUICK_WRITE", { mode: "smart", retryBatchId: initial.batchId, approval: retry.approval });
+  assert.equal(next.queued, 1);
+  await until(() => saved(worker, "partial").description === draft.description, "retry fills the missing summary");
+  assert.equal(worker.calls.length, 3);
+  assert.deepEqual(clone(worker.calls.at(-1).options.fields), ["description"]);
+  assert.equal(worker.calls.at(-1).candidates.length, 0);
+});
+
+
+test("restored combined receipts expose writing and project undo together", async () => {
+  const worker = makeWorker({ autoApply: true, forWriting() {}, execute: () => writingAnswer(),
+    store: { [keys.projects]: [project()], [keys.items]: [item("restored")] } });
+  const queued = await worker.request("AI_QUICK_WRITE", { itemId: "restored", mode: "smart", expected: worker.viewedItem("restored") });
+  await until(() => status(worker, "restored") === "applied", "combined result has both receipts");
+  const { writingApplied, ...compact } = jobs(worker)[0];
+  assert.equal(writingApplied, true);
+  await worker.write({ [keys.jobs]: [{ ...compact, source: "restore" }] });
+  const review = await worker.request("AI_REVIEW_STATE", { itemId: "restored" });
+  assert.deepEqual(review.jobs[0].undoFields, ["title", "description", "projectId"]);
+  assert.equal(review.itemStates[0].canUndoOperation, true);
+  assert.equal((await worker.request("AI_UNDO_QUICK_WRITE", { itemId: "restored", jobId: queued.jobId })).undone, 1);
+  assert.deepEqual([saved(worker, "restored").title, saved(worker, "restored").description, saved(worker, "restored").projectId],
+    ["Work private topic", "Saved description", null]);
+});
+
+test("dismissing an AI project suggestion keeps writing and retries only the incomplete summary", async () => {
+  let first = true;
+  const worker = makeWorker({ forWriting() {}, execute: () => {
+    if (!first) return writingAnswer();
+    first = false;
+    return { ...answer(), writing: { title: draft.title }, needsSummaryEvidence: true };
+  }, store: { [keys.projects]: [project()], [keys.items]: [item("dismiss")] } });
+  const queued = await worker.request("AI_QUICK_WRITE", { itemId: "dismiss", mode: "smart", expected: worker.viewedItem("dismiss") });
+  await until(() => status(worker, "dismiss") === "suggested", "combined result proposes a project");
+  assert.equal((await worker.request("AI_DISMISS", { jobId: queued.jobId })).success, true);
+  const summary = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
+  assert.equal(summary.itemStates[0].classificationStatus, "dismissed");
+  const { jobs: [job] } = await worker.request("AI_REVIEW_STATE", { itemId: "dismiss" });
+  assert.equal(job.canApply, false);
+  assert.equal(job.canDismiss, false);
+  assert.equal(job.canRetry, true);
+  assert.deepEqual(job.undoFields, ["title"]);
+  assert.equal((await worker.request("AI_RETRY", { jobId: queued.jobId, itemId: "dismiss" })).success, true);
+  await until(() => saved(worker, "dismiss").description === draft.description, "only writing is retried");
+  assert.deepEqual(clone(worker.calls[1].options.fields), ["description"]);
+  assert.equal(worker.calls[1].candidates.length, 0);
+  assert.equal(saved(worker, "dismiss").projectId, null);
+});
+
+
+test("review recovers and undoes old automatic writes even after routine history has expired", async () => {
+  const worker = makeWorker({ autoApply: true, autoWrite: true, execute: () => writingAnswer(),
+    store: { [keys.projects]: [project()] } });
+  await worker.saveNew([item("expired")]);
+  await until(() => status(worker, "expired") === "applied", "automatic write and move should complete");
+  const original = jobs(worker)[0];
+  assert.equal(original.batchId, undefined);
+  const old = Date.now() - 45 * 86400 * 1000;
+  await worker.write({ [keys.jobs]: [{ ...original, createdAt: old, updatedAt: old }] });
+  await worker.engine.wake();
+  assert.equal(jobs(worker).length, 0);
+  const full = await worker.request("AI_REVIEW_STATE");
+  const recovered = full.jobs.find(job => job.receiptOnly);
+  assert.ok(recovered && recovered.batchId === original.id);
+  assert.deepEqual(recovered.undoFields, ["title", "description", "projectId"]);
+  assert.equal(full.batches.find(batch => batch.id === original.id).receiptOnly, true);
+  const single = await worker.request("AI_REVIEW_STATE", { itemId: "expired" });
+  assert.equal(single.jobs[0].id, recovered.id);
+  assert.deepEqual(single.jobs[0].undoFields, recovered.undoFields);
+  const undo = await worker.request("AI_UNDO_QUICK_WRITE", {
+    itemId: "expired", jobId: recovered.id, batchId: recovered.batchId
+  });
+  assert.equal(undo.undone, 1);
+  assert.equal(saved(worker, "expired").projectId, null);
+  assert.equal(saved(worker, "expired").title, "Work private topic");
+  assert.equal((await worker.request("AI_REVIEW_STATE", { itemId: "expired" })).jobs.length, 0);
+  assert.equal(worker.calls.length, 1);
+});
+
+test("retrying an incomplete summary leaves the earlier classification suggestion actionable", async () => {
+  let first = true;
+  const worker = makeWorker({ forWriting() {}, execute: () => {
+    if (!first) return writingAnswer();
+    first = false;
+    return { ...answer(), writing: { title: draft.title }, needsSummaryEvidence: true };
+  }, store: { [keys.projects]: [project()], [keys.items]: [item("still-suggested")] } });
+  const initial = await worker.request("AI_QUICK_WRITE", {
+    itemId: "still-suggested", mode: "smart", expected: worker.viewedItem("still-suggested")
+  });
+  await until(() => status(worker, "still-suggested") === "suggested", "a suggestion is ready");
+  const retry = await worker.request("AI_RETRY", { jobId: initial.jobId, itemId: "still-suggested" });
+  assert.equal(retry.success, true);
+  await until(() => saved(worker, "still-suggested").description === draft.description, "summary retry completes");
+  const summary = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
+  assert.deepEqual([summary.itemStates[0].id, summary.itemStates[0].classificationJobId, summary.itemStates[0].classificationStatus],
+    [retry.jobId, initial.jobId, "suggested"]);
+  const review = await worker.request("AI_REVIEW_STATE", { itemId: "still-suggested" });
+  const suggestion = review.jobs.find(job => job.id === initial.jobId);
+  assert.equal(suggestion.needsAttention, true);
+  assert.equal(suggestion.superseded, false);
+  assert.equal(suggestion.canApply, true);
+  assert.equal(suggestion.canRetry, false);
+  assert.equal((await worker.request("AI_APPLY", { jobId: initial.jobId })).success, true);
+  assert.equal(saved(worker, "still-suggested").projectId, "work");
+  assert.equal(worker.calls.length, 2);
+});
+
+
+for (const entry of ["editor", "bookmark"]) {
+  test(entry + " save resolves the missing-summary note in the same transaction", async () => {
+    const worker = makeWorker({ forWriting() {}, execute: () => ({ writing: { title: draft.title }, needsSummaryEvidence: true }),
+      store: { [keys.items]: [item("manual-summary")] } });
+    await worker.request("AI_QUICK_WRITE", {
+      itemId: "manual-summary", mode: "smart", expected: worker.viewedItem("manual-summary")
+    });
+    await until(() => status(worker, "manual-summary") === "written", "the title is drafted");
+    assert.equal((await worker.request("AI_REVIEW_STATE", { summaryOnly: true })).itemStates[0].writingStatus, "partial");
+    const patch = { description: "Manually authored summary" };
+    if (entry === "editor") {
+      const result = await worker.request("AI_WRITE_ADOPT", { itemId: "manual-summary",
+        expected: worker.viewedItem("manual-summary"), fields: [], edits: { patch } });
+      assert.equal(result.success, true);
+    } else {
+      await worker.mutate("manual-summary", { ...patch, descriptionEdited: true });
+    }
+    const summary = await worker.request("AI_REVIEW_STATE", { summaryOnly: true });
+    assert.equal(summary.itemStates[0].writingStatus, "written");
+    assert.equal(summary.itemStates[0].writingCode, undefined);
+    assert.equal(summary.itemStates[0].canRetry, false);
+    const { jobs: [job] } = await worker.request("AI_REVIEW_STATE", { itemId: "manual-summary" });
+    assert.equal(job.needsAttention, false);
+    assert.deepEqual(job.undoFields, ["title"]);
+    assert.equal(worker.calls.length, 1);
+  });
+}
 
 test("writing-only requests skip without a model call when no permitted source supplies usable evidence", async () => {
   const worker = makeWorker({ autoWrite: true, forWriting: () => ({ text: "", source: "metadata" }) });

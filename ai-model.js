@@ -31,14 +31,16 @@
 
   const fault = code => new Error(code);
   const freshState = () => ({
-    revision: 0, executionRevision: 0, enabled: false, autoApply: false, autoWrite: false,
+    revision: 0, executionRevision: 0, enabled: false, autoOnSave: false,
+    autoApply: true, autoWrite: false, autoClassify: true, autoPreferencesSet: false,
     writingLanguage: "zh-CN", activeId: null, visionProfileId: null,
     excludedDomains: [], bodyMode: "all", bodyDomains: [], profiles: []
   });
   const redact = state => ({
     revision: state.revision, executionRevision: state.executionRevision,
     enabled: state.enabled, autoApply: state.autoApply, autoWrite: state.autoWrite,
-    autoOnSave: state.autoOnSave !== false,
+    autoOnSave: state.autoOnSave !== false, autoClassify: state.autoClassify !== false,
+    autoPreferencesSet: state.autoPreferencesSet !== false,
     writingLanguage: state.writingLanguage, activeId: state.activeId, visionProfileId: state.visionProfileId,
     excludedDomains: [...state.excludedDomains], bodyMode: state.bodyMode, bodyDomains: [...state.bodyDomains],
     profiles: state.profiles.map(({ id, name, endpoint, model, key, tested, thinkingMode, visionTested }) => ({
@@ -62,7 +64,8 @@
     const profile = state.profiles.find(entry => entry.id === state.activeId);
     const vision = visionProfile(state);
     return JSON.stringify([
-      state.enabled, state.autoApply, state.autoWrite, state.autoOnSave !== false, state.writingLanguage, state.activeId,
+      state.enabled, state.autoApply, state.autoWrite, state.autoOnSave !== false, state.autoClassify !== false,
+      state.writingLanguage, state.activeId,
       profile?.endpoint, profile?.key, profile?.model, profile?.tested,
       effectiveThinkingMode(profile?.endpoint, profile?.thinkingMode),
       [...state.excludedDomains].sort(), state.bodyMode, [...state.bodyDomains].sort(),
@@ -120,6 +123,9 @@
           // Existing jobs and approvals were stamped with the settings revision.
           if (state.executionRevision === undefined) state.executionRevision = state.revision;
           state.autoWrite = state.autoWrite === true;
+          // Older records already encode a user's policy. Preserve it when pausing or resuming.
+          state.autoClassify = state.autoClassify !== false;
+          state.autoPreferencesSet = state.autoPreferencesSet !== false;
           state.bodyMode ??= "all";
           if (!WRITING_LANGUAGES.has(state.writingLanguage)) state.writingLanguage = "zh-CN";
           if (!Number.isSafeInteger(state.revision) || state.revision < 0 ||
@@ -220,7 +226,9 @@
 
   function setPolicy(state, patch) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw fault("INVALID_CONFIG");
-    for (const flag of ["enabled", "autoApply", "autoWrite", "autoOnSave"]) {
+    const choosesMode = Object.hasOwn(patch, "autoWrite") || Object.hasOwn(patch, "autoClassify");
+    const firstAutomation = patch.autoOnSave === true && !state.autoPreferencesSet && !choosesMode;
+    for (const flag of ["enabled", "autoApply", "autoWrite", "autoOnSave", "autoClassify"]) {
       if (!Object.hasOwn(patch, flag)) continue;
       if (typeof patch[flag] !== "boolean") throw fault("INVALID_CONFIG");
       state[flag] = patch[flag];
@@ -241,7 +249,12 @@
       }
       state.visionProfileId = id;
     }
-    if (patch.autoWrite === true && (!state.enabled ||
+    if (firstAutomation) {
+      state.autoWrite = true;
+      state.autoClassify = true;
+    }
+    if (choosesMode || patch.autoOnSave === true) state.autoPreferencesSet = true;
+    if ((patch.autoWrite === true || firstAutomation) && (!state.enabled ||
         !state.profiles.some(profile => profile.id === state.activeId && profile.tested === true))) {
       throw fault("PROFILE_UNTESTED");
     }
@@ -1019,13 +1032,13 @@
       const profile = candidateProfile(state, input);
       await checkConnection(profile, state.revision);
       return await mutate(current => {
-        const firstConnection = !current.profiles.length && !current.enabled && !current.autoApply && !current.autoWrite;
+        const firstConnection = !current.profiles.length && !current.enabled && !current.autoPreferencesSet;
         current.enabled = true;
         current.activeId = putProfile(current, { ...profile, tested: true });
         if (firstConnection) {
           current.autoOnSave = autoOnSave === true;
           current.autoWrite = current.autoOnSave;
-          current.autoApply = current.autoOnSave;
+          current.autoPreferencesSet = current.autoOnSave;
         }
         return profile.id;
       }, state.revision);

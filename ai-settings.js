@@ -13,12 +13,17 @@
     enableLabel: ["启用 AI", "Enable AI"],
     enableHint: ["连接并选用模型后即可使用 AI。", "Connect and select a model to use AI."],
     enabledProfileHint: ["可在收藏卡片上拟写，也可多选后批量处理。", "Draft from a bookmark card or select several pages to work on together."],
-    autoOnSaveLabel: ["收藏时自动使用 AI", "Use AI automatically when saving"],
-    autoOnSaveHint: ["开启后，新收藏可自动拟写和归类。", "Draft and organize new bookmarks as you save them."],
-    autoApplyLabel: ["自动移动", "Move automatically"],
-    autoApplyHint: ["分类明确时移入匹配项目。手动选择的项目优先。", "Move clear matches into a project. Your own project choice takes priority."],
-    autoWriteLabel: ["自动生成标题和摘要", "Automatically write titles and summaries"],
-    autoWriteHint: ["新收藏自动拟写标题和摘要，保留手写内容。", "Automatically draft titles and summaries for new bookmarks and keep your edits."],
+    autoOnSaveLabel: ["收藏时自动整理", "Organize automatically when saving"],
+    autoOnSaveHint: ["开启后按所选方式处理新收藏。模型服务可能计费。", "Process new saves using the selected mode. Your provider may charge for requests."],
+    autoApplyLabel: ["明确分类时自动移入项目", "Move clear matches into a project"],
+    autoApplyHint: ["适用于等待整理的网页，手动选择的项目优先。关闭后只提供建议。", "Applies to Inbox pages and keeps your own project choices. Turn it off for suggestions only."],
+    saveModeLabel: ["处理方式", "Processing mode"],
+    saveModeHint: ["智能整理会拟写标题和摘要，并为等待整理的网页分类。手写内容会保留。", "Smart organize drafts titles and summaries and classifies Inbox pages. It keeps your edits."],
+    saveModeSmart: ["智能整理", "Smart organize"],
+    saveModeWrite: ["仅拟写", "Draft only"],
+    saveModeClassify: ["仅分类", "Classify only"],
+    advancedHeading: ["高级设置", "Advanced settings"],
+    advancedSummary: ["拟写语言和网站规则", "Draft language and site rules"],
     writingLanguageLabel: ["生成标题和摘要的语言", "Title and summary language"],
     writingChinese: ["简体中文", "Simplified Chinese"],
     writingSource: ["原文语言", "Source language"],
@@ -80,7 +85,7 @@
     renameProfile: ["保存名称", "Save name"],
     disconnectProfile: ["清除密钥并断开", "Clear key and disconnect"],
     connectAuto: ["新收藏自动拟写并归类", "Automatically draft and organize new saves"],
-    connectAutoHint: ["处理收藏时会向所选模型发送网页内容，服务商可能计费。", "Processing bookmarks sends page content to your model. Your provider may charge for requests."],
+    connectAutoHint: ["AI 会拟写标题和摘要，并把明确匹配的网页移入项目。处理时会向所选模型发送网页内容，服务商可能计费。", "AI drafts titles and summaries and moves clear matches into projects. It sends page content to your model, and your provider may charge for requests."],
     cancel: ["取消", "Cancel"],
     test: ["测试连接", "Test connection"],
     testAndEnable: ["测试并启用", "Test and enable"],
@@ -106,7 +111,6 @@
     profileDeleted: ["已删除「{name}」。", "“{name}” was deleted."],
     modeSaved: ["AI 设置已保存。", "AI settings saved."],
     writingSaved: ["标题和摘要设置已保存。", "Title and summary settings saved."],
-    privacyHeading: ["网站规则", "Site rules"],
     excludedDomains: ["排除的网站", "Excluded sites"],
     excludedHint: ["AI 会跳过这些网站及其子域名，也会跳过隐身窗口中新收藏的网页。", "AI skips these sites, their subdomains and new bookmarks saved in private windows."],
     limitBodySites: ["仅对指定网站使用已打开页面或本地快照", "Limit open page text and local snapshots to specific sites"],
@@ -176,6 +180,7 @@
 
   function onSaveMode(config) {
     if (config.autoOnSave === false) return t("onDemand");
+    if (config.autoClassify === false) return t("saveModeWrite");
     const classification = t(config.autoApply ? "automatic" : "suggest");
     return config.autoWrite ? t("withWriting", { classification }) : classification;
   }
@@ -198,7 +203,8 @@
     document.title = `LeafMoor · ${t("title")}`;
     const enabled = $("aiEnabled");
     const autoApply = $("aiAutoApply");
-    const autoWrite = $("aiAutoWrite");
+    const saveMode = $("aiSaveMode");
+    const modeValue = () => config.autoClassify === false ? "write" : config.autoWrite ? "smart" : "classify";
     const autoOnSave = $("aiAutoOnSave");
     const writingLanguage = $("aiWritingLanguage");
     const visionProfile = $("aiVisionProfile");
@@ -244,8 +250,8 @@
       const paused = config.autoOnSave === false;
       enabled.disabled = !active && !config.enabled;
       autoOnSave.disabled = !config.enabled || !active;
-      autoApply.disabled = paused || !config.enabled || !active;
-      autoWrite.disabled = paused || ((!config.enabled || !active) && !config.autoWrite);
+      autoApply.disabled = !config.enabled || !active;
+      saveMode.disabled = busy || paused || !config.enabled || !active;
       writingLanguage.disabled = busy;
       visionProfile.disabled = busy;
       for (const control of $("aiControls").querySelectorAll("button, input[role='switch']")) {
@@ -263,9 +269,8 @@
       enabled.checked = !!config.enabled;
       autoOnSave.checked = config.autoOnSave !== false && !!activeProfile(config);
       autoApply.checked = !!config.autoApply;
-      autoWrite.checked = config.autoWrite === true;
-      autoApply.closest(".ai-row").hidden = !autoOnSave.checked;
-      autoWrite.closest(".ai-row").hidden = !autoOnSave.checked;
+      saveMode.value = modeValue();
+      $("aiSaveModeRow").hidden = !autoOnSave.checked;
       writingLanguage.value = config.writingLanguage || "zh-CN";
       $("aiVisionRow").hidden = !config.profiles.length;
       visionProfile.replaceChildren(new Option(t("visionOff"), ""));
@@ -496,7 +501,7 @@
       $("aiEditHeading").textContent = t(visionEditor ? "visionEditor" : profile ? "editProfile" : "newProfile");
       $("aiEditHeading").hidden = firstProfile;
       $("aiClearKeyRow").hidden = !profile?.hasKey;
-      $("aiConnectAutoRow").hidden = !firstProfile || config.enabled || config.autoWrite || config.autoApply;
+      $("aiConnectAutoRow").hidden = !firstProfile || config.enabled || config.autoPreferencesSet === true;
       $("aiCancelEdit").hidden = firstProfile;
       syncProfileSubmit();
       profileForm.hidden = false;
@@ -530,24 +535,27 @@
       }
     });
 
-    for (const [toggle, field] of [[enabled, "enabled"], [autoApply, "autoApply"], [autoWrite, "autoWrite"]]) {
+    for (const [toggle, field] of [[enabled, "enabled"], [autoApply, "autoApply"]]) {
       toggle.addEventListener("change", () => {
         const checked = toggle.checked;
         toggle.checked = !!config[field];
         if (!toggle.disabled) change("AI_CONFIG_UPDATE", { config: { [field]: checked } },
-          modeNotice, "saving", t(field === "autoWrite" ? "writingSaved" : "modeSaved"),
+          modeNotice, "saving", t("modeSaved"),
           field === "enabled" ? () => renderProfiles() : undefined);
       });
     }
     autoOnSave.addEventListener("change", () => {
       const checked = autoOnSave.checked;
       autoOnSave.checked = config.autoOnSave !== false;
-      const preferences = { autoOnSave: checked };
-      if (checked && !config.autoWrite && !config.autoApply) {
-        preferences.autoWrite = true;
-        preferences.autoApply = true;
+      if (!autoOnSave.disabled) change("AI_CONFIG_UPDATE", { config: { autoOnSave: checked } }, modeNotice, "saving", t("modeSaved"));
+    });
+    saveMode.addEventListener("change", () => {
+      const value = saveMode.value;
+      saveMode.value = modeValue();
+      if (!saveMode.disabled && ["smart", "write", "classify"].includes(value)) {
+        change("AI_CONFIG_UPDATE", { config: { autoWrite: value !== "classify", autoClassify: value !== "write" } },
+          modeNotice, "saving", t("modeSaved"));
       }
-      if (!autoOnSave.disabled) change("AI_CONFIG_UPDATE", { config: preferences }, modeNotice, "saving", t("modeSaved"));
     });
     writingLanguage.addEventListener("change", () => {
       change("AI_CONFIG_UPDATE", { config: { writingLanguage: writingLanguage.value } }, modeNotice, "saving", t("writingSaved"));

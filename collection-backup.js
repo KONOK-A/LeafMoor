@@ -6,7 +6,10 @@
     projects: "leafMoorProjects",
     covers: "leafMoorCovers",
     order: "leafMoorOrder",
-    positions: "leafMoorReadingPositions"
+    positions: "leafMoorReadingPositions",
+    generation: "leafMoorCollectionGeneration",
+    jobs: "leafMoorAIJobs",
+    batches: "leafMoorAIJobBatches"
   };
   const statuses = new Set(["unread", "reading", "done"]);
   const reservedProjectIds = new Set(["all", "unfiled", "archive"]);
@@ -173,6 +176,63 @@
     return order;
   }
 
+  async function restoreUndo(entry, source, generation, projects, operationFor, summary) {
+    const undo = source.aiUndo;
+    if (entry.kind === "tabs" || !isRecord(undo)) return;
+    const writing = globalThis.LeafMoorWriting;
+    if (!writing) return;
+    const byOperation = new Map();
+    function record(receipt, localReceipt) {
+      const { operationId } = receipt;
+      if (!byOperation.has(operationId)) {
+        byOperation.set(operationId, { operation: operationFor(operationId), fields: [] });
+      }
+      const entry = byOperation.get(operationId);
+      const { appliedAt, order } = writing.receiptTiming(receipt);
+      const operation = entry.operation;
+      operation.appliedAt = Math.max(operation.appliedAt, appliedAt ?? 0);
+      operation.order = Math.max(operation.order, order ?? 0);
+      operation.receipts.push(localReceipt);
+      entry.appliedAt = Math.max(entry.appliedAt ?? 0, appliedAt ?? 0);
+      return entry;
+    }
+    for (const field of ["title", "description"]) {
+      const receipt = undo.fields?.[field];
+      if (!validId(receipt?.operationId) || receipt.operationId.length > 128) continue;
+      const id = operationFor(receipt.operationId).id;
+      if (await writing.restorePortableReceipt(entry, generation, field, receipt, id)) {
+        record(receipt, writing.quickWriteReceipt(entry, field)).fields.push(field);
+      }
+    }
+
+    const move = undo.project;
+    const target = projects.get(move?.targetId);
+    const previous = projects.get(move?.previousId);
+    if (target && !target.archived && move.targetId === entry.projectId && move.targetId !== move.previousId &&
+        validId(move.operationId) && move.operationId.length <= 128 &&
+        (move.previousId === null || (previous && !previous.archived))) {
+      const timing = writing.receiptTiming(move);
+      const localMove = {
+        jobId: crypto.randomUUID(), batchId: operationFor(move.operationId).id, previousId: move.previousId,
+        targetId: move.targetId, generation, appliedAt: timing.appliedAt ?? 0
+      };
+      entry.aiWriting.projectMove = localMove;
+      record(move, localMove).move = localMove;
+    }
+
+    for (const [sourceId, { operation, fields, move, appliedAt }] of byOperation) {
+      // The summary owns this operation's undo, including its text fields.
+      if (!move && summary && Object.hasOwn(summary, "previous") && sourceId === summary.operationId) continue;
+      operation.jobs.push({
+        id: move?.jobId ?? crypto.randomUUID(), itemId: entry.id, batchId: operation.id, generation, source: "restore",
+        status: move ? "applied" : "written", intent: move ? "organize" : "quick-write", updatedAt: appliedAt,
+        ...(fields.length && { writingStatus: "written", writingApplied: true }),
+        ...(move && { classificationStatus: "applied", targetId: move.targetId }),
+        changedFields: [...fields, ...(move ? ["projectId"] : [])]
+      });
+    }
+  }
+
   async function merge(backup, stored, commit) {
     const localItems = stored[keys.items] || [];
     const localProjects = stored[keys.projects] || [];
@@ -194,6 +254,14 @@
     }
     const importedById = new Map();
     const summaries = [];
+    const restoredOperations = new Map();
+    const generation = stored[keys.generation] ?? 0;
+    function operationFor(sourceId) {
+      if (!restoredOperations.has(sourceId)) {
+        restoredOperations.set(sourceId, { id: crypto.randomUUID(), appliedAt: 0, order: 0, jobs: [], receipts: [] });
+      }
+      return restoredOperations.get(sourceId);
+    }
     const summary = { added: 0, projects: restored.length, duplicates: 0, skipped: 0, remapped: 0 };
 
     for (const item of backup.items) {
@@ -228,7 +296,9 @@
       usedIds.add(id);
       const projectId = projects.has(item.projectId) ? item.projectId : null;
       const entry = restoreItem(item, id, projectId, backup.covers || {}, covers, tabs);
-      if (summaryId) summaries.push({ entry, record: backup.videoSummaries[summaryId] });
+      const record = summaryId ? backup.videoSummaries[summaryId] : null;
+      if (backup.version === 6) await restoreUndo(entry, item, generation, projects, operationFor, record);
+      if (record) summaries.push({ entry, record });
       importedById.set(item.id, entry);
       const y = backup.positions?.[item.id];
       if (!tabs && Number.isFinite(y) && y >= 0) positions[id] = y;
@@ -236,7 +306,9 @@
 
     if (!commit || (!summary.added && !summary.projects)) return { summary };
     for (const { entry, record } of summaries) {
-      entry.videoSummaryId = await globalThis.LeafMoorDeep.importRecord(record, entry);
+      const operationId = validId(record.operationId) && record.operationId.length <= 128
+        ? operationFor(record.operationId).id : undefined;
+      entry.videoSummaryId = await globalThis.LeafMoorDeep.importRecord(record, entry, generation, operationId);
       if (!entry.videoSummaryId) throw new Error("Invalid video summary");
     }
     for (const { source, project } of restored) {
@@ -246,21 +318,56 @@
       if (picks.length) project.coverPick = [...new Set(picks)].slice(0, 3);
     }
     const mergedProjects = [...localProjects, ...restored.map(({ project }) => project)];
-    return {
-      summary,
-      write: {
-        [keys.items]: [...localItems, ...importedById.values()],
-        ...(restored.length ? {
-          [keys.projects]: [
-            ...mergedProjects.filter((project) => project.pinned),
-            ...mergedProjects.filter((project) => !project.pinned)
-          ]
-        } : {}),
-        [keys.covers]: covers,
-        [keys.order]: restoreOrder(backup.order || {}, localOrder, localItems, importedById, projects),
-        [keys.positions]: positions
+    const restoredAt = Date.now();
+    const orderedOperations = [...restoredOperations.values()].filter(operation => operation.receipts.length);
+    const { appliedAt: exportedAt } = globalThis.LeafMoorWriting?.receiptTiming({ appliedAt: backup.exportedAt }) || {};
+    // Older backups omitted timestamps. Place those receipts before dated operations in a stable order.
+    const fallbackTime = orderedOperations.reduce((time, operation) =>
+      Math.min(time, operation.appliedAt || time), Math.min(exportedAt ?? restoredAt, restoredAt));
+    orderedOperations.sort((a, b) => (a.appliedAt || fallbackTime) - (b.appliedAt || fallbackTime) ||
+      Number(Boolean(a.appliedAt)) - Number(Boolean(b.appliedAt)) || a.order - b.order);
+    orderedOperations.forEach(({ receipts, jobs, appliedAt }, order) => {
+      const time = Math.min(appliedAt || fallbackTime, restoredAt);
+      for (const receipt of receipts) {
+        receipt.appliedAt = Math.min(receipt.appliedAt || time, restoredAt);
+        receipt.order = order;
       }
+      for (const job of jobs) {
+        job.updatedAt = Math.min(job.updatedAt || time, restoredAt);
+        job.createdAt = job.updatedAt;
+        job.restoredAt = restoredAt;
+      }
+    });
+    const restoredJobs = orderedOperations.flatMap(operation => operation.jobs);
+    const restoredBatches = orderedOperations.filter(operation => operation.jobs.length).map(({ id, jobs, appliedAt }) => {
+      const time = Math.min(appliedAt || fallbackTime, restoredAt);
+      return {
+        id, kind: "writing", source: "restore", total: jobs.length, applied: jobs.length,
+        queued: 0, running: 0, suggested: 0, failed: 0, skipped: 0, canceled: 0, undone: 0,
+        createdAt: time, updatedAt: time, restoredAt
+      };
+    });
+    const write = {
+      [keys.items]: [...localItems, ...importedById.values()],
+      ...(restored.length ? {
+        [keys.projects]: [
+          ...mergedProjects.filter((project) => project.pinned),
+          ...mergedProjects.filter((project) => !project.pinned)
+        ]
+      } : {}),
+      [keys.covers]: covers,
+      [keys.order]: restoreOrder(backup.order || {}, localOrder, localItems, importedById, projects),
+      [keys.positions]: positions,
+      ...(restoredJobs.length && {
+        [keys.jobs]: [...(stored[keys.jobs] || []), ...restoredJobs],
+        [keys.batches]: [...restoredBatches, ...(stored[keys.batches] || [])]
+          .sort((a, b) => timestamp(a.createdAt) - timestamp(b.createdAt))
+      })
     };
+    if (summaries.length) {
+      await globalThis.LeafMoorDeep.stageImportedJobs?.(write, summaries.map(({ entry }) => entry), generation);
+    }
+    return { summary, write };
   }
 
   async function importFile(message, sender) {
@@ -281,7 +388,11 @@
 
     const commit = message.commit === true;
     const readAndMerge = async () => {
-      const stored = await localStore.get(Object.values(keys));
+      const collectionKeys = [keys.items, keys.projects, keys.covers, keys.order, keys.positions];
+      if (commit && backup.version === 6 && (backup.videoSummaries || backup.items.some(item => isRecord(item?.aiUndo)))) {
+        collectionKeys.push(keys.generation, keys.jobs, keys.batches);
+      }
+      const stored = await localStore.get(collectionKeys);
       const { summary, write, error } = await merge(backup, stored, commit);
       if (error) return { ok: false, error };
       if (write) await localStore.set(write);

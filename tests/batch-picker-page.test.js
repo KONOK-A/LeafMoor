@@ -8,7 +8,7 @@ const batchId = "29d87831-1577-4e8c-9abe-a90cb5518b7c";
 const uploadedProjectCover = "data:image/png;base64,AA==";
 const uploadedPageCover = "data:image/png;base64,AB==";
 
-async function openPicker(payload, prefersDark = false) {
+async function openPicker(payload, prefersDark = false, confirmResult = { ok: true }) {
   const dom = new JSDOM(read("batch-picker.html"), {
     runScripts: "outside-only", pretendToBeVisual: true,
     url: `chrome-extension://leafmoor/batch-picker.html#${batchId}`
@@ -27,6 +27,7 @@ async function openPicker(payload, prefersDark = false) {
       async sendMessage(message) {
         messages.push({ ...message });
         if (message.type === "CREATE_PROJECT") return { ok: true, project: { id: "new-project", name: message.name } };
+        if (message.type === "CONFIRM_BATCH_SAVE") return confirmResult;
         return message.type === "GET_BATCH_PICKER" ? payload : { ok: true };
       }
     },
@@ -147,7 +148,7 @@ async function openPicker(payload, prefersDark = false) {
       language: "en", selected: "work", savedCount: 1,
       folders: [{ id: "work", name: "Work" }],
       pages: [{ title: "Example", url: "https://fixture.test/first" }],
-      ai: { only: false, maxRequests: 2, duplicateSkips: 1, writing: true }
+      ai: { only: false, maxRequests: 2, duplicateSkips: 1, writing: true, autoMove: true }
     }
   };
   const writing = await openPicker(batchWithWriting);
@@ -162,6 +163,9 @@ async function openPicker(payload, prefersDark = false) {
     assert.equal(plain.textContent, "Just add to “Work”");
     assert.match(organize.textContent, /write and classify/);
     assert.equal(chooseWrite.textContent, "Add to project and write");
+    organize.click();
+    assert.match(document.querySelector("#ai-batch-details").textContent, /Clear matches move automatically/);
+    document.querySelector("#ai-batch-cancel").click();
     chooseWrite.click();
     assert.equal(confirm.open, true);
     assert.match(confirm.textContent, /Add to “Work” and write/);
@@ -181,6 +185,21 @@ async function openPicker(payload, prefersDark = false) {
     ]);
     assert.equal(writing.closed, true);
   } finally { writing.cleanup(); }
+
+  const staleSingle = await openPicker({
+    ok: true, payload: { ...batchWithWriting.payload, ai: undefined, writeSingle: true, savedCount: 0 }
+  }, false, { ok: false, code: "AI_CONFIG_CHANGED", error: "The AI settings changed." });
+  try {
+    const shadow = staleSingle.window.document.getElementById("leafmoor-folder-picker").shadowRoot;
+    const save = shadow.querySelector(".lon-primary");
+    assert.equal(save.textContent, "Add to “Work” and draft");
+    save.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(save.hidden, true);
+    assert.equal(shadow.querySelector(".lon-reload").hidden, false);
+    assert.match(shadow.querySelector(".lon-summary").textContent, /settings changed/);
+    assert.equal(staleSingle.closed, false);
+  } finally { staleSingle.cleanup(); }
 
   const justSave = await openPicker(batchWithWriting);
   try {

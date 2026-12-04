@@ -124,27 +124,23 @@
             </div>
             <label class="switch"><input id="aiAutoOnSave" type="checkbox" role="switch" aria-describedby="aiAutoOnSaveHint" /><span class="slider"></span></label>
           </div>
+          <div class="ai-row ai-language-row" id="aiSaveModeRow">
+            <div>
+              <label class="ai-label" for="aiSaveMode" data-ai-copy="saveModeLabel"></label>
+              <p class="ai-note" id="aiSaveModeHint" data-ai-copy="saveModeHint"></p>
+            </div>
+            <select id="aiSaveMode" aria-describedby="aiSaveModeHint">
+              <option value="smart" data-ai-copy="saveModeSmart">智能整理</option>
+              <option value="write" data-ai-copy="saveModeWrite">仅拟写</option>
+              <option value="classify" data-ai-copy="saveModeClassify">仅分类</option>
+            </select>
+          </div>
           <div class="ai-row">
             <div>
               <label class="ai-label" for="aiAutoApply" data-ai-copy="autoApplyLabel"></label>
               <p class="ai-note" id="aiAutoApplyHint" data-ai-copy="autoApplyHint"></p>
             </div>
             <label class="switch"><input id="aiAutoApply" type="checkbox" role="switch" aria-describedby="aiAutoApplyHint" /><span class="slider"></span></label>
-          </div>
-          <div class="ai-row">
-            <div>
-              <label class="ai-label" for="aiAutoWrite" data-ai-copy="autoWriteLabel"></label>
-              <p class="ai-note" id="aiAutoWriteHint" data-ai-copy="autoWriteHint"></p>
-            </div>
-            <label class="switch"><input id="aiAutoWrite" type="checkbox" role="switch" aria-describedby="aiAutoWriteHint" /><span class="slider"></span></label>
-          </div>
-          <div class="ai-row ai-language-row">
-            <label class="ai-label" for="aiWritingLanguage" data-ai-copy="writingLanguageLabel"></label>
-            <select id="aiWritingLanguage">
-              <option value="zh-CN" data-ai-copy="writingChinese">简体中文</option>
-              <option value="source" data-ai-copy="writingSource">原文语言</option>
-              <option value="en" data-ai-copy="writingEnglish">英语</option>
-            </select>
           </div>
           <div class="ai-row ai-language-row" id="aiVisionRow" hidden>
             <div>
@@ -153,42 +149,53 @@
             </div>
             <select id="aiVisionProfile" aria-describedby="aiVisionHint"></select>
           </div>
-          <div class="ai-destination">
-            <p class="ai-note" id="aiDestination"></p>
-            <p class="ai-note" data-ai-copy="sentFields"></p>
-            <p class="ai-note" data-ai-copy="writingDisclosure"></p>
-          </div>
           <p class="ai-notice" id="aiModeNotice" role="status"></p>
         </section>
 
         <section class="settings-group ai-group" aria-labelledby="aiPrivacyHeading">
           <header class="ai-section-header">
-            <h2 id="aiPrivacyHeading" data-ai-copy="privacyHeading"></h2>
+            <h2 id="aiPrivacyHeading" data-ai-copy="advancedHeading"></h2>
           </header>
-          <form id="aiSitesForm">
-            <div class="ai-fields">
-              <div class="ai-field ai-field-wide">
-                <label class="ai-label" for="aiExcludedDomains" data-ai-copy="excludedDomains"></label>
-                <p class="ai-note" id="aiExcludedDomainsHint" data-ai-copy="excludedHint"></p>
-                <p class="ai-note" id="aiDomainsFormat" data-ai-copy="domainsFormat"></p>
-                <textarea id="aiExcludedDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com" aria-describedby="aiExcludedDomainsHint aiDomainsFormat"></textarea>
-              </div>
-              <label class="ai-check ai-field-wide">
-                <input id="aiLimitBodySites" type="checkbox" aria-controls="aiBodySites" />
-                <span data-ai-copy="limitBodySites"></span>
-              </label>
-              <div class="ai-field ai-field-wide" id="aiBodySites" hidden>
-                <label class="ai-label" for="aiBodyDomains" data-ai-copy="bodyDomains"></label>
-                <p class="ai-note" id="aiBodyDomainsHint" data-ai-copy="bodyHint"></p>
-                <textarea id="aiBodyDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.org" aria-describedby="aiBodyDomainsHint aiDomainsFormat"></textarea>
-              </div>
+          <details id="aiAdvanced" class="ai-details">
+            <summary data-ai-copy="advancedSummary"></summary>
+            <div class="ai-row ai-language-row">
+              <label class="ai-label" for="aiWritingLanguage" data-ai-copy="writingLanguageLabel"></label>
+              <select id="aiWritingLanguage">
+                <option value="zh-CN" data-ai-copy="writingChinese">简体中文</option>
+                <option value="source" data-ai-copy="writingSource">原文语言</option>
+                <option value="en" data-ai-copy="writingEnglish">英语</option>
+              </select>
             </div>
+            <div class="ai-destination">
+              <p class="ai-note" id="aiDestination"></p>
+              <p class="ai-note" data-ai-copy="sentFields"></p>
+              <p class="ai-note" data-ai-copy="writingDisclosure"></p>
+            </div>
+            <form id="aiSitesForm">
+              <div class="ai-fields">
+                <div class="ai-field ai-field-wide">
+                  <label class="ai-label" for="aiExcludedDomains" data-ai-copy="excludedDomains"></label>
+                  <p class="ai-note" id="aiExcludedDomainsHint" data-ai-copy="excludedHint"></p>
+                  <p class="ai-note" id="aiDomainsFormat" data-ai-copy="domainsFormat"></p>
+                  <textarea id="aiExcludedDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com" aria-describedby="aiExcludedDomainsHint aiDomainsFormat"></textarea>
+                </div>
+                <label class="ai-check ai-field-wide">
+                  <input id="aiLimitBodySites" type="checkbox" aria-controls="aiBodySites" />
+                  <span data-ai-copy="limitBodySites"></span>
+                </label>
+                <div class="ai-field ai-field-wide" id="aiBodySites" hidden>
+                  <label class="ai-label" for="aiBodyDomains" data-ai-copy="bodyDomains"></label>
+                  <p class="ai-note" id="aiBodyDomainsHint" data-ai-copy="bodyHint"></p>
+                  <textarea id="aiBodyDomains" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.org" aria-describedby="aiBodyDomainsHint aiDomainsFormat"></textarea>
+                </div>
+              </div>
 
-            <div class="ai-actions">
-              <button type="submit" class="setting-action" data-ai-copy="saveSites"></button>
-            </div>
-          </form>
-          <p class="ai-notice" id="aiSitesNotice" role="status"></p>
+              <div class="ai-actions">
+                <button type="submit" class="setting-action" data-ai-copy="saveSites"></button>
+              </div>
+            </form>
+            <p class="ai-notice" id="aiSitesNotice" role="status"></p>
+          </details>
         </section>
       </div>
     </main>

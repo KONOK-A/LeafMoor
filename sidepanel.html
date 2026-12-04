@@ -276,7 +276,7 @@
         <div id="aiCurrentReviewContent"></div>
         <p id="aiCurrentReviewStatus" class="ai-review-status" role="status" tabindex="-1"></p>
       </section>
-      <section id="aiWritingActivity" class="ai-writing-activity" aria-label="AI 拟标题和摘要" data-i18n-aria-label="aiQuickWrite" hidden>
+      <section id="aiWritingActivity" class="ai-writing-activity" aria-label="AI 记录" data-i18n-aria-label="aiRecords" hidden>
         <div class="ai-writing-notices">
           <p id="aiWritingProgress" role="status"></p>
           <p id="aiWritingMessage" role="status"></p>
@@ -296,7 +296,7 @@
           <button class="filter" type="button" aria-pressed="false" data-filter="all" data-i18n="all">全部</button>
         </div>
         <div class="filter-info">
-          <a id="openAIWriting" class="ai-history-link" href="library.html?aiWriting=1" target="_blank" rel="noopener" data-i18n="aiQuickHistory" hidden>拟写记录</a>
+          <a id="openAIWriting" class="ai-history-link" href="library.html?aiRecords=1" target="_blank" rel="noopener" data-i18n="aiRecords" hidden>AI 记录</a>
           <span id="itemCount"></span>
         </div>
       </div>
@@ -310,6 +310,18 @@
       <section id="items" class="items" aria-live="polite"></section>
       </div>
     </main>
+
+    <dialog id="itemActivity" class="ai-review-dialog" aria-labelledby="itemActivityTitle">
+      <div class="ai-review-header">
+        <div class="ai-review-heading">
+          <h2 id="itemActivityTitle" data-i18n="aiRecordItem">本篇 AI 记录</h2>
+          <button id="closeItemActivity" class="ai-button" type="button" data-i18n="aiReviewClose" autofocus>关闭</button>
+        </div>
+        <button id="itemFullActivity" class="ai-history-link" type="button" data-i18n="aiActivityFull">在收藏库查看本篇记录</button>
+        <p id="itemActivityStatus" class="ai-review-status" role="status"></p>
+      </div>
+      <div id="itemActivityContent" class="ai-review-scroll"></div>
+    </dialog>
 
     <template id="itemTemplate">
       <article class="item">

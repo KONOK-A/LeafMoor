@@ -321,6 +321,16 @@ async function smoke({ context, worker, id }, model) {
   await ai.locator("#aiCancelEdit").click();
   // Exercise the existing classification-only preference on a connected profile.
   assert.equal((await send(ai, "AI_CONFIG_UPDATE", { config: { autoOnSave: true, autoApply: false, autoWrite: false } })).ok, true);
+  await ai.reload();
+  const saveMode = ai.locator("#aiSaveMode");
+  await eventually("the persisted classification-only policy", async () => await saveMode.inputValue() === "classify");
+  const autoOnSave = ai.locator("#aiAutoOnSave");
+  await autoOnSave.locator("..").click();
+  await eventually("automatic saves paused", async () => (await send(ai, "AI_CONFIG_GET")).config.autoOnSave === false);
+  await autoOnSave.locator("..").click();
+  await eventually("automatic saves resumed", async () => (await send(ai, "AI_CONFIG_GET")).config.autoOnSave === true);
+  assert.equal(await saveMode.inputValue(), "classify");
+  assert.equal(await ai.locator("#aiAutoApply").isChecked(), false);
   console.log("PASS one-step connection, new-save opt-in, and preservation of a working profile after a failed edit");
 
   const singlePage = await openFixture("single");
@@ -339,6 +349,15 @@ async function smoke({ context, worker, id }, model) {
   const pendingManual = waitPicker();
   assert.equal((await saveFromPanel(manualPage)).pending, true);
   const manualPicker = await pendingManual;
+  const saveWithoutDraft = manualPicker.locator(".lon-primary");
+  await saveWithoutDraft.waitFor();
+  assert.equal((await send(ai, "AI_CONFIG_UPDATE", { config: { autoWrite: true } })).ok, true);
+  await saveWithoutDraft.click();
+  await manualPicker.locator(".lon-reload").waitFor();
+  assert.equal(await item("manual"), undefined);
+  assert.equal(model.forFixture("manual").length, 0);
+  assert.equal((await send(ai, "AI_CONFIG_UPDATE", { config: { autoWrite: false } })).ok, true);
+  await manualPicker.locator(".lon-reload").click();
   await manualPicker.locator(".lon-folder").filter({ hasText: projects.birds }).click();
   await manualPicker.locator(".lon-primary").click();
   const manual = await saved("manual");
@@ -379,20 +398,24 @@ async function smoke({ context, worker, id }, model) {
   await library.locator(".project-nav[data-project='unfiled']").click();
   await library.locator("#selectMode").click();
   await library.locator(`.card[data-id='${historic.id}'] .select-badge`).click();
-  await library.locator("#bulkAIReview").click();
-  assert.match(await library.locator(".lod-message").innerText(), /1 of the 1 selected items qualify/);
+  await library.locator("#bulkAIWrite").click();
+  await library.locator('.ai-bulk-modes [value="classify"]').check();
+  await eventually("classification-only budget", async () =>
+    /Write 0.*Sort 1.*Up to 1 model requests/s.test(await library.locator(".ai-bulk-budget").innerText()));
   assert.equal(model.forFixture("historic").length, 0);
   await library.locator(".lod-ok").click();
   const historicJob = await waitJob("historic", "suggested");
   assert.equal(historicJob.source, "selected");
   await allowed("historic", model.forFixture("historic")[0]);
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewPending").click();
   await library.locator("#aiPreviewMoves").click();
   assert.match(await library.locator(".ai-move-preview").innerText(), /野鸟观察/);
   await library.getByRole("button", { name: "Confirm moves", exact: true }).click();
   await waitJob("historic", "applied");
   assert.equal((await item("historic")).projectId, ids.birds);
   await library.locator("#aiReviewHistory").click();
-  await library.locator(`[data-ai-job='${historicJob.id}']`).getByRole("button", { name: "Undo move", exact: true }).click();
+  await library.locator(`[data-ai-job='${historicJob.id}']`).getByRole("button", { name: "Undo changes", exact: true }).click();
   await waitJob("historic", "undone");
   assert.equal((await item("historic")).projectId, null);
   console.log("PASS historical selection confirmation, open source excerpt, bulk preview/apply and undo");

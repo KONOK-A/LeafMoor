@@ -18,7 +18,7 @@
     finishing: ["正在准备拟写任务", "Preparing drafting jobs"],
     complete: ["更新 {updated} · 跳过 {skipped} · 失败 {failed}", "{updated} updated · {skipped} skipped · {failed} failed"],
     canceled: ["取消 {canceled}", "{canceled} canceled"],
-    writing: ["已加入 AI 拟写 {writing} 篇，可在拟写记录查看。", "{writing} queued for AI drafting. Follow progress in drafting history."],
+    writing: ["已加入 AI 拟写 {writing} 篇，可在「AI 记录」查看进度。", "{writing} queued for AI drafting. See AI activity for progress."],
     writingError: ["资料已处理，AI 拟写未加入队列。", "Refresh finished. AI drafting could not be queued."],
     failures: ["查看失败原因", "Show failed pages"],
     unavailable: ["未读到有效资料，可打开原页后重试", "No usable information. Open the page and retry."],
@@ -107,7 +107,7 @@
   function attach(container, getItems) {
     if (!container || container.dataset.refreshAttached === "true") return;
     container.dataset.refreshAttached = "true";
-    container.classList.add("refresh-activity", "ai-writing-activity");
+    container.classList.add("refresh-activity");
     container.hidden = true;
     const details = document.createElement("div");
     details.className = "ai-writing-notices";

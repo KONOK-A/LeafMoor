@@ -228,7 +228,8 @@ test("connect tests a synthetic example and commits the first model and manual m
   assert.equal(connected.config.profiles[0].tested, true);
   assert.equal(connected.config.autoOnSave, false);
   assert.equal(connected.config.autoWrite, false);
-  assert.equal(connected.config.autoApply, false);
+  assert.equal(connected.config.autoApply, true);
+  assert.equal(connected.config.autoPreferencesSet, false);
   assert.doesNotMatch(JSON.stringify(connected), /fixture-secret-key/);
   h.mockFetch(() => wrapped());
   await h.model.classify(connected.config, sample, [project], "", undefined, { manual: true });
@@ -277,7 +278,7 @@ test("a failed edit preserves the working connection and a retry cannot overwrit
   assert.equal(retried.config.profiles[0].name, "New draft");
   assert.equal(retried.config.autoApply, true);
   assert.equal(retried.config.autoWrite, false);
-  assert.equal(retried.config.autoOnSave, true);
+  assert.equal(retried.config.autoOnSave, previous.autoOnSave);
 });
 
 test("first connection honors explicit automation and pausing it preserves both advanced choices", async () => {
@@ -312,6 +313,42 @@ test("first connection honors explicit automation and pausing it preserves both 
   const resumed = await h.send("AI_CONFIG_UPDATE", { config: { autoOnSave: true }, expectedRevision: revision });
   assert.equal(resumed.ok, true, resumed.error);
   assert.equal(resumed.config.autoOnSave, true);
+});
+
+test("first automatic use selects smart mode but reinstating a legacy suggestions-only policy preserves it", async () => {
+  const h = harness();
+  const connected = await h.send("AI_PROFILE_CONNECT", {
+    profile: fixtureProfile, expectedRevision: 0, autoOnSave: false
+  });
+  const first = await h.send("AI_CONFIG_UPDATE", {
+    expectedRevision: connected.config.revision, config: { autoOnSave: true }
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.config.autoClassify, true);
+  assert.equal(first.config.autoWrite, true);
+  assert.equal(first.config.autoPreferencesSet, true);
+
+  const oldState = h.indexedDB.records.get("current");
+  Object.assign(oldState, { autoWrite: false, autoApply: false, autoOnSave: false });
+  delete oldState.autoClassify;
+  delete oldState.autoPreferencesSet;
+  const restarted = harness({ indexedDB: h.indexedDB });
+  const restored = await restarted.send("AI_CONFIG_UPDATE", {
+    expectedRevision: oldState.revision, config: { autoOnSave: true }
+  });
+  assert.equal(restored.ok, true);
+  assert.equal(restored.config.autoClassify, true);
+  assert.equal(restored.config.autoWrite, false);
+  assert.equal(restored.config.autoApply, false);
+  assert.equal(restored.config.autoPreferencesSet, true);
+  assert.equal(restarted.calls.length, 0);
+
+  const writingOnly = await restarted.send("AI_CONFIG_UPDATE", {
+    expectedRevision: restored.config.revision, config: { autoClassify: false, autoWrite: true }
+  });
+  assert.equal(writingOnly.ok, true);
+  assert.equal(writingOnly.config.autoClassify, false);
+  assert.ok(writingOnly.config.executionRevision > restored.config.executionRevision);
 });
 
 test("clearing an inactive remote key leaves the active keyless local model working", async () => {
@@ -1269,7 +1306,7 @@ test("replacing the active credential aborts its classification and rejects the 
 
 test("policy revision invalidates in-flight classification and connection tests, and timeout aborts an unresponsive fetch", async () => {
   const h = harness();
-  const config = await activate(h);
+  const config = await activate(h, fixtureProfile, { autoApply: false });
   const { candidates } = h.model.prepare(sample, [project]);
   let started;
   let resolveFetch;

@@ -4,8 +4,10 @@
   const ITEMS = "leafMoorItems";
   const GENERATION = "leafMoorCollectionGeneration";
   const STATUS = "leafMoorDeepVideoJob";
+  const JOBS = "leafMoorDeepVideoJobs";
   const NEEDS_PRUNE = "leafMoorDeepNeedsPrune";
   const ALARM = "leafMoorDeepVideoRecovery";
+  const PRUNE_ALARM = "leafMoorDeepVideoPrune";
   const RECORDS = "records";
   const MAX_REQUESTS = 7;
   const MAX_SEGMENTS = 6;
@@ -13,10 +15,12 @@
   const APPROVAL_MS = 5 * 60 * 1000;
   const JOB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const fields = ["title", "description"];
+  const reversible = [...fields, "videoSummaryId"];
   const activeStates = new Set(["queued", "sent", "applying"]);
   const retryCodes = new Set(["TIMEOUT", "NETWORK_ERROR", "AUTH_ERROR", "RATE_LIMIT", "HTTP_ERROR",
     "INVALID_RESPONSE", "NO_USABLE_DRAFT", "INTERRUPTED", "STORAGE_UNAVAILABLE"]);
-  const knownCodes = new Set([...retryCodes, "STALE", "AI_EXCLUDED", "CONFIG_CHANGED", "ABORTED", "REQUEST_LIMIT", "NO_CAPTIONS"]);
+  const knownCodes = new Set([...retryCodes, "STALE", "AI_EXCLUDED", "CONFIG_CHANGED", "ABORTED", "REQUEST_LIMIT",
+    "NO_CAPTIONS", "NO_CAPTION_NOTES"]);
   const languages = { "zh-CN": "Simplified Chinese", en: "English", source: "the source language" };
   const approvals = new Map();
   let database;
@@ -25,6 +29,7 @@
   let wakeAgain = false;
   let pruneNeeded = false;
   let pruning;
+  let restoredPruneAlarm = false;
 
   const success = value => ({ success: true, ...value });
   const failure = code => ({ success: false, code });
@@ -95,6 +100,10 @@
       (item.originalMetadata?.description ?? null) === expected.originalDescription;
   }
 
+  function matchingWork(item, expected) {
+    return matching(item, expected) && (item.videoSummaryId || null) === expected.videoSummaryId && sameMaterial(item, expected);
+  }
+
   async function readCollection(itemId) {
     const data = await localStore.get([ITEMS, GENERATION]);
     const items = Array.isArray(data[ITEMS]) ? data[ITEMS] : [];
@@ -103,6 +112,41 @@
 
   async function currentStatus() {
     return (await localStore.get(STATUS))[STATUS];
+  }
+
+  function jobsFrom(data) {
+    const entries = new Map(Object.entries(data[JOBS] || {}));
+    const last = data[STATUS];
+    if (last?.itemId && !entries.has(last.itemId)) entries.set(last.itemId, last);
+    return entries;
+  }
+
+  function isRecent(job, generation, now = Date.now()) {
+    return Boolean(job && job.generation === generation && Number.isFinite(job.updatedAt) && now - job.updatedAt < JOB_TTL_MS);
+  }
+
+  function resultsFrom(job) {
+    if (!job) return [];
+    const { results = [], ...latest } = job;
+    if (latest.status !== "written" && latest.status !== "undone") return results;
+    return [{ ...latest, summaryId: latest.summaryId || latest.id + "-result" },
+      ...results.filter(result => result.id !== latest.id)];
+  }
+
+  function ownsResult(item, result) {
+    return item.videoSummaryId === result.summaryId ||
+      fields.some(field => writing().quickWriteReceipt(item, field)?.batchId === result.id);
+  }
+
+  // The legacy status key remains the worker's recovery pointer. Each video has its own
+  // progress entry, including after another video starts. The writer publishes both together.
+  async function jobWrite(status, item) {
+    const data = await localStore.get([STATUS, JOBS]);
+    const entries = jobsFrom(data);
+    const results = resultsFrom(entries.get(status.itemId))
+      .filter(result => result.id !== status.id && (!item || ownsResult(item, result)));
+    entries.set(status.itemId, { ...status, ...(results.length && { results }) });
+    return { [JOBS]: Object.fromEntries(entries), [STATUS]: status };
   }
 
   async function markPrune() {
@@ -118,10 +162,14 @@
   function projection(job) {
     const completed = job.single ? Number(Boolean(job.final)) : job.parts.length + Number(Boolean(job.final));
     const total = job.single ? 1 : job.segmentCount + 1;
+    const empty = !job.single && job.parts.length === job.segmentCount && job.parts.every(part => !part.length);
+    const code = job.code === "NO_USABLE_DRAFT" && empty ? "NO_CAPTION_NOTES" : job.code;
     return {
       id: job.id, itemId: job.itemId, generation: job.generation, status: job.status, completed, total,
-      attempted: job.attempted, code: job.code, updatedAt: job.updatedAt,
-      canRetry: (job.status === "failed" || job.status === "interrupted") && retryCodes.has(job.code) &&
+      attempted: job.attempted, code, updatedAt: job.updatedAt, coverage: job.coverage,
+      configRevision: job.configRevision, profileId: job.profileId,
+      ...(job.status === "written" && { summaryId: job.id + "-result" }),
+      canRetry: !empty && (job.status === "failed" || job.status === "interrupted") && retryCodes.has(code) &&
         job.attempted + total - completed <= MAX_REQUESTS
     };
   }
@@ -129,7 +177,7 @@
   async function checkpoint(job, changes) {
     Object.assign(job, changes, { updatedAt: Date.now() });
     await putRecord(job);
-    await localStore.set({ [STATUS]: projection(job) });
+    await localStore.set(await jobWrite(projection(job)));
   }
 
   function segmentsFor(track) {
@@ -192,17 +240,21 @@
     if (!await chrome.alarms?.get?.(ALARM)) await chrome.alarms?.create?.(ALARM, { periodInMinutes: 1 });
   }
 
+  async function schedulePrune(expiry) {
+    if (Number.isFinite(expiry)) await chrome.alarms?.create?.(PRUNE_ALARM, { when: expiry });
+    else await chrome.alarms?.clear?.(PRUNE_ALARM);
+  }
+
   async function start({ itemId, generation, approval, overwriteHandwritten }) {
     const result = await queueItemWrite(async () => {
       const offered = approvals.get(approval);
       if (!offered || offered.expires < Date.now() || offered.itemId !== itemId ||
           offered.generation !== generation) return failure("STALE");
-      const last = await currentStatus();
-      if (activeStates.has(last?.status)) return failure("BUSY");
+      const stored = await localStore.get([STATUS, JOBS]);
+      if (activeStates.has(stored[STATUS]?.status)) return failure("BUSY");
+      const replaced = jobsFrom(stored).get(itemId);
       const current = await readCollection(itemId);
-      if (current.generation !== generation || !matching(current.item, offered.ref) ||
-          (current.item.videoSummaryId || null) !== offered.ref.videoSummaryId ||
-          !sameMaterial(current.item, offered.ref)) return failure("STALE");
+      if (current.generation !== generation || !matchingWork(current.item, offered.ref)) return failure("STALE");
       const config = await model().getConfig();
       if (!configReady(config) || revision(config) !== offered.configRevision ||
           config.activeId !== offered.profileId) return failure("CONFIG_CHANGED");
@@ -221,9 +273,9 @@
       };
       await checkpoint(job, { status: "queued" });
       approvals.delete(approval);
-      if (last?.id) {
-        await removeRecord(last.id + "-captions").catch(() => {});
-        await removeRecord(last.id).catch(() => {});
+      if (replaced?.id) {
+        await removeRecord(replaced.id + "-captions").catch(() => {});
+        await removeRecord(replaced.id).catch(() => {});
       }
       return success({ job: projection(job) });
     });
@@ -260,8 +312,7 @@
   async function jobConfig(job) {
     const { item, generation } = await readCollection(job.itemId);
     const config = await model().getConfig();
-    if (generation !== job.generation || !matching(item, job.ref) ||
-        (item.videoSummaryId || null) !== job.ref.videoSummaryId || !sameMaterial(item, job.ref)) throw cliError("STALE");
+    if (generation !== job.generation || !matchingWork(item, job.ref)) throw cliError("STALE");
     if (!configReady(config) || revision(config) !== job.configRevision ||
         config.activeId !== job.profileId) throw cliError("CONFIG_CHANGED");
     if (model().blocked(item, config)) throw cliError("AI_EXCLUDED");
@@ -313,7 +364,7 @@
       }
     }
     const notes = job.parts.flat();
-    if (!job.single && !notes.length) throw cliError("NO_USABLE_DRAFT");
+    if (!job.single && !notes.length) throw cliError("NO_CAPTION_NOTES");
     const available = job.single ? all : new Map(notes.map(note => [note.cueId, all.get(note.cueId)]));
     const result = await completeStep(job, signal,
       'Return {"title":string|null,"description":string|null,"highlights":[{"cueId":integer,"text":string}]}. ' +
@@ -350,21 +401,23 @@
       const draft = Object.fromEntries(allowed.map(field => [field, job.final[field]]));
       const updated = writing().apply(item, draft, snapshot, { quickWrite: true, overwriteHandwritten: job.overwriteHandwritten });
       const resulting = writing().snapshot(updated);
-      const previousFields = Object.fromEntries(allowed.filter(field => !sameField(resulting, snapshot, field)).map(field => [
-        field, { value: item[field], edited: item[field + "Edited"], provenance: item.aiWriting?.[field] }
-      ]));
+      const changed = allowed.filter(field => !sameField(resulting, snapshot, field));
+      const undo = { ref: stamp(item), generation: job.generation };
+      await writing().recordAIWrite(item, updated, job.generation, job.id, changed);
+      undo.operationId = job.id;
       const id = job.id + "-result";
       const record = {
         id, type: "summary", itemId: item.id, url: item.url, identity: identity(item.url), coverage: job.coverage,
         highlights: job.final.highlights, createdAt: Date.now(),
-        undo: { ref: stamp(item), generation: job.generation, expected: resulting, previousFields }
+        undo
       };
       // The immutable result is saved before replacing the collection pointer.
       await markPrune();
       await putRecord(record);
-      items[items.indexOf(item)] = { ...updated, videoSummaryId: id };
+      const saved = { ...updated, videoSummaryId: id };
+      items[items.indexOf(item)] = saved;
       const completed = { ...job, status: "written", updatedAt: Date.now() };
-      await localStore.set({ [ITEMS]: items, [STATUS]: projection(completed) });
+      await localStore.set({ [ITEMS]: items, ...await jobWrite(projection(completed), saved) });
       Object.assign(job, completed);
       await removeRecord(job.materialId).catch(() => {});
       await removeRecord(job.id).catch(() => {});
@@ -372,16 +425,29 @@
   }
 
   async function resume() {
-    const data = await localStore.get([STATUS, NEEDS_PRUNE]);
+    const data = await localStore.get([STATUS, JOBS, NEEDS_PRUNE]);
     const status = data[STATUS];
     if (data[NEEDS_PRUNE]) void prune();
+    else if (!restoredPruneAlarm) {
+      // Alarms may be gone after a browser restart. Rebuild the expiry alarm from the
+      // lightweight projections and leave an empty cold start free of collection reads.
+      const entries = [...jobsFrom(data).values()].flatMap(job => [job, ...(job.results || [])]);
+      const expiry = Math.min(...entries.map(job => Number.isFinite(job.updatedAt) ? job.updatedAt + JOB_TTL_MS : 0));
+      if (expiry <= Date.now()) void prune({ expire: true });
+      else if (entries.length) await schedulePrune(expiry).catch(() => {});
+    }
+    restoredPruneAlarm = true;
     if (!activeStates.has(status?.status)) {
       await chrome.alarms?.clear?.(ALARM);
       return null;
     }
     const job = await getRecord(status.id);
     if (!job) {
-      await localStore.set({ [STATUS]: { ...status, status: "failed", code: "STORAGE_UNAVAILABLE" } });
+      await localStore.set(await jobWrite({ ...status, status: "failed", code: "STORAGE_UNAVAILABLE", updatedAt: Date.now() }));
+      return null;
+    }
+    if (Date.now() - job.updatedAt >= JOB_TTL_MS) {
+      void prune({ expire: true });
       return null;
     }
     // A worker may stop after a model receives a request. Resume only its known completed steps.
@@ -390,11 +456,11 @@
       return null;
     }
     if (!activeStates.has(job.status)) {
-      await localStore.set({ [STATUS]: projection(job) });
+      await localStore.set(await jobWrite(projection(job)));
       return null;
     }
     if (status.status !== job.status || status.attempted !== job.attempted) {
-      await localStore.set({ [STATUS]: projection(job) });
+      await localStore.set(await jobWrite(projection(job)));
     }
     // A restored checkpoint can outlive its alarm across an upgrade or browser restart.
     await schedule().catch(() => {}); // Keep processing the checkpoint if alarms are temporarily unavailable.
@@ -425,7 +491,7 @@
       });
     } finally {
       active = null;
-      if (job.status === "written") void prune();
+      if (!activeStates.has(job.status)) void prune({ expire: true });
     }
   }
 
@@ -446,25 +512,28 @@
 
   async function control(message) {
     const result = await queueItemWrite(async () => {
-      const state = await currentStatus();
-      if (!state || state.itemId !== message.itemId || state.id !== message.jobId ||
-          state.generation !== message.generation) return failure("STALE");
+      const stored = await localStore.get([STATUS, JOBS]);
+      const state = jobsFrom(stored).get(message.itemId);
+      if (!state || state.id !== message.jobId || !isRecent(state, message.generation)) return failure("STALE");
       const job = await getRecord(state.id);
-      if (!job) return failure("STALE");
+      if (!job) return failure(state.code === "NO_CAPTION_NOTES" ? state.code : "STALE");
       if (message.type === "AI_DEEP_CANCEL") {
-        if (!activeStates.has(state.status)) return failure("STALE");
+        if (stored[STATUS]?.id !== job.id || !activeStates.has(state.status)) return failure("STALE");
         if (active?.id === job.id) active.controller.abort();
         await checkpoint(job, { status: "canceled", code: undefined });
         await removeRecord(job.materialId).catch(() => {});
       } else {
-        if (!state.canRetry || !projection(job).canRetry) return failure("REQUEST_LIMIT");
+        if (activeStates.has(stored[STATUS]?.status)) return failure("BUSY");
+        const progress = projection(job);
+        if (!progress.canRetry) return failure(progress.code === "NO_CAPTION_NOTES" ? progress.code : "REQUEST_LIMIT");
         await jobConfig(job);
         await schedule();
-        await checkpoint(job, { status: "queued", code: undefined });
+        await checkpoint(job, { status: "queued", code: undefined, overwriteHandwritten: false });
       }
       return success({ job: projection(job) });
     });
     if (result.success && message.type === "AI_DEEP_RETRY") void wake();
+    if (result.success && message.type === "AI_DEEP_CANCEL") void prune({ expire: true });
     return result;
   }
 
@@ -477,13 +546,47 @@
     identity: record.identity, coverage: record.coverage, highlights: record.highlights, createdAt: record.createdAt
   });
 
+  function canUndoRecord(record, item, generation) {
+    return matchesRecord(record, item) && record.undo?.generation === generation && matching(item, record.undo.ref);
+  }
+
+  async function undoFields(record, item, generation) {
+    if (!canUndoRecord(record, item, generation)) return [];
+    const snapshot = writing().snapshot(item);
+    const available = record.undo.operationId ? await writing().undoFields(item, generation, record.undo.operationId)
+      : fields.filter(field => record.undo.previousFields?.[field] && sameField(snapshot, record.undo.expected, field));
+    if (item.videoSummaryId === record.id) available.push("videoSummaryId");
+    return available;
+  }
+
+  async function publicJob(status, item, generation, config) {
+    if (!isRecent(status, generation)) return null;
+    let job = status;
+    if (job.canRetry) {
+      const checkpoint = await getRecord(job.id);
+      if (checkpoint?.type === "job" && checkpoint.status === job.status) {
+        // Legacy status may promise a retry even when every completed segment was empty.
+        job = projection(checkpoint);
+        if (!matchingWork(item, checkpoint.ref)) job.canRetry = false;
+      } else job = { ...job, canRetry: false };
+    }
+    const { profileId, configRevision, summaryId, results, ...view } = job;
+    const ready = configReady(config) && !model().blocked(item, config);
+    return {
+      ...view,
+      canRetry: view.canRetry && Boolean(ready &&
+        (configRevision === undefined || (revision(config) === configRevision && config.activeId === profileId))),
+      canCancel: activeStates.has(view.status)
+    };
+  }
+
   async function get({ itemId, generation, includeFields, includeCaptionAvailability }) {
     const { item, generation: current } = await readCollection(itemId);
     if (!validTarget(item) || current !== generation) return failure("STALE");
-    const record = await getRecord(item.videoSummaryId);
-    const status = await currentStatus();
-    const job = status?.itemId === item.id && status.generation === generation ? status : null;
-    const config = await model().getConfig().catch(() => null);
+    const [record, data, config] = await Promise.all([
+      getRecord(item.videoSummaryId), localStore.get([STATUS, JOBS]), model().getConfig().catch(() => null)
+    ]);
+    const job = await publicJob(jobsFrom(data).get(itemId), item, generation, config);
     const ready = Boolean(configReady(config) && !model().blocked(item, config));
     const canIntroduce = includeCaptionAvailability === true && ready && !record && !job &&
       model().liveBodyAllowed(item, config);
@@ -493,64 +596,134 @@
       descriptionEdited: item.descriptionEdited, aiWriting: item.aiWriting, originalMetadata: item.originalMetadata,
       videoSummaryId: item.videoSummaryId
     } : null;
+    const available = await undoFields(record, item, generation);
     return success({
       ...(itemFields && { item: itemFields }),
       ready,
       ...(includeCaptionAvailability === true && { captionsAvailable: captionsAvailable === true }),
       record: matchesRecord(record, item) ? publicRecord(record) : null, job,
-      canUndo: matchesRecord(record, item) && record.undo?.generation === generation && matching(item, record.undo.ref)
+      summaryId: matchesRecord(record, item) ? record.id : null,
+      canUndo: available.length > 0, undoFields: available
     });
   }
 
   async function statusFor({ itemId, generation }) {
-    const data = await localStore.get([STATUS, GENERATION]);
+    const data = await localStore.get([STATUS, JOBS, GENERATION]);
     if ((data[GENERATION] ?? 0) !== generation) return failure("STALE");
-    const status = data[STATUS];
-    return success({ job: status?.itemId === itemId && status.generation === generation ? status : null });
+    const job = jobsFrom(data).get(itemId);
+    const { profileId, configRevision, summaryId, results, ...view } = job || {};
+    return success({ job: isRecent(job, generation) ? view : null });
   }
 
-  async function undo({ itemId, generation }) {
+  async function hasHistory() {
+    const data = await localStore.get([STATUS, JOBS, GENERATION]);
+    const generation = data[GENERATION] ?? 0;
+    return [...jobsFrom(data).values()].some(job =>
+      isRecent(job, generation) || resultsFrom(job).some(result => isRecent(result, generation)));
+  }
+
+  async function reviewJobs(itemId) {
+    const data = await localStore.get([STATUS, JOBS, GENERATION]);
+    const generation = data[GENERATION] ?? 0;
+    const entries = jobsFrom(data);
+    const pending = [];
+    for (const id of itemId ? [itemId] : entries.keys()) {
+      const latest = entries.get(id);
+      const results = resultsFrom(latest);
+      if (latest && !results.some(result => result.id === latest.id)) pending.push(latest);
+      pending.push(...results);
+    }
+    const recent = pending.filter(job => isRecent(job, generation));
+    if (!recent.length) return [];
+    const ids = new Set(recent.map(job => job.itemId));
+    const [collection, config] = await Promise.all([
+      localStore.get(ITEMS),
+      recent.some(job => job.canRetry) ? model().getConfig().catch(() => null) : null
+    ]);
+    const items = new Map((collection[ITEMS] || []).filter(item => ids.has(item?.id))
+      .map(item => [item.id, item]));
+    const jobs = await Promise.all(recent.map(async status => {
+      const item = items.get(status.itemId);
+      if (!validTarget(item)) return null;
+      const job = await publicJob(status, item, generation, config);
+      if (!job) return null;
+      const available = status.summaryId ? await undoFields(await getRecord(status.summaryId), item, generation) : [];
+      return { ...job, canUndo: available.length > 0, undoFields: available,
+        ...(status.summaryId && { summaryId: status.summaryId }) };
+    }));
+    return jobs.filter(Boolean).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async function undo({ itemId, generation, summaryId, fields: selected = reversible }) {
+    if (!Array.isArray(selected) || !selected.length || selected.some(field => !reversible.includes(field))) {
+      return failure("INVALID_REQUEST");
+    }
     const result = await queueItemWrite(async () => {
       const { items, item, generation: current } = await readCollection(itemId);
       if (!validTarget(item) || current !== generation) return failure("STALE");
-      const record = await getRecord(item.videoSummaryId);
-      if (!matchesRecord(record, item) || record.undo?.generation !== generation ||
-          !matching(item, record.undo.ref)) return failure("STALE");
-      const restored = { ...item, aiWriting: { ...item.aiWriting } };
-      const snapshot = writing().snapshot(item);
-      let restoredCount = 0;
-      for (const [field, before] of Object.entries(record.undo.previousFields)) {
-        if (!sameField(snapshot, record.undo.expected, field)) continue;
-        if (before.value === undefined) delete restored[field];
-        else restored[field] = before.value;
-        if (before.edited === undefined) delete restored[field + "Edited"];
-        else restored[field + "Edited"] = before.edited;
-        restored.aiWriting[field] = { source: "page", ...before.provenance, revision: snapshot[field + "Revision"] + 1 };
-        restoredCount++;
+      const currentJobs = await localStore.get([STATUS, JOBS]);
+      const entries = jobsFrom(currentJobs);
+      const status = entries.get(item.id);
+      const results = resultsFrom(status);
+      const id = summaryId ?? item.videoSummaryId;
+      if (id !== item.videoSummaryId && !results.some(result => result.summaryId === id && isRecent(result, generation))) {
+        return failure("STALE");
       }
-      const previous = await getRecord(record.undo.ref.videoSummaryId);
+      const record = await getRecord(id);
+      if (!canUndoRecord(record, item, generation)) return failure("STALE");
+      const available = await undoFields(record, item, generation);
+      const applied = available.filter(field => selected.includes(field));
+      if (!applied.length) return failure(id === item.videoSummaryId ? "CONFLICT" : "STALE");
+      const text = fields.filter(field => applied.includes(field));
+      const snapshot = writing().snapshot(item);
+      let restored = { ...item, aiWriting: { ...item.aiWriting } };
+      if (record.undo.operationId) {
+        if (text.length) restored = { ...writing().restore(item, text, { quickWrite: true }) };
+      } else {
+        for (const field of text) {
+          const before = record.undo.previousFields[field];
+          if (before.value === undefined) delete restored[field];
+          else restored[field] = before.value;
+          if (before.edited === undefined) delete restored[field + "Edited"];
+          else restored[field + "Edited"] = before.edited;
+          const { quickWrite, ...provenance } = before.provenance || {};
+          restored.aiWriting[field] = { source: "page", ...provenance, revision: snapshot[field + "Revision"] + 1 };
+        }
+      }
       await markPrune();
-      if (matchesRecord(previous, item)) {
-        const saved = { ...previous, id: crypto.randomUUID(), undo: undefined };
-        await putRecord(saved);
-        restored.videoSummaryId = saved.id;
-      } else delete restored.videoSummaryId;
+      if (applied.includes("videoSummaryId")) {
+        const previous = await getRecord(record.undo.ref.videoSummaryId);
+        if (matchesRecord(previous, item)) {
+          const saved = { ...previous, id: crypto.randomUUID(), undo: undefined };
+          await putRecord(saved);
+          restored.videoSummaryId = saved.id;
+        } else delete restored.videoSummaryId;
+      }
       items[items.indexOf(item)] = restored;
-      const status = await currentStatus();
       const write = { [ITEMS]: items };
-      if (status?.id + "-result" === record.id) write[STATUS] = { ...status, status: "undone" };
+      const original = results.find(result => result.summaryId === record.id);
+      if (original && available.every(field => applied.includes(field))) {
+        const undone = { ...original, status: "undone", updatedAt: Date.now() };
+        if (status.id === original.id) {
+          entries.set(item.id, { ...undone, results: results.filter(result => result.id !== undone.id) });
+          if (currentJobs[STATUS]?.id === original.id) write[STATUS] = undone;
+        } else {
+          entries.set(item.id, { ...status, results: results.map(result => result.id === undone.id ? undone : result) });
+        }
+        write[JOBS] = Object.fromEntries(entries);
+      }
       await localStore.set(write);
-      return success({ restored: restoredCount });
+      return success({ restored: text.length, fields: applied });
     });
     if (result.success) void prune();
     return result;
   }
 
-  async function seek({ itemId, generation, sourceRef }) {
+  async function seek({ itemId, generation, sourceRef, summaryId }) {
     const { item, generation: current } = await readCollection(itemId);
     if (!validTarget(item) || current !== generation) return failure("STALE");
     const record = await getRecord(item.videoSummaryId);
-    if (!matchesRecord(record, item)) return failure("STALE");
+    if (!matchesRecord(record, item) || (summaryId != null && summaryId !== record.id)) return failure("STALE");
     const cue = record.highlights.find(note => note.sourceRef === sourceRef);
     if (!cue) return failure("STALE");
     const result = await globalThis.LeafMoorCaptions.seek(item, cue.start);
@@ -558,11 +731,22 @@
   }
 
   async function exportRecords(items) {
-    const records = {};
+    const records = Object.create(null);
+    const { items: current, generation } = await readCollection();
+    const currentById = new Map(current.filter(Boolean).map(item => [item.id, item]));
     for (const item of items || []) {
       if (!validTarget(item) || !item.videoSummaryId) continue;
       const record = await getRecord(item.videoSummaryId);
-      if (matchesRecord(record, item)) records[item.videoSummaryId] = publicRecord(record);
+      if (!matchesRecord(record, item)) continue;
+      records[item.videoSummaryId] = publicRecord(record);
+      const live = currentById.get(item.id);
+      if (live?.videoSummaryId !== item.videoSummaryId || !canUndoRecord(record, live, generation)) continue;
+      const previousId = record.undo.ref.videoSummaryId;
+      const previous = await getRecord(previousId);
+      if (!previousId || matchesRecord(previous, live)) {
+        records[item.videoSummaryId].previous = previousId ? publicRecord(previous) : null;
+        if (record.undo.operationId) records[item.videoSummaryId].operationId = record.undo.operationId;
+      }
     }
     return records;
   }
@@ -590,24 +774,55 @@
   }
 
   function validImport(record, item) {
-    return Boolean(normalizeImport(record, item));
+    if (!normalizeImport(record, item)) return false;
+    if (Object.hasOwn(record, "operationId") &&
+        (typeof record.operationId !== "string" || !record.operationId || record.operationId.length > 100)) return false;
+    return !Object.hasOwn(record, "previous") || record.previous === null || Boolean(normalizeImport(record.previous, item));
   }
 
-  async function importRecord(record, item) {
+  async function importRecord(record, item, generation, operationId) {
+    if (!validImport(record, item)) return null;
     const normalized = normalizeImport(record, item);
-    if (!normalized) return null;
     const id = crypto.randomUUID();
     await markPrune();
-    await putRecord({ id, type: "summary", itemId: item.id, url: item.url, ...normalized });
+    const reference = { type: "summary", itemId: item.id, url: item.url };
+    let undo;
+    if (generation !== undefined && Object.hasOwn(record, "previous")) {
+      let previousId = null;
+      if (record.previous) {
+        previousId = crypto.randomUUID();
+        await putRecord({ ...reference, id: previousId, ...normalizeImport(record.previous, item) });
+      }
+      undo = { ref: { ...stamp(item), videoSummaryId: previousId }, generation, operationId };
+    }
+    await putRecord({ ...reference, id, ...normalized, ...(undo && { undo }) });
     return id;
   }
 
-  function prune() {
+  async function stageImportedJobs(write, items, generation) {
+    if (!items.length) return;
+    const entries = jobsFrom(await localStore.get([STATUS, JOBS]));
+    let changed = false;
+    for (const item of items) {
+      const record = await getRecord(item.videoSummaryId);
+      if (!canUndoRecord(record, item, generation)) continue;
+      entries.set(item.id, {
+        id: record.undo.operationId || crypto.randomUUID(), itemId: item.id, generation,
+        summaryId: record.id, status: "written", updatedAt: Date.now(), coverage: record.coverage,
+        completed: 0, total: 0, attempted: 0, canRetry: false
+      });
+      changed = true;
+    }
+    if (changed) write[JOBS] = Object.fromEntries(entries);
+  }
+
+  function prune({ expire = false } = {}) {
     if (pruning) return pruning;
     pruning = queueItemWrite(async () => {
-      const pending = await localStore.get([STATUS, NEEDS_PRUNE]);
-      if (!pending[NEEDS_PRUNE] && !pruneNeeded) return;
+      const pending = await localStore.get([STATUS, JOBS, NEEDS_PRUNE]);
+      if (!pending[NEEDS_PRUNE] && !pruneNeeded && !expire) return;
       const { items, generation } = await readCollection();
+      const itemById = new Map(items.filter(Boolean).map(item => [item.id, item]));
       const status = pending[STATUS];
       const keys = await transact("readonly", store => store.getAllKeys());
       const keep = new Set();
@@ -622,29 +837,61 @@
       for (const { result } of lookups) {
         if (result?.undo?.ref?.videoSummaryId) keep.add(result.undo.ref.videoSummaryId);
       }
-      const isRecent = status?.generation === generation && Date.now() - status.updatedAt < JOB_TTL_MS &&
-        items.some(item => item?.id === status.itemId);
-      if (isRecent && (activeStates.has(status.status) || status.canRetry)) {
-        keep.add(status.id);
-        keep.add(status.id + "-captions");
-      } else if (status && !isRecent) {
-        if (active?.id === status.id) active.controller.abort();
-        await localStore.remove(STATUS);
+      const entries = jobsFrom(pending);
+      const write = {};
+      let changed = false;
+      let expiry = Infinity;
+      for (const [itemId, job] of entries) {
+        const item = itemById.get(itemId);
+        const valid = validTarget(item);
+        const results = valid ? (job.results || []).filter(result => isRecent(result, generation)) : [];
+        if (!valid || !isRecent(job, generation)) {
+          if (status?.id === job.id) write[STATUS] = null;
+          if (active?.id === job.id) active.controller.abort();
+          const [first, ...remaining] = results;
+          if (first) entries.set(itemId, { ...first, results: remaining });
+          else entries.delete(itemId);
+          changed = true;
+        } else {
+          expiry = Math.min(expiry, job.updatedAt + JOB_TTL_MS);
+          if (activeStates.has(job.status) || job.canRetry) {
+            keep.add(job.id);
+            keep.add(job.id + "-captions");
+          }
+          if (results.length !== (job.results || []).length) {
+            entries.set(itemId, { ...job, results });
+            changed = true;
+          }
+        }
+        for (const result of resultsFrom(entries.get(itemId))) {
+          expiry = Math.min(expiry, result.updatedAt + JOB_TTL_MS);
+          if (ownsResult(item, result)) keep.add(result.summaryId);
+        }
       }
+      if (changed) write[JOBS] = Object.fromEntries(entries);
+      if (Object.keys(write).length) await localStore.set(write);
       await transact("readwrite", store => {
         for (const key of keys) if (!keep.has(key)) store.delete(key);
       });
       await localStore.remove(NEEDS_PRUNE);
       pruneNeeded = false;
+      await schedulePrune(expiry);
     }).catch(() => {}).finally(() => { pruning = null; });
     return pruning;
   }
 
   async function purgeStatus(write, removedIds, removedSummaries = false) {
-    const status = await currentStatus();
-    const removesJob = status && (removedIds === null || removedIds.has(status.itemId));
-    if (removesJob) write[STATUS] = null;
-    if (removesJob || removedSummaries || removedIds === null) write[NEEDS_PRUNE] = true;
+    const data = await localStore.get([STATUS, JOBS]);
+    const entries = jobsFrom(data);
+    let removed = false;
+    for (const [itemId] of entries) {
+      if (removedIds !== null && !removedIds.has(itemId)) continue;
+      entries.delete(itemId);
+      removed = true;
+    }
+    if (removed || removedIds === null) write[JOBS] = Object.fromEntries(entries);
+    if (data[STATUS] && (removedIds === null || removedIds.has(data[STATUS].itemId))) write[STATUS] = null;
+    if (removed || removedSummaries || removedIds === null) write[NEEDS_PRUNE] = true;
   }
 
   async function handle(message) {
@@ -672,6 +919,7 @@
 
   chrome.alarms?.onAlarm?.addListener(alarm => {
     if (alarm.name === ALARM) void wake();
+    if (alarm.name === PRUNE_ALARM) void prune({ expire: true });
   });
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;
@@ -681,5 +929,7 @@
       approvals.clear();
     }
   });
-  globalThis.LeafMoorDeep = { handle, wake, prune, purgeStatus, exportRecords, validImport, importRecord };
+  globalThis.LeafMoorDeep = {
+    handle, wake, prune, purgeStatus, exportRecords, validImport, importRecord, stageImportedJobs, reviewJobs, hasHistory
+  };
 })();

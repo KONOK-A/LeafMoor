@@ -117,7 +117,10 @@
 .lod-writing { display: grid; gap: 10px; padding-block: 13px; border-block: 1px solid var(--lod-line); }
 .lod-writing-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
 .lod-writing .lod-cover-btn { padding: 5px 8px; border-radius: 7px; }
-.lod-writing button:focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
+.lod-writing :is(button, a):focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
+.lod-writing a.lod-cover-btn { text-decoration: none; }
+.lod-writing [data-writing-action="adopt-all"] { justify-self: start; color: var(--accent-ink, #a63816); }
+.lod-writing-values dd { user-select: text; }
 .lod-writing-comparison, .lod-writing-drafts { display: grid; gap: 8px; }
 .lod-writing-field, .lod-writing-consent { padding: 9px 12px; border-radius: 10px; background: var(--lod-soft); }
 .lod-writing-field h3 { margin: 0 0 5px; color: var(--lod-ink); font-size: 12px; }
@@ -274,9 +277,25 @@
 .lod-root[data-tone="danger"] .lod-ok:is(:hover, :active):not(:disabled) { background: var(--lod-danger-hover); }
 .lod-ok:disabled { cursor: default; opacity: .65; box-shadow: none; }
 .lod-foot button:focus-visible { outline: 2px solid var(--accent-ink, #a63816); outline-offset: 2px; }
+.lod-panel:has(.lod-writing) {
+  --lod-editor-inline: 24px;
+  --lod-editor-bottom: 22px;
+  scroll-padding-block-end: 84px;
+}
+.lod-panel:has(.lod-writing) .lod-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * var(--lod-editor-bottom));
+  margin-inline: calc(-1 * var(--lod-editor-inline));
+  margin-bottom: calc(-1 * var(--lod-editor-bottom));
+  padding-inline: var(--lod-editor-inline);
+  padding-bottom: var(--lod-editor-bottom);
+  background: var(--lod-card);
+}
 @media (max-width: 460px) {
   .lod-root { padding: 14px; }
   .lod-panel { gap: 13px; padding: 18px 16px 14px; border-radius: 14px; max-height: calc(100dvh - 28px); }
+  .lod-panel:has(.lod-writing) { --lod-editor-inline: 16px; --lod-editor-bottom: 14px; }
   .lod-title { font-size: 18px; }
   .lod-foot button { padding-inline: 12px; }
   .lod-icon { width: 34px; height: 34px; }

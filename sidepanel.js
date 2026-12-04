@@ -158,10 +158,28 @@ const aiWritingActivity = document.querySelector("#aiWritingActivity");
 const aiWritingProgress = document.querySelector("#aiWritingProgress");
 const aiWritingMessage = document.querySelector("#aiWritingMessage");
 const aiWritingEntry = document.querySelector("#openAIWriting");
-const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry);
+const itemActivity = document.querySelector("#itemActivity");
+const itemActivityClose = document.querySelector("#closeItemActivity");
+const itemActivityStatus = document.querySelector("#itemActivityStatus");
+const itemActivityContent = document.querySelector("#itemActivityContent");
+let activityItemId = null;
+let activityRequest = 0;
+let panelItemStates = new Map();
+let panelCanClassify = false;
+const panelCallbacks = {
+  singleOnly: true,
+  get canClassify() { return panelCanClassify; },
+  openSettings: () => chrome.tabs.create({ url: chrome.runtime.getURL("ai-settings.html") }),
+  openRecord: openItemActivity,
+  details: openItemActivity,
+  retry: (jobId, itemId) => runCurrentAIAction("AI_RETRY", { jobId, itemId }),
+  undo: (batchId, itemId, jobId) => itemId
+    ? runCurrentAIAction("AI_UNDO_QUICK_WRITE", { batchId, itemId, jobId })
+    : openFullActivity()
+};
+const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry, panelCallbacks);
 let aiCurrentItemId = null;
 let aiCurrentState = null;
-let aiCurrentMessage = "";
 let aiCurrentRefresh = null;
 let aiCurrentAction = null;
 let aiWritingState = null;
@@ -468,11 +486,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const next = normalizeFilter(changes[FILTER_KEY].newValue);
     if (next !== filter) { filter = next; syncFilterButtons(); render(); }
   }
-  if (area === "local" && (aiReview?.updateKeys.some((key) => changes[key]) ||
-    (aiCurrentState?.enabled && (changes[STORAGE_KEY] || changes[PROJECTS_KEY])))) void refreshCurrentAI();
-  if (area === "local" && aiReview && (changes.leafMoorAIRevision || aiReview.writingActivityChanged(changes))) {
-    void refreshAIWritingSummary();
+  if (area !== "local" || !aiReview) return;
+  const changed = aiReview.updateKeys.some(key => changes[key]);
+  if (changed || changes[STORAGE_KEY] || changes[PROJECTS_KEY]) {
+    void refreshCurrentAI();
+    void refreshItemActivity();
   }
+  if (changed) void refreshAIWritingSummary();
 });
 
 async function refreshAIWritingSummary() {
@@ -487,33 +507,39 @@ async function refreshAIWritingSummary() {
       if (!next?.success) continue;
       const readyChanged = aiWritingState?.ready !== next.ready;
       aiWritingState = next;
-      if (readyChanged) {
-        for (const item of items) {
-          const card = itemMap.get(item.id);
-          if (card) updateQuickWritingActions(card, item);
-        }
+      const previous = panelItemStates;
+      panelItemStates = new Map((next.itemStates || []).map(state => [state.itemId, state]));
+      const ids = readyChanged ? itemMap.keys() : new Set([...previous.keys(), ...panelItemStates.keys()]);
+      for (const id of ids) {
+        if (!readyChanged && JSON.stringify(previous.get(id)) === JSON.stringify(panelItemStates.get(id))) continue;
+        const card = itemMap.get(id);
+        const item = card && itemCardContent.get(card)?.item;
+        if (item) updateQuickWritingActions(card, item);
       }
+
+      syncActivityLink();
       aiWritingNotice?.update(next.latestWritingBatch);
+      aiWritingNotice?.updateItems?.(panelItemStates, next.activeBatchIds);
     } while (aiWritingRefreshPending);
   } finally {
     aiWritingRefresh = false;
   }
 }
 
-async function reportQuickWriting(type, result) {
-  aiWritingNotice?.report(type, result);
+async function reportQuickWriting(type, result, target) {
+  aiWritingNotice?.report(type, result, target);
   await refreshAIWritingSummary();
 }
 
 function updateQuickWritingActions(card, item) {
-  window.LeafMoorWritingUI?.updateQuickActions(card, item, aiWritingState?.ready && safeTarget(item.url));
+  window.LeafMoorWritingUI?.updateQuickActions(card, item, !!(aiWritingState?.ready && safeTarget(item.url)), panelItemStates.get(item.id), panelCallbacks);
 }
 
 function setCurrentAIItem(id) {
   if (!aiReview || aiCurrentItemId === id) return;
   aiCurrentItemId = id;
   aiCurrentState = null;
-  aiCurrentMessage = "";
+  syncActivityLink();
   aiCurrentRefresh = null;
   aiCurrentAction = null;
   renderCurrentAI();
@@ -534,7 +560,10 @@ async function refreshCurrentAI() {
       refresh.pending = false;
       const next = await aiReview.send("AI_REVIEW_STATE", { itemId });
       if (aiCurrentRefresh !== refresh) return;
-      if (next?.success) aiCurrentState = next;
+      if (next?.success) {
+        aiCurrentState = next;
+        syncActivityLink();
+      }
       renderCurrentAI();
     } while (refresh.pending);
   } finally {
@@ -542,11 +571,103 @@ async function refreshCurrentAI() {
   }
 }
 
+function hasCurrentActivity() {
+  return Boolean(aiCurrentItemId && (panelItemStates.has(aiCurrentItemId) || aiCurrentState?.jobs?.length || aiCurrentState?.deepJobs?.length));
+}
+
+function syncActivityLink() {
+  const single = hasCurrentActivity();
+  aiWritingEntry.hidden = !(single || aiWritingState?.enabled || aiWritingState?.hasHistory || aiWritingState?.latestWritingBatch);
+  setText(aiWritingEntry, tr(single ? "aiRecordItem" : "aiRecords"));
+  aiWritingEntry.href = single ? "library.html?aiRecords=1&item=" + encodeURIComponent(aiCurrentItemId) : "library.html?aiRecords=1";
+  if (single) aiWritingEntry.setAttribute("aria-haspopup", "dialog");
+  else aiWritingEntry.removeAttribute("aria-haspopup");
+}
+
+aiWritingEntry.addEventListener("click", event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !hasCurrentActivity()) return;
+  event.preventDefault();
+  void openItemActivity(aiCurrentItemId);
+});
+
+function openFullActivity(itemId) {
+  const url = new URL(chrome.runtime.getURL("library.html"));
+  url.searchParams.set("aiRecords", "1");
+  if (itemId) url.searchParams.set("item", itemId);
+  return chrome.tabs.create({ url: url.href });
+}
+
+function closeItemActivity() {
+  if (itemActivity.open) itemActivity.close();
+  activityItemId = null;
+}
+
+async function openItemActivity(itemId) {
+  if (!itemId) return openFullActivity();
+  activityItemId = itemId;
+  itemActivityStatus.textContent = tr("loading");
+  itemActivityContent.replaceChildren();
+  if (!itemActivity.open) itemActivity.showModal();
+  itemActivity.scrollTop = 0;
+  await refreshItemActivity();
+}
+
+function panelJobOptions(item, compact) {
+  return {
+    item, compact, projectFor: id => projects.find(project => project.id === id),
+    writingReady: aiWritingState?.ready,
+    disabled: Boolean(aiCurrentAction),
+    onAction: runCurrentAIAction,
+    onEdit(entry, openWriting) {
+      closeItemActivity();
+      void editItem(entry, { openWriting });
+    },
+    onManualMove() {
+      closeItemActivity();
+      const anchor = currentSavedItem?.id === item.id ? saveButton : itemMap.get(item.id)?.querySelector(".item-project");
+      if (anchor) openProjectPicker(item, anchor);
+    }
+  };
+}
+
+async function refreshItemActivity() {
+  if (!activityItemId || !itemActivity.open) return;
+  const id = activityItemId;
+  const request = ++activityRequest;
+  const state = await aiReview.send("AI_REVIEW_STATE", { itemId: id });
+  if (request !== activityRequest || id !== activityItemId || !itemActivity.open) return;
+  const item = items.find(entry => entry.id === id);
+  if (!item || !state?.success) {
+    itemActivityContent.replaceChildren();
+    itemActivityStatus.textContent = tr("aiActivityUnavailable");
+    return;
+  }
+  const jobs = [...(state.jobs || []), ...(state.deepJobs || []).map(job => ({ ...job, video: true }))]
+    .filter(job => job.itemId === id).sort((a, b) => b.updatedAt - a.updatedAt);
+  const nodes = jobs.map(job => job.video
+    ? aiReview.renderVideo(job, item, () => { closeItemActivity(); void editItem(item); }, runCurrentAIAction, !!aiCurrentAction)
+    : aiReview.renderJob(job, panelJobOptions(item, false)));
+  if (!nodes.length) nodes.push(aiReview.element("p", "ai-review-intro", tr("aiActivityEmpty")));
+  if (itemActivityStatus.textContent === tr("loading")) itemActivityStatus.textContent = "";
+  aiReview.replaceContent(itemActivityContent, nodes, itemActivityClose);
+}
+
+itemActivityClose.addEventListener("click", closeItemActivity);
+itemActivity.addEventListener("close", () => {
+  if (itemActivity.open) return;
+  activityItemId = null;
+  itemActivityContent.replaceChildren();
+  itemActivityStatus.textContent = "";
+});
+document.querySelector("#itemFullActivity").addEventListener("click", () => openFullActivity(activityItemId));
+
 function renderCurrentAI() {
   if (!aiCurrentReview) return;
   aiCurrentContent.setAttribute("aria-busy", String(Boolean(aiCurrentAction)));
-  const job = aiCurrentState?.jobs?.find((row) => row.itemId === aiCurrentItemId && row.intent !== "quick-write");
-  aiCurrentReview.hidden = !(aiCurrentState?.enabled && (job || aiCurrentMessage));
+  const job = aiCurrentState?.jobs?.find(row => row.itemId === aiCurrentItemId &&
+    (aiReview.isRunning(row) || aiReview.needsAttention(row)));
+  const item = currentSavedItem?.id === aiCurrentItemId ? currentSavedItem : null;
+  aiCurrentReview.hidden = !(item && aiCurrentState?.enabled && job);
   if (aiCurrentReview.hidden) {
     aiCurrentContent.replaceChildren();
     aiCurrentStatus.textContent = "";
@@ -554,32 +675,32 @@ function renderCurrentAI() {
   }
   const previousChoice = aiCurrentContent.querySelector("select");
   const selectedProjectId = previousChoice?.closest("[data-ai-job]")?.dataset.aiJob === job?.id ? previousChoice?.value : undefined;
-  const nodes = job ? [aiReview.renderJob(job, {
-    projectFor: (id) => projects.find((project) => project.id === id),
-    onAction: runCurrentAIAction,
-    onManualMove: event => {
-      if (currentSavedItem?.id === job.itemId) openProjectPicker(currentSavedItem, event.currentTarget);
-    },
-    selectedProjectId,
-    compact: true,
-    disabled: Boolean(aiCurrentAction)
-  })] : [];
+  const nodes = [aiReview.renderJob(job, { ...panelJobOptions(item, true), selectedProjectId })];
   aiReview.replaceContent(aiCurrentContent, nodes, aiCurrentStatus);
-  aiCurrentStatus.textContent = aiCurrentMessage;
+  aiCurrentStatus.textContent = "";
 }
 
 async function runCurrentAIAction(type, payload) {
-  if (aiCurrentAction || !aiCurrentItemId) return;
+  if (aiCurrentAction) return;
+  const itemId = payload.itemId || activityItemId || aiCurrentItemId;
+  if (!itemId) return;
+  if (type === "AI_RETRY" && !await aiReview.confirmRetry(panelItemStates.get(itemId))) return;
   const action = {};
   aiCurrentAction = action;
   aiCurrentStatus.textContent = "";
   aiCurrentContent.setAttribute("aria-busy", "true");
-  const result = await aiReview.send(type, payload);
-  if (aiCurrentAction !== action) return;
+  const result = await aiReview.send(type, { ...payload, itemId });
+  if (aiCurrentAction !== action) return result;
   aiCurrentAction = null;
-  aiCurrentMessage = aiReview.actionMessage(type, result);
+  const message = type === "AI_UNDO_QUICK_WRITE" ? aiReview.writingMessage(type, result)
+    : type.startsWith("AI_DEEP_") ? ((result?.success || result?.ok)
+      ? tr(type === "AI_DEEP_UNDO" ? "aiQuickUndone" : "aiCanceled") : tr("aiActivityUnavailable"))
+    : aiReview.actionMessage(type, result);
+  if (activityItemId === itemId && itemActivity.open) itemActivityStatus.textContent = message;
+  else aiWritingNotice?.show(message);
   renderCurrentAI();
-  await refreshCurrentAI();
+  await Promise.all([refreshCurrentAI(), refreshItemActivity(), refreshAIWritingSummary()]);
+  return result;
 }
 
 // 封面本体（用户上传的图，可能几百 KB）单独读，读完补画图。
@@ -744,6 +865,7 @@ function setPanelProjects(all) {
   archivedProjectIds = new Set(all.filter(project => project.archived).map(project => project.id));
   projects = all.filter(project => !project.archived);
   projectNames = new Map(projects.map(project => [project.id, project.name]));
+  panelCanClassify = projects.some(project => project.aiEligible !== false);
 }
 
 function projectName(id) {
@@ -1205,6 +1327,9 @@ function showItemContextMenu(item, trigger, event) {
       : sidepanelMenuItem(tr("openInNewTab"), "open", () => openItemInNewTab(item)),
     pack ? sidepanelMenuItem(tr("renameTabPack"), "pencil", () => editItem(item))
       : sidepanelMenuItem(tr("itemEdit"), "pencil", () => editItem(item)),
+    ...(!pack && aiReview ? [sidepanelMenuItem(tr("aiActionsMenu"), "spark", () =>
+      window.LeafMoorWritingUI?.openActions(item, trigger, collectionGeneration, reportQuickWriting,
+        panelCallbacks, !!aiWritingState?.ready, ensureDialogLoaded))] : []),
     ...(!pack ? [sidepanelMenuItem(tr("moveTo"), "folder", () => openProjectPicker(item, trigger.closest(".item").querySelector(".item-project")))] : []),
     ...(!pack && safeTarget(item.url) && window.LeafMoorRefreshUI
       ? [sidepanelMenuItem(tr("refreshBookmarks"), "refresh", async () => {
@@ -1244,6 +1369,7 @@ function sidepanelMenuItem(label, icon, onPick, danger = false) {
   const paths = {
     open: "M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14",
     pencil: "m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20",
+    spark: "M10 3q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Zm8 11q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Z",
     folder: "M3 5h7l2 3h9v11H3z",
     refresh: "M20.5 9a9 9 0 0 0-15.4-3L3 9m0-5v5h5m-4.5 6a9 9 0 0 0 15.4 3l2.1-3m0 5v-5h-5",
     trash: "M3.5 6.5h17M9 6V4.4Q9 3 10.4 3h3.2Q15 3 15 4.4V6M5.5 7l.9 12a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-12M10 10.5v6.8m4-6.8v6.8"
@@ -1897,7 +2023,7 @@ function setText(element, value) {
 const NO_SUMMARY = "暂无摘要";
 const IS_EMPTY_SUMMARY = /^\s*(暂无摘要|No summary)?\s*$/i;
 
-async function editItem(item) {
+async function editItem(item, { openWriting = false } = {}) {
   const generation = collectionGeneration;
   try {
     await ensureDialogLoaded();
@@ -1916,6 +2042,8 @@ async function editItem(item) {
     multiline: true,
     maxLength: 500
   });
+  let editor;
+  let editorSaved = false;
   const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
     focusFirstField: pack,
@@ -1923,11 +2051,17 @@ async function editItem(item) {
     // 封面：可以自己上传一张本地图片（自动压缩后保存），也可以移除。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
-    renderExtra: pack ? undefined : (mount, context) =>
-      window.LeafMoorWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, false, reportQuickWriting, aiWritingState?.visionReady),
+    renderExtra: pack ? undefined : (mount, context) => {
+      editor = window.LeafMoorWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation,
+        { openWriting, ready: aiWritingState?.ready, visionReady: aiWritingState?.visionReady });
+    },
+    onSubmit(values) {
+      return editor?.save(values, originalCover)?.then(saved => (editorSaved = saved?.success === true));
+    },
     confirmText: tr("save")
   });
   if (!result?.ok) return;
+  if (editorSaved) { status.textContent = tr("changesSaved"); return; }
 
   const values = result.values || {};
   const patch = {};

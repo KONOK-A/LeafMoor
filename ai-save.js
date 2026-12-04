@@ -3,68 +3,92 @@
   const ITEMS = "leafMoorItems";
   const trustedPicker = (sender) => globalThis.LeafMoorAIRouter?.isTrustedPage(sender, "batch-picker.html");
 
-  async function writingConfig() {
+  async function readyOffer(generation) {
     try {
+      const approval = await globalThis.LeafMoorAIJobs?.approvalFor?.(generation);
+      if (!approval) return null;
       const config = await globalThis.LeafMoorAIModel?.getConfig();
-      if (config?.unavailable || config?.enabled !== true || config.autoWrite !== true) return null;
-      return config.profiles?.some(({ id, tested }) => id === config.activeId && tested === true) ? config : null;
+      const revision = config?.executionRevision ?? config?.revision;
+      if (config?.unavailable || config?.enabled !== true || config.activeId !== approval.profileId ||
+          (revision !== undefined && revision !== approval.revision) ||
+          !config.profiles?.some(({ id, tested }) => id === config.activeId && tested === true)) return null;
+      return { approval, config };
     } catch {
       return null;
     }
   }
 
   function canSend(tab, config) {
-    return !tab.incognito && (!config || !globalThis.LeafMoorAIModel.blocked?.(tab, config));
+    return !tab.incognito && !globalThis.LeafMoorAIModel.blocked?.(tab, config);
+  }
+
+  function singleWriting(offer, tab) {
+    return !!offer && offer.config.autoOnSave !== false && offer.config.autoWrite === true && canSend(tab, offer.config);
+  }
+
+  function sameApproval(previous, current) {
+    return previous && current && previous.revision === current.revision &&
+      previous.profileId === current.profileId && previous.generation === current.generation;
   }
 
   async function pickerOffer(batch, sender, seenUrls) {
     if (!trustedPicker(sender) || (!batch.aiOnly && !batch.tabs.some((tab) => !tab.incognito))) return {};
     if (batch.singleSave) {
-      if (seenUrls.size) return {};
-      const config = await writingConfig();
-      return config && config.autoOnSave !== false && canSend(batch.tabs[0], config) ? { writeSingle: true } : {};
+      batch.aiSingleNew = !seenUrls.size;
+      const offer = batch.aiSingleNew ? await readyOffer(batch.generation) : null;
+      batch.aiSingleApproval = singleWriting(offer, batch.tabs[0]) ? offer.approval : null;
+      return batch.aiSingleApproval ? { writeSingle: true } : {};
     }
     if (!batch.allowAI && !batch.aiOnly) return {};
-    const approval = await globalThis.LeafMoorAIJobs?.approvalFor?.(batch.generation);
-    if (!approval && !batch.aiOnly) return {};
-    const config = approval ? await writingConfig() : null;
-    const writing = !!config;
+    const offer = await readyOffer(batch.generation);
     const candidates = [];
     let duplicateSkips = 0;
     for (const tab of batch.tabs) {
       const url = LeafMoorUrl.normalize(tab.url);
       if (seenUrls.has(url)) duplicateSkips++;
-      else if (approval && canSend(tab, config)) candidates.push(url);
+      else if (offer && canSend(tab, offer.config)) candidates.push(url);
       seenUrls.add(url);
     }
     batch.aiCandidateUrls = candidates;
-    batch.aiApproval = approval;
-    batch.aiWriting = writing;
-    const vision = globalThis.LeafMoorAIModel?.visionReady?.(config || await globalThis.LeafMoorAIModel?.getConfig?.());
+    batch.aiApproval = offer?.approval;
+    batch.aiAutoMove = offer?.config.autoApply === true;
+    if (!candidates.length && !batch.aiOnly) return {};
+    const vision = offer && globalThis.LeafMoorAIModel?.visionReady?.(offer.config);
     return { ai: { only: batch.aiOnly, maxRequests: candidates.length, duplicateSkips,
-      ...(vision && { maxVision: candidates.length }), ...(writing ? { writing } : {}) } };
+      autoMove: batch.aiAutoMove,
+      ...(vision && { maxVision: candidates.length }), ...(candidates.length > 0 && { writing: true }) } };
   }
 
   async function confirmIntent(batch, sender, mode, batchId) {
     if (mode === undefined) {
       if (batch.aiOnly) return null;
-      const config = batch.singleSave && trustedPicker(sender) && await writingConfig();
-      return config && config.autoOnSave !== false && canSend(batch.tabs[0], config) ? { aiIntent: "write-only" } : {};
+      if (!batch.singleSave || !batch.aiSingleNew || !trustedPicker(sender)) return {};
+      const previous = batch.aiSingleApproval;
+      const offer = await readyOffer(batch.generation);
+      const writes = singleWriting(offer, batch.tabs[0]);
+      if (!writes && !previous) return {};
+      if (!writes || !sameApproval(previous, offer.approval)) return { staleApproval: true };
+      return { aiIntent: "write-only", aiBatch: { total: 1, approval: previous, policy: {
+        write: true, classify: false, movePolicy: "keep"
+      } } };
     }
-    if (!trustedPicker(sender) || !Array.isArray(batch.aiCandidateUrls)) return null;
-    if (mode !== "ai" && (mode !== "write" || batch.aiOnly || !batch.aiWriting)) return null;
+    if (!trustedPicker(sender)) return null;
+    if (mode === "plain") return batch.aiOnly && batch.aiCandidateUrls?.length === 0 ? {} : null;
+    if (!batch.aiCandidateUrls?.length) return { staleApproval: true };
+    if (mode !== "ai" && (mode !== "write" || batch.aiOnly)) return null;
     const previous = batch.aiApproval;
-    const current = await globalThis.LeafMoorAIJobs?.approvalFor?.(batch.generation);
-    if (!previous || !current || previous.revision !== current.revision ||
-        previous.profileId !== current.profileId || previous.generation !== current.generation ||
-        (mode === "write" && !await writingConfig())) {
+    const offer = await readyOffer(batch.generation);
+    if (!sameApproval(previous, offer?.approval)) {
       return { staleApproval: true };
     }
     const aiCandidateUrls = new Set(batch.aiCandidateUrls);
     return {
       aiIntent: mode === "write" ? "write-only" : "organize",
       aiCandidateUrls,
-      aiBatch: { batchId, total: aiCandidateUrls.size, approval: previous }
+      aiBatch: { batchId, total: aiCandidateUrls.size, approval: previous, policy: {
+        write: true, classify: mode === "ai",
+        movePolicy: mode === "write" ? "keep" : batch.aiAutoMove ? "auto" : "suggest"
+      } }
     };
   }
 

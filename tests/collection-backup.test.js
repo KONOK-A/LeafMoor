@@ -145,6 +145,141 @@ async function verifyDelayedQuickWrite() {
   assert.equal(requests, 1);
 }
 
+async function verifyPortableOrder() {
+  const writer = context.LeafMoorWriting;
+  const generation = store.leafMoorCollectionGeneration ?? 0;
+  const first = Date.now() - 3000;
+  const last = first + 1000;
+  const item = page("reverse-fields", "https://backup-undo.test/reverse-fields", {
+    title: "AI title", description: "AI summary",
+    aiWriting: {
+      title: { source: "ai", origin: "page", original: "Publisher title" },
+      description: { source: "ai", origin: "page", original: "Publisher summary" }
+    },
+    aiUndo: { fields: {
+      title: { operationId: "write-title-after-summary", appliedAt: last,
+        previous: { value: "Publisher title", source: "page", edited: false } },
+      description: { operationId: "write-summary-first", appliedAt: first,
+        previous: { value: "Publisher summary", source: "page", edited: false } }
+    } }
+  });
+  const legacy = page("missing-timestamp", "https://backup-undo.test/missing-timestamp", {
+    title: "AI title", description: "AI summary", aiWriting: item.aiWriting,
+    aiUndo: { fields: {
+      title: { ...item.aiUndo.fields.title, operationId: "legacy-title", appliedAt: first, order: 2 },
+      description: { ...item.aiUndo.fields.description, operationId: "legacy-summary", appliedAt: Number.MAX_SAFE_INTEGER }
+    } }
+  });
+  const tied = page("equal-timestamps", "https://backup-undo.test/equal-timestamps", {
+    title: "AI title", description: "AI summary", aiWriting: item.aiWriting,
+    aiUndo: { fields: {
+      title: { ...item.aiUndo.fields.title, operationId: "tied-title", appliedAt: first, order: 2 },
+      description: { ...item.aiUndo.fields.description, operationId: "tied-summary", appliedAt: first, order: 1 }
+    } }
+  });
+  availableFile = { type: "leafmoor-backup", version: 6, exportedAt: Date.now() - 500, items: [item, legacy, tied] };
+  assert.equal((await importFile(true)).summary.added, 3);
+  const imported = store.leafMoorItems.find(entry => entry.id === item.id);
+  const titleBatch = imported.aiWriting.title.quickWrite.batchId;
+  const library = { id: "leafmoor", url: extension + "library.html", frameId: 0 };
+  const overview = await send({ type: "AI_REVIEW_STATE", summaryOnly: true }, library);
+  assert.equal(overview.latestWritingBatch.id, titleBatch, "summary follows application order, regardless of field iteration order");
+  assert.equal(writer.quickWriteId(imported), titleBatch);
+  assert.equal(imported.aiWriting.title.quickWrite.appliedAt, last);
+  assert.equal(imported.aiWriting.description.quickWrite.appliedAt, first);
+  const detailed = await send({ type: "AI_REVIEW_STATE", itemId: imported.id }, library);
+  assert.deepEqual(plain(detailed.jobs.map(job => job.undoFields)), [["title"], ["description"]]);
+  assert.deepEqual(plain(await writer.undoFields(imported, generation, titleBatch)), ["title"]);
+  for (const id of [legacy.id, tied.id]) {
+    const restored = store.leafMoorItems.find(entry => entry.id === id);
+    assert.equal(writer.quickWriteId(restored), restored.aiWriting.title.quickWrite.batchId);
+    assert.equal(restored.aiWriting.description.quickWrite.appliedAt, first, "invalid date uses caller fallback");
+  }
+
+  const older = page("older", "https://backup-undo.test/older", {
+    title: "AI title", aiWriting: { title: item.aiWriting.title },
+    aiUndo: { fields: { title: { ...item.aiUndo.fields.title, operationId: "older-title", appliedAt: first - 100 } } }
+  });
+  availableFile = { type: "leafmoor-backup", version: 6, items: [older] };
+  assert.equal((await importFile(true)).summary.added, 1);
+  const afterOlder = await send({ type: "AI_REVIEW_STATE", summaryOnly: true }, library);
+  assert.equal(afterOlder.latestWritingBatch.id, titleBatch, "an older import must not replace the most recent operation");
+}
+
+async function verifyPortableUndo() {
+  const writer = context.LeafMoorWriting;
+  const generation = store.leafMoorCollectionGeneration ?? 0;
+  const sourceUrl = "https://backup-undo.test/reading";
+  const pageBefore = page("same-id", sourceUrl, {
+    title: "A handwritten title", titleEdited: true, description: "Publisher summary",
+    projectId: null, savedAt: 25, source: "backup-undo.test"
+  });
+  const applied = writer.apply(pageBefore, {
+    title: "An AI title", description: "An AI summary"
+  }, writer.snapshot(pageBefore), { manual: true });
+  await writer.recordAIWrite(pageBefore, applied, 331, "exported-batch", ["title", "description"]);
+  const undoFields = await writer.portableUndo(applied, 331);
+  availableFile = {
+    type: "leafmoor-backup", version: 6,
+    projects: [{ id: "restored-destination", name: "Restored destination" }],
+    items: [
+      {
+        ...applied, aiWriting: writer.portable(applied), projectId: "restored-destination",
+        aiUndo: {
+          fields: undoFields,
+          project: { operationId: "exported-batch", targetId: "restored-destination", previousId: "deleted-on-source" }
+        }
+      },
+      {
+        ...applied, id: "portable-project", url: sourceUrl + "/project", aiWriting: writer.portable(applied),
+        projectId: "restored-destination",
+        aiUndo: { fields: undoFields, project: { operationId: "exported-batch", targetId: "restored-destination", previousId: null } }
+      }
+    ]
+  };
+  const priorJobs = store.leafMoorAIJobs?.length ?? 0;
+  assert.equal((await importFile()).summary.remapped, 1);
+  assert.equal(store.leafMoorAIJobs?.length ?? 0, priorJobs, "preflight stays read-only");
+  assert.equal((await importFile(true)).summary.added, 2);
+  const restored = store.leafMoorItems.find(item => item.url === sourceUrl);
+  const project = store.leafMoorItems.find(item => item.id === "portable-project");
+  assert.notEqual(restored.id, "same-id");
+  assert.equal(restored.aiUndo, undefined, "portable records are rebound, not stored directly");
+  assert.equal(restored.aiWriting.projectMove, undefined, "a missing prior project never gets restored");
+  const batchId = writer.quickWriteId(restored);
+  assert.notEqual(batchId, "exported-batch");
+  assert.equal(project.aiWriting.projectMove.batchId, batchId);
+  assert.equal(store.leafMoorAIJobBatches.find(entry => entry.id === batchId).applied, 2);
+  assert.deepEqual(plain(await writer.undoFields(restored, generation, batchId)), ["title", "description"]);
+  assert.equal(writer.restore(restored, ["title"], { quickWrite: true }).title, pageBefore.title);
+  assert.equal(writer.restore(restored, ["title"], { quickWrite: true }).titleEdited, true);
+  const library = { id: "leafmoor", url: extension + "library.html", frameId: 0 };
+  const review = await send({ type: "AI_REVIEW_STATE", itemId: project.id }, library);
+  assert.equal(review.jobs[0].status, "applied");
+  assert.equal(review.jobs[0].writingApplied, true);
+  assert.equal(review.jobs[0].writingStatus, "written");
+  assert.deepEqual(plain(review.jobs[0].undoFields), ["title", "description", "projectId"]);
+  const persisted = structuredClone(store);
+  assert.equal((await importFile(true)).summary.duplicates, 2);
+  assert.deepEqual(store, persisted, "duplicate imports leave receipt IDs untouched");
+
+  // Choosing the same project manually invalidates its move receipt, without undoing AI text.
+  await context.mutateItems({ operation: "update", ids: [project.id], patch: { projectId: project.projectId } });
+  const manuallyAssigned = store.leafMoorItems.find(item => item.id === project.id);
+  assert.equal(manuallyAssigned.aiWriting.projectMove, undefined);
+  assert.deepEqual(plain(await writer.undoFields(manuallyAssigned, generation, batchId)), ["title", "description"]);
+
+  const result = await send({ type: "AI_UNDO_QUICK_WRITE", batchId }, library);
+  assert.equal(result.undone, 2);
+  for (const id of [restored.id, project.id]) {
+    const item = store.leafMoorItems.find(item => item.id === id);
+    assert.equal(item.title, pageBefore.title);
+    assert.equal(item.titleEdited, true);
+    assert.equal(item.description, pageBefore.description);
+    assert.equal(item.projectId, "restored-destination");
+  }
+}
+
 async function run() {
   load("background.js");
 
@@ -263,7 +398,9 @@ async function run() {
   assert.equal(store.leafMoorProjects[2].name, "First");
   await context.toggleProjectPin("restored-pin");
   assert.deepEqual(store.leafMoorProjects.map((project) => project.id), ["invalid-rank", "restored-pin", "first", "middle", "last"]);
+  await verifyPortableOrder();
   await verifyDelayedQuickWrite();
+  await verifyPortableUndo();
   availableFile = { version: 5, items: [
     page("repo", "https://github.com/example/notes", { githubText: "Saved README" }),
     page("other", "https://example.org/notes", { githubText: "Unrelated text" })

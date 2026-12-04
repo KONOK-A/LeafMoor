@@ -182,7 +182,8 @@
         images: Boolean(newImages?.length), captions: Boolean(captions && captions !== oldCaptions)
       } }),
       ...(captions && { captions, captionText: globalThis.LeafMoorCaptions.sample(captions, 8000) }),
-      ...(useImages && imageCache.length && { images: imageCache.map(image => image.data) })
+      ...(useImages && imageCache.length && { images: imageCache.map(image => image.data) }),
+      ...(useImages && !imageCache.length && { imageFallback: true })
     };
     if ((fetched?.text || captions !== oldCaptions || newImages) && !signal.aborted) {
       const retained = {

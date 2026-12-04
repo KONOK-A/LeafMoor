@@ -214,11 +214,18 @@ async function exercise({ context, id, worker }, { calls, failures, port }) {
   await editorCard.hover();
   await editorCard.locator(".edit").click();
   await editor.locator('[data-writing-action="preview"]').click();
+  await editor.locator(".lod-writing-drafts:not([hidden])").waitFor();
+  const editViewport = library.viewportSize();
+  await library.setViewportSize({ width: 390, height: 760 });
+  const saveBounds = await editor.locator(".lod-ok").boundingBox();
+  assert.ok(saveBounds && saveBounds.y + saveBounds.height <= 760, "the editor Save button stays in view");
   await editor.locator('[data-writing-action="adopt"][data-writing-field="title"]').click();
+  assert.equal((await item("editor")).title, fixtureTitle("editor"));
+  await editor.locator(".lod-ok").click();
   await waitDraft("editor");
   assert.equal(callCount("editor"), 1);
-  await editor.locator(".lod-cancel").click();
   await editor.waitFor({ state: "hidden" });
+  if (editViewport) await library.setViewportSize(editViewport);
 
   await library.locator("#selectMode").click();
   for (const key of ["batchA", "batchB"]) await cards.get(key).locator(".select-badge").click();

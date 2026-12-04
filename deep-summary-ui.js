@@ -20,10 +20,13 @@
     interrupted: ["请求已中断，服务商可能已经计费。", "The request was interrupted and may have been billed."],
     canceled: ["已取消。发出的请求可能计费。", "Canceled. A sent request may still be billed."],
     noCaptions: ["没有读到可用字幕。可在原视频打开字幕或文字记录后重试。", "No captions were available. Open captions or the transcript in the video and try again."],
+    noNotes: ["字幕中没有提取到可用要点。换一份字幕后可重新总结。", "No useful points could be extracted from these captions. Try another caption track before starting a new summary."],
     busy: ["另一条视频正在深入总结。", "Another video is being summarized."],
     limit: ["本次剩余请求额度不足。", "This run has insufficient requests remaining."],
     seekFailed: ["暂时无法跳转到该时间点。", "Could not jump to that timestamp."],
     saveFirst: ["请先保存编辑内容。", "Save your edits first."],
+    editorCommit: ["深入总结会直接保存要点和可更新的文案。关闭编辑窗口不会取消已启动的总结。",
+      "Deep summaries save highlights and eligible text immediately. Closing the editor does not cancel a running summary."],
     failed: ["深入总结失败。", "Could not complete the deep summary."]
   };
 
@@ -48,7 +51,7 @@
 
   function message(result, defaultKey = "failed") {
     const key = {
-      NO_CAPTIONS: "noCaptions", BUSY: "busy", REQUEST_LIMIT: "limit", INTERRUPTED: "interrupted",
+      NO_CAPTIONS: "noCaptions", NO_CAPTION_NOTES: "noNotes", BUSY: "busy", REQUEST_LIMIT: "limit", INTERRUPTED: "interrupted",
       SEEK_FAILED: "seekFailed", SEEK_UNAVAILABLE: "seekFailed"
     }[result?.code];
     return key ? t(key) : result?.code
@@ -107,8 +110,8 @@
     const mounted = () => mounts.get(host) === state;
     const report = text => { status.textContent = text; };
 
-    function renderNotes(record) {
-      const signature = record ? JSON.stringify(record) : "";
+    function renderNotes(record, summaryId) {
+      const signature = record ? summaryId || JSON.stringify(record) : "";
       if (signature === renderedRecord) return;
       renderedRecord = signature;
       const wasOpen = details?.open;
@@ -123,7 +126,7 @@
         const row = make("li");
         const time = button(formatTime(point.start), "seek", async () => {
           time.disabled = true;
-          const result = await send("AI_DEEP_SEEK", { ...target, sourceRef: point.sourceRef });
+          const result = await send("AI_DEEP_SEEK", { ...target, sourceRef: point.sourceRef, summaryId });
           if (mounted()) {
             time.disabled = false;
             if (!result?.success) report(t("seekFailed"));
@@ -156,7 +159,7 @@
       const inProgress = activeStates.has(job?.status);
       const focusedAction = controls.contains(document.activeElement) && document.activeElement.dataset.deepAction;
       controls.replaceChildren();
-      renderNotes(current?.record);
+      renderNotes(current?.record, current?.summaryId);
       host.hidden = !current?.ready && !current?.record && !job;
       if (inProgress) {
         controls.append(button(t("cancel"), "cancel", () => control("AI_DEEP_CANCEL")));
@@ -210,6 +213,7 @@
         : `最多发送 ${requests} 次模型请求，服务商可能计费。`;
       confirmation.append(make("p", "lod-deep-coverage", estimate));
       if (coverage && coverage !== "full") confirmation.append(make("p", "lod-deep-coverage", t(coverage)));
+      if (editor) confirmation.append(make("p", "lod-deep-coverage", t("editorCommit")));
       const check = make("input");
       check.type = "checkbox";
       if (handwritten) {
@@ -266,7 +270,7 @@
     }
 
     function undo() {
-      return runAction("AI_DEEP_UNDO");
+      return runAction("AI_DEEP_UNDO", { summaryId: current?.summaryId });
     }
 
     void load();

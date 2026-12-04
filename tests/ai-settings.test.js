@@ -43,7 +43,7 @@ async function open(t, { page = "ai-settings", language = "en", config = {}, sha
         if (message.type === "AI_SETTINGS_STATUS") {
           const active = current.profiles.find(({ id, tested }) => id === current.activeId && tested);
           return { ok: true, enabled: current.enabled, autoApply: current.autoApply, autoWrite: current.autoWrite,
-            autoOnSave: current.autoOnSave, ready: !!active, activeName: active?.name };
+            autoOnSave: current.autoOnSave, autoClassify: current.autoClassify, ready: !!active, activeName: active?.name };
         }
         if (message.expectedRevision !== undefined && message.expectedRevision !== current.revision) {
           return { ok: false, error: "CONFIG_CHANGED" };
@@ -359,59 +359,65 @@ test("automation is explicit during setup and the on-demand switch preserves adv
   await submit("aiProfileForm");
   assert.equal(state.requests.at(-1).autoOnSave, true);
   assert.equal($("aiAutoOnSave").checked, true);
-  assert.equal($("aiAutoWrite").checked, true);
+  assert.equal($("aiSaveMode").value, "smart");
   assert.equal($("aiAutoApply").checked, true);
   await click($("aiAutoOnSave"));
   assert.equal($("aiMode").textContent, "仅手动使用");
-  assert.equal($("aiAutoWrite").checked, true);
+  assert.equal($("aiSaveMode").value, "smart");
   assert.equal($("aiAutoApply").checked, true);
-  assert.equal($("aiAutoWrite").disabled, true);
-  assert.equal($("aiAutoApply").disabled, true);
-  assert.equal($("aiAutoWrite").closest(".ai-row").hidden, true);
-  assert.equal($("aiAutoApply").closest(".ai-row").hidden, true);
-  const requests = state.requests.length;
-  await click($("aiAutoWrite"));
+  assert.equal($("aiSaveMode").disabled, true);
+  assert.equal($("aiAutoApply").disabled, false);
+  assert.equal($("aiSaveModeRow").hidden, true);
+  assert.equal($("aiAutoApply").closest(".ai-row").hidden, false);
   await click($("aiAutoApply"));
-  assert.equal(state.requests.length, requests);
+  assert.equal(state.current.autoApply, false);
+  assert.equal(state.current.autoWrite, true);
   await click($("aiAutoOnSave"));
   assert.equal($("aiAutoOnSave").checked, true);
-  assert.equal($("aiAutoWrite").disabled, false);
+  assert.equal($("aiSaveMode").disabled, false);
   assert.equal($("aiAutoApply").disabled, false);
-  assert.equal($("aiAutoWrite").closest(".ai-row").hidden, false);
+  assert.equal($("aiSaveModeRow").hidden, false);
   assert.equal($("aiAutoApply").closest(".ai-row").hidden, false);
-  assert.match($("aiMode").textContent, /自动移动.*自动生成标题和摘要/);
+  assert.match($("aiMode").textContent, /仅建议.*自动生成标题和摘要/);
 });
 
 test("resuming automatic mode preserves an existing independent writing-only preference", async (t) => {
   const profile = { id: "chosen", name: "Local", endpoint: "https://api.example.com/v1", model: "fixture", tested: true };
   const { $, state, click } = await open(t, {
-    config: { enabled: true, autoOnSave: true, autoWrite: true, autoApply: false, activeId: profile.id, profiles: [profile] }
+    config: { enabled: true, autoOnSave: true, autoClassify: false, autoWrite: true, autoApply: false,
+      activeId: profile.id, profiles: [profile] }
   });
   await click($("aiAutoOnSave"));
   await click($("aiAutoOnSave"));
   assert.equal(state.current.autoOnSave, true);
   assert.equal(state.current.autoWrite, true);
+  assert.equal(state.current.autoClassify, false);
   assert.equal(state.current.autoApply, false);
+  assert.equal($("aiSaveMode").value, "write");
 });
 
-test("automatic writing is a separate consent with public source disclosure and independently selectable language", async (t) => {
+test("automatic processing uses a single mode choice and keeps draft language in Advanced settings", async (t) => {
   const profile = { id: "chosen", name: "Local", endpoint: "https://api.example.com/v1", model: "fixture", tested: true };
   const { $, click, state, window } = await open(t, { config: { activeId: profile.id, profiles: [profile] } });
-  const toggle = $("aiAutoWrite");
+  const mode = $("aiSaveMode");
   const language = $("aiWritingLanguage");
-  assert.equal(toggle.checked, false);
-  assert.equal(toggle.disabled, true);
-  assert.equal(toggle.getAttribute("aria-describedby"), "aiAutoWriteHint");
-  assert.match($("aiAutoWriteHint").textContent, /Automatically draft titles and summaries.*keep your edits/);
+  assert.equal(mode.value, "classify");
+  assert.equal(mode.disabled, true);
+  assert.equal(mode.getAttribute("aria-describedby"), "aiSaveModeHint");
+  assert.match($("aiSaveModeHint").textContent, /drafts titles and summaries.*keeps your edits/);
+  assert.equal(language.closest("details").id, "aiAdvanced");
   assert.deepEqual(Array.from(language.options, ({ value, textContent }) => [value, textContent]),
     [["zh-CN", "Simplified Chinese"], ["source", "Source language"], ["en", "English"]]);
   assert.equal(language.value, "zh-CN");
   await click($("aiEnabled"));
-  assert.equal(toggle.disabled, false);
-  assert.equal(toggle.checked, false);
-  await click(toggle);
-  assert.deepEqual(state.requests.at(-1), { type: "AI_CONFIG_UPDATE", config: { autoWrite: true }, expectedRevision: 1 });
-  assert.equal(toggle.checked, true);
+  assert.equal(mode.disabled, false);
+  mode.value = "write";
+  mode.dispatchEvent(new window.Event("change"));
+  await settle();
+  assert.deepEqual(state.requests.at(-1), {
+    type: "AI_CONFIG_UPDATE", config: { autoWrite: true, autoClassify: false }, expectedRevision: 1
+  });
+  assert.equal(mode.value, "write");
   assert.equal($("aiAutoApply").checked, false);
   language.value = "source";
   language.dispatchEvent(new window.Event("change"));
@@ -419,17 +425,19 @@ test("automatic writing is a separate consent with public source disclosure and 
   assert.deepEqual(state.requests.at(-1), { type: "AI_CONFIG_UPDATE", config: { writingLanguage: "source" }, expectedRevision: 2 });
   assert.equal(language.value, "source");
   await click($("aiEnabled"));
-  await click(toggle);
-  assert.equal(state.current.autoWrite, false);
-  assert.equal(toggle.disabled, true);
+  assert.equal(state.current.autoWrite, true);
+  assert.equal(state.current.autoClassify, false);
+  assert.equal(mode.disabled, true);
 });
 
 test("an old settings tab refreshes its writing controls after a conflicting language change", async (t) => {
   const profile = { id: "chosen", name: "Local", endpoint: "https://api.example.com/v1", model: "fixture", tested: true };
   const older = await open(t, { language: "zh-CN", config: { enabled: true, activeId: profile.id, profiles: [profile] } });
   const newer = await open(t, { sharedConfig: older.state.current });
-  assert.match(older.$("aiAutoWriteHint").textContent, /自动拟写标题和摘要.*保留手写/);
-  await newer.click(newer.$("aiAutoWrite"));
+  assert.match(older.$("aiSaveModeHint").textContent, /拟写标题和摘要.*手写内容会保留/);
+  newer.$("aiSaveMode").value = "smart";
+  newer.$("aiSaveMode").dispatchEvent(new newer.window.Event("change"));
+  await settle();
   const language = older.$("aiWritingLanguage");
   language.value = "en";
   language.dispatchEvent(new older.window.Event("change"));
@@ -437,7 +445,7 @@ test("an old settings tab refreshes its writing controls after a conflicting lan
   assert.deepEqual(older.state.requests.at(-2), { type: "AI_CONFIG_UPDATE", config: { writingLanguage: "en" }, expectedRevision: 0 });
   assert.equal(older.state.requests.at(-1).type, "AI_CONFIG_GET");
   assert.equal(language.value, "zh-CN");
-  assert.equal(older.$("aiAutoWrite").checked, true);
+  assert.equal(older.$("aiSaveMode").value, "smart");
   assert.match(older.$("aiModeNotice").textContent, /其他标签页更改/);
 });
 
@@ -623,4 +631,43 @@ test("general settings shows readiness and opens AI settings, and export exclude
   assert.deepEqual(payload.projects, [{ id: "p", aiEligible: true, aiKeywords: ["plants"] }]);
   assert.equal(Object.hasOwn(payload, "leafMoorAIJobs"), false);
   assert.equal(JSON.stringify(payload).includes(secret), false);
+});
+
+test("collection export includes the valid last AI undo without runtime fingerprints", { timeout: 3000 }, async (t) => {
+  let exportBlob;
+  const exported = new Promise(resolve => { exportBlob = resolve; });
+  const { $, state, window } = await open(t, {
+    page: "settings",
+    fixture(_state, window) {
+      window.eval(read("ai-writing.js"));
+      Object.defineProperty(window, "crypto", { value: require("node:crypto").webcrypto });
+      window.TextEncoder = TextEncoder;
+      window.Blob = globalThis.Blob;
+      window.URL.createObjectURL = blob => {
+        exportBlob(blob);
+        return "blob:chrome-extension://leafmoor/mock";
+      };
+      window.URL.revokeObjectURL = () => {};
+      window.HTMLAnchorElement.prototype.click = () => {};
+    }
+  });
+  const before = { id: "page", url: "https://example.com/post", title: "Handwritten title", titleEdited: true };
+  const writer = window.LeafMoorWriting;
+  const item = writer.apply(before, { title: "AI title" }, writer.snapshot(before), { manual: true });
+  await writer.recordAIWrite(before, item, 7, "latest-op", ["title"]);
+  item.projectId = "target";
+  const appliedAt = item.aiWriting.title.quickWrite.appliedAt;
+  item.aiWriting.projectMove = { jobId: "job", batchId: "latest-op", generation: 7, previousId: null, targetId: "target", appliedAt };
+  state.store.leafMoorCollectionGeneration = 7;
+  state.store.leafMoorItems = [item, { ...item, id: "unrelated", projectId: "other" }];
+  state.store.leafMoorProjects = [{ id: "target", name: "Target" }, { id: "other", name: "Other" }];
+  $("exportBtn").click();
+  const payload = JSON.parse(await (await exported).text());
+  assert.deepEqual(payload.items[0].aiUndo, {
+    fields: { title: { operationId: "latest-op", appliedAt, previous: { value: "Handwritten title", source: "manual", edited: true } } },
+    project: { operationId: "latest-op", previousId: null, targetId: "target", appliedAt }
+  });
+  assert.equal(payload.items[0].aiWriting.title.quickWrite, undefined);
+  assert.equal(payload.items[1].aiUndo, undefined);
+  assert.equal(JSON.stringify(payload).includes("fingerprint"), false);
 });

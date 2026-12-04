@@ -106,6 +106,7 @@
 
   let current = null;   // 当前弹窗的配置
   let settle = null;    // 当前弹窗的收尾回调（为空表示没有弹窗在显示）
+  let submitting = false;
   let chain = Promise.resolve();
 
   function build() {
@@ -598,8 +599,8 @@
     }
   }
 
-  function settleWith(result) {
-    if (!settle || (result && okBtn.disabled)) return;
+  async function settleWith(result) {
+    if (!settle || submitting || (result && (okBtn.disabled || coverUploading))) return;
     const done = settle;
     const resolved = current;
     // 表单模式不返回布尔值，而是 { ok, values } —— 调用方要拿到用户填的内容。
@@ -619,6 +620,40 @@
     if (values && pickCandidates.length) {
       values[resolved?.cover?.picksName || "coverPick"] = pickIds.slice();
     }
+    let submission;
+    const showSubmitFailure = () => {
+      hintEl.textContent = t("operationFailed");
+      hintEl.hidden = false;
+    };
+    try {
+      submission = values && resolved.onSubmit?.(values);
+    } catch {
+      showSubmitFailure();
+      return;
+    }
+    if (submission?.then) {
+      const controls = [fieldsEl, extraEl, coverEl, picksEl];
+      const restoreFocus = document.activeElement;
+      submitting = okBtn.disabled = cancelBtn.disabled = true;
+      panel.setAttribute("aria-busy", "true");
+      panel.focus({ preventScroll: true });
+      controls.forEach(section => { section.inert = true; });
+      let accepted;
+      try {
+        accepted = await submission;
+      } catch {
+        showSubmitFailure();
+        accepted = false;
+      } finally {
+        submitting = okBtn.disabled = cancelBtn.disabled = false;
+        panel.removeAttribute("aria-busy");
+        controls.forEach(section => { section.inert = false; });
+      }
+      if (accepted === false) {
+        if (panel.contains(restoreFocus)) restoreFocus.focus({ preventScroll: true });
+        return;
+      }
+    } else if (submission === false) return;
     window.clearTimeout(pickNoteTimer);
     pickNoteTimer = 0;
     const value = (resolved?.fields || resolved?.cover)

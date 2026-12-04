@@ -208,14 +208,20 @@ main { padding:14px var(--panel-gutter) 30px; }
 .edit svg, .delete svg { width:14px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.75; }
 
 @media (width < 620px) and (hover: hover) and (pointer: fine) {
+  /* 常驻状态靠右，悬停出现的两个操作向左排列。 */
+  .item .ai-quick-write:not([hidden]) { right:6px; }
+  .item:has(.ai-quick-write:not([hidden])) .delete { right:64px; }
   .item :is(.edit, .delete) { opacity:0; pointer-events:none; }
   .item:not(.dragging):hover :is(.edit, .delete), .item :is(.edit, .delete):focus-visible {
     opacity:1; pointer-events:auto;
   }
-  /* 日期占位保留，切换操作按钮时来源和标题不用重新排版。 */
-  .item:not(.dragging):hover .meta :is(time, .dot),
-  .item:has(.edit:focus-visible, .delete:focus-visible, .ai-quick-write:focus-visible, .ai-quick-write[aria-busy="true"]) .meta :is(time, .dot) {
-    opacity:0;
+  /* 保持来源行高度，给可见操作留出空间，长站名在按钮前截断。 */
+  .item .meta { min-height:14px; }
+  .item:has(.ai-quick-write[data-ai-phase]) .meta { padding-right:27px; }
+  .item:is(:hover, :has(button:focus-visible)) .meta { padding-right:56px; }
+  .item:is(:hover, :has(button:focus-visible)):has(.ai-quick-write:not([hidden])) .meta { padding-right:85px; }
+  .item:is(:hover, :has(button:focus-visible), :has(.ai-quick-write[data-ai-phase])) .meta :is(time, .dot) {
+    position:absolute; opacity:0;
   }
 }
 @media (width < 620px) and ((hover: none) or (pointer: coarse)) {

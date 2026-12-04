@@ -56,6 +56,8 @@ async function serve() {
   const calls = [];
   const errors = [];
   let barrier;
+  let interruptNext = false;
+  let emptySegments = false;
   const server = http.createServer(async (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", "*");
     response.setHeader("Access-Control-Allow-Headers", "content-type");
@@ -74,8 +76,13 @@ async function serve() {
         barrier = null;
         await held;
         assert.doesNotMatch(JSON.stringify(input), /youtube\.com|bilibili\.com/);
+        if (interruptNext) {
+          interruptNext = false;
+          response.writeHead(429).end();
+          return;
+        }
         if (input.segment) {
-          result = { notes: [{ cueId: input.cues[0].id, text: "Arrange materials." }] };
+          result = { notes: emptySegments ? [] : [{ cueId: input.cues[0].id, text: "Arrange materials." }] };
         } else {
           const anchor = input.cues?.[1] || input.notes[0];
           const title = calls.length === 9 ? "Video notes revisited" : calls.length === 10 ? "Video notes from editor" : "Video notes";
@@ -94,6 +101,8 @@ async function serve() {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   return {
     port: server.address().port, calls, errors, close: () => new Promise(resolve => server.close(resolve)),
+    failNext() { interruptNext = true; },
+    setEmptySegments() { emptySegments = true; },
     holdNext() {
       let release;
       barrier = new Promise(resolve => { release = resolve; });
@@ -216,7 +225,7 @@ async function exercise({ context, id }, provider) {
   await library.locator("#searchInput").fill(restored.title);
   await library.locator('.card[data-id="' + restored.id + '"] .title-link').click();
   await detail.locator(".lod-deep-toggle").waitFor();
-  assert.equal(await action("undo").count(), 0);
+  await action("undo").waitFor({ state: "visible" });
   await detail.locator(".lod-deep-toggle summary").click();
   assert.equal(await action("seek").textContent(), "0:14");
   await library.keyboard.press("Escape");
@@ -250,6 +259,65 @@ async function exercise({ context, id }, provider) {
   }
   await eventually("the editor updated its pristine title", async () => await titleInput.inputValue() === "Video notes from editor");
   assert.equal(await descriptionInput.inputValue(), "Unsaved note during deep summary");
+  await editor.locator(".lod-cancel").click();
+
+  async function openDetails(id) {
+    const saved = await item(id);
+    await library.locator("#searchInput").fill(saved.title);
+    await library.locator('.card[data-id="' + id + '"] .title-link').click();
+    await action("prepare").waitFor();
+    return saved;
+  }
+
+  await openDetails(restored.id);
+  await action("prepare").click();
+  provider.failNext();
+  await action("confirm").click();
+  await action("retry").waitFor();
+  await library.keyboard.press("Escape");
+
+  await openDetails("long");
+  await action("prepare").click();
+  provider.setEmptySegments();
+  const beforeEmpty = provider.calls.length;
+  await action("confirm").click();
+  await detail.getByText("No useful points could be extracted", { exact: false }).waitFor();
+  assert.equal(await action("retry").count(), 0);
+  assert.equal(provider.calls.length - beforeEmpty, 6);
+  await library.keyboard.press("Escape");
+
+  const beforeRetry = await openDetails(restored.id);
+  await action("retry").click();
+  assert.match(await detail.locator(".lod-deep-confirm").textContent(), /Up to 1 model request/);
+  const count = provider.calls.length;
+  await action("confirm").click();
+  await eventually("retry kept the first video checkpoint", async () => (await item(restored.id)).videoSummaryId !== beforeRetry.videoSummaryId);
+  assert.equal(provider.calls.length - count, 1);
+  await library.keyboard.press("Escape");
+
+  const recent = await openDetails(restored.id);
+  await action("prepare").click();
+  provider.failNext();
+  await action("confirm").click();
+  await action("retry").waitFor();
+  await library.keyboard.press("Escape");
+
+  const activity = await send(library, "AI_REVIEW_STATE", { itemId: recent.id });
+  const failed = activity.deepJobs.find(job => job.status === "failed");
+  const successful = activity.deepJobs.find(job => job.summaryId === recent.videoSummaryId);
+  assert.deepEqual(failed.undoFields, []);
+  assert.deepEqual(successful.undoFields, ["title", "videoSummaryId"]);
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewHistory").click();
+  const row = library.locator('[data-ai-job="' + successful.id + '"]');
+  await row.getByText("Undo individual changes").click();
+  await row.getByRole("button", { name: "Undo highlights" }).click();
+  await eventually("highlights restored without changing the AI title", async () => {
+    const saved = await item(recent.id);
+    return saved.videoSummaryId !== recent.videoSummaryId && saved.title === recent.title;
+  });
+  await row.locator('[data-ai-focus$="AI_DEEP_UNDO"]').click();
+  await eventually("title remained individually undoable", async () => (await item(recent.id)).title === beforeRetry.title);
   assert.deepEqual(provider.errors, []);
 }
 
@@ -268,7 +336,7 @@ async function run() {
       "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1", "--no-proxy-server"
     ]);
     await exercise(session, fixture);
-    console.log(`PASS ${browser} caption summaries, one and seven requests, seek, undo and v6 backup round trip`);
+    console.log(`PASS ${browser} caption summaries, requests, seek, field undo, backup and independent retries`);
   } finally {
     try { await session?.close(); }
     finally {

@@ -173,6 +173,8 @@ async function smoke(session, fixture) {
   assert.equal((await send(library, "AI_UNDO_QUICK_WRITE", { batchId: second.id })).undone, 1);
   assert.equal((await current()).description, secondDescription);
   const activity = library.locator("#refreshActivity");
+  assert.notEqual(await activity.evaluate(node => getComputedStyle(node).position), "fixed",
+    "refresh history stays in the page while the AI result floats above it");
   const undo = activity.getByRole("button", { name: "Undo refresh" });
   if (!await undo.isVisible()) await activity.getByRole("button", { name: "Refresh history" }).click();
   await undo.click();
@@ -256,7 +258,8 @@ async function run() {
     execFileSync(process.env.PYTHON || "python", ["-m", "zipfile", "-e", path.resolve(release), extension]);
     fixture = await server();
     const launch = () => launchBrowser(extension, path.join(work, "profile"), browser, [
-      "--host-resolver-rules=MAP *.example.com 127.0.0.1",
+      // Keep the local fixture on loopback even when the machine has a system proxy.
+      "--no-proxy-server", "--host-resolver-rules=MAP *.example.com 127.0.0.1",
       `--ip-address-space-overrides=127.0.0.1:${fixture.port}=public`
     ]);
     session = await launch();

@@ -29,6 +29,7 @@ async function readFolderCovers(folders) {
   const status = document.querySelector("#batch-status");
   const closeButton = document.querySelector("#batch-close");
   const close = () => window.close();
+  const reloadPlan = () => window.location.reload();
   const send = (type, fields) => chrome.runtime.sendMessage({ type, batchId, ...fields });
 
   let response;
@@ -57,15 +58,16 @@ async function readFolderCovers(folders) {
   let alternative;
   let writing;
   if (payload.ai) {
-    const { only, maxRequests, duplicateSkips, writing: drafts } = payload.ai;
+    const { only, maxRequests, duplicateSkips, autoMove, writing: drafts } = payload.ai;
     const dialog = document.querySelector("#ai-batch-confirm");
     const accept = document.querySelector("#ai-batch-accept");
     const cancel = document.querySelector("#ai-batch-cancel");
+    const reload = document.querySelector("#ai-batch-reload");
     const error = document.querySelector("#ai-batch-error");
     const title = document.querySelector("#ai-batch-title");
     const details = document.querySelector("#ai-batch-details");
     const organizeLabel = drafts
-      ? (en ? "AI write and classify each page" : "AI 逐页撰写并分类")
+      ? (en ? "AI write and classify each page" : "AI 逐页拟写并分类")
       : (en ? "Organize each page with AI" : "AI 逐页整理");
     const writeLabel = en ? "Add to project and write" : "添加到项目并写作";
     let usage = en
@@ -75,9 +77,12 @@ async function readFolderCovers(folders) {
       ? ` Up to ${payload.ai.maxVision} pages may use images.`
       : `最多 ${payload.ai.maxVision} 篇可能使用图片。`;
     let submit;
+    let submitting = false;
     cancel.textContent = en ? "Cancel" : "取消";
+    reload.textContent = en ? "Review updated plan" : "查看更新后的方案";
+    reload.addEventListener("click", reloadPlan);
     const stop = () => {
-      if (accept.disabled) return;
+      if (submitting) return;
       if (only) cancelBatch().catch(() => {});
       else dialog.close();
     };
@@ -88,14 +93,23 @@ async function readFolderCovers(folders) {
     });
     accept.addEventListener("click", async () => {
       if (accept.disabled) return;
+      submitting = true;
       accept.disabled = true;
       try {
         const result = await submit();
         if (result?.ok) close();
-        else error.textContent = result?.error || failure;
+        else {
+          error.textContent = result?.error || failure;
+          if (result?.code === "AI_CONFIG_CHANGED") {
+            accept.hidden = true;
+            reload.hidden = false;
+            reload.focus();
+          }
+        }
       } catch {
         error.textContent = failure;
       } finally {
+        submitting = false;
         accept.disabled = false;
       }
     });
@@ -107,16 +121,28 @@ async function readFolderCovers(folders) {
           ? `AI will draft titles and summaries for eligible new pages in the chosen project. ${usage}`
           : `新增网页将留在你选的项目，AI 会为符合条件的网页撰写标题和摘要。${usage}`;
         accept.textContent = en ? "Add and write" : "添加并写作";
+      } else if (maxRequests === 0) {
+        submit = () => send("CONFIRM_BATCH_SAVE", { mode: "plain" });
+        title.textContent = en ? "Add pages" : "添加网页";
+        details.textContent = en
+          ? "No pages can be sent to AI with the current settings. You can still save them to Inbox."
+          : "按当前设置，没有可发送给 AI 的网页。可以直接收藏到等待整理。";
+        accept.textContent = en ? "Just add" : "仅添加";
       } else {
         title.textContent = organizeLabel;
         const intro = en ? "New pages go to Inbox first." : "新增网页会先存入等待整理。";
         const scope = drafts
-          ? (en ? " AI will draft titles and summaries for eligible pages and suggest projects when appropriate." : "AI 会为符合条件的网页撰写标题和摘要，并在合适时推荐项目。")
+          ? (en ? " AI will draft titles and summaries for eligible pages." : "AI 会为符合条件的网页拟写标题和摘要。")
           : "";
-        details.textContent = `${intro}${scope}${en ? " " : ""}${usage}`;
+        const movement = autoMove
+          ? (en ? " Clear matches move automatically. Other matches are suggested." : "明确匹配的网页会自动移入项目，其余匹配只给建议。")
+          : (en ? " AI suggests projects for you to confirm." : "AI 只推荐项目，由你确认是否移入。");
+        details.textContent = `${intro}${scope}${movement}${en ? " " : ""}${usage}`;
         accept.textContent = en ? "Add and organize" : "添加并整理";
       }
       error.textContent = "";
+      accept.hidden = false;
+      reload.hidden = true;
       dialog.showModal();
     };
     if (only) {
@@ -136,6 +162,7 @@ async function readFolderCovers(folders) {
     ...payload,
     alternative,
     writing,
+    reloadPlan,
     onCreateProject: async (name) => (await send("CREATE_PROJECT", { name }))?.project,
     onPick: async (projectId) => {
       const result = await send("CONFIRM_BATCH_SAVE", { projectId });

@@ -26,7 +26,7 @@
       [data-theme="dark"] dialog::backdrop { background: rgb(0 0 0 / 56%); }
       dialog h1 { margin: 0; font-size: 20px; line-height: 1.35; letter-spacing: -.3px; }
       #ai-batch-details { margin: 9px 0 20px; color: var(--muted); line-height: 1.65; }
-      dialog footer { display: flex; justify-content: end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+      dialog footer { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
       button {
         min-width: 0;
         min-height: 40px;
@@ -64,6 +64,7 @@
       <footer>
         <button id="ai-batch-cancel" type="button" autofocus></button>
         <button id="ai-batch-accept" type="button"></button>
+        <button id="ai-batch-reload" type="button" hidden></button>
       </footer>
     </dialog>
   </body>

@@ -149,15 +149,32 @@ async function init() {
   document.querySelector("#exportBtn").addEventListener("click", async () => {
     try {
       const data = await settingsStore.get([
-        "leafMoorItems", "leafMoorProjects", "leafMoorCovers", "leafMoorOrder", "leafMoorReadingPositions"
+        "leafMoorItems", "leafMoorProjects", "leafMoorCovers", "leafMoorOrder", "leafMoorReadingPositions",
+        "leafMoorCollectionGeneration"
       ]);
-      const items = (data.leafMoorItems || []).map((item) => {
+      const generation = data.leafMoorCollectionGeneration ?? 0;
+      const projects = data.leafMoorProjects || [];
+      const activeProjects = new Set(projects.filter(project => !project.archived).map(project => project.id));
+      const writing = globalThis.LeafMoorWriting;
+      const items = await Promise.all((data.leafMoorItems || []).map(async (item) => {
         if (!item || (item.aiRevision === undefined && !item.aiWriting && !item.originalMetadataRevision)) return item;
         const { aiRevision, aiWriting, originalMetadataRevision, ...exported } = item;
-        const provenance = globalThis.LeafMoorWriting?.portable(item);
+        const provenance = writing?.portable(item);
         if (provenance) exported.aiWriting = provenance;
+        if (item.kind !== "tabs" && aiWriting) {
+          const fields = await writing?.portableUndo(item, generation) || {};
+          const move = aiWriting.projectMove;
+          const operationId = move?.batchId || move?.jobId;
+          const project = move?.generation === generation && !move.previousMissing &&
+            typeof operationId === "string" && move.targetId === item.projectId && activeProjects.has(move.targetId) &&
+            (move.previousId === null || activeProjects.has(move.previousId))
+            ? { operationId, previousId: move.previousId, targetId: move.targetId, ...writing?.receiptTiming(move) } : null;
+          if (Object.keys(fields).length || project) {
+            exported.aiUndo = { fields, ...(project && { project }) };
+          }
+        }
         return exported;
-      });
+      }));
       const summaries = items.filter(item => item?.videoSummaryId)
         .map(({ id, url, videoSummaryId }) => ({ id, url, videoSummaryId }));
       const videoSummaries = Object.create(null);
@@ -173,7 +190,7 @@ async function init() {
         ...(summaries.length && { videoSummaries }),
         exportedAt: Date.now(),
         items,
-        projects: data.leafMoorProjects || [],
+        projects,
         covers: data.leafMoorCovers || {},
         order: data.leafMoorOrder || {},
         positions: data.leafMoorReadingPositions || {}

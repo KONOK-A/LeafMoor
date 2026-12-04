@@ -74,7 +74,7 @@ let renamingId = null;        // 正在改名的项目 id（null = 当前没有�
 let renameDraft = "";         // 改名输入框里的内容，重渲染时不会丢
 let renameFocusPending = false;
 let menuTrigger = null;
-let menuScroll = null;
+let menuPosition = null;
 let folderMenu = null;        // 项目的「更多 / 右键」菜单
 let folderDragId = null;      // 正在拖拽排序的项目 id（null = 当前没在拖）
 let currentItemId = null;     // 当前正在读的文章 id（来自 CURRENT_ITEM_KEY，两个视图共享）
@@ -126,26 +126,48 @@ const aiReviewPending = document.querySelector("#aiReviewPending");
 const aiReviewHistory = document.querySelector("#aiReviewHistory");
 const aiReviewPreviewButton = document.querySelector("#aiPreviewMoves");
 const aiReviewSelectButton = document.querySelector("#aiSelectPages");
-const aiReviewEnqueueButton = document.querySelector("#bulkAIReview");
-const aiWritingEntry = document.querySelector("#openAIWriting");
+const aiReviewRunning = document.querySelector("#aiReviewRunning");
+const aiAllRecords = document.querySelector("#aiAllRecords");
+const aiReviewSettings = document.querySelector("#aiReviewSettings");
+let reviewItemId = null;
+const RECORD_PAGE_SIZE = 40;
+const recordLimits = new Map();
+let receiptItems;
+let hasReceipts = false;
+let aiItemStates = new Map();
+let classificationProjects;
+let canClassify = false;
+const aiCallbacks = {
+  get canClassify() {
+    if (classificationProjects !== projects) {
+      classificationProjects = projects;
+      canClassify = projects.some(project => !project.archived && project.aiEligible !== false);
+    }
+    return canClassify;
+  },
+  openSettings: openAISettings,
+  openRecord: itemId => openAIReview("", "auto", itemId),
+  details: itemId => openAIReview("", "auto", itemId),
+  retry: (jobId, itemId) => runAIReviewAction("AI_RETRY", { jobId, itemId }),
+  undo: (batchId, itemId, jobId) => runAIReviewAction("AI_UNDO_QUICK_WRITE", { batchId, itemId, jobId })
+};
 const aiWritingActivity = document.querySelector("#aiWritingActivity");
 const aiWritingProgress = document.querySelector("#aiWritingProgress");
 const aiWritingMessage = document.querySelector("#aiWritingMessage");
-const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiWritingEntry);
+const aiWritingNotice = aiReview?.writingNotice(aiWritingActivity, aiWritingProgress, aiWritingMessage, aiReviewEntry, aiCallbacks);
 const aiWritingEnqueue = document.querySelector("#bulkAIWrite");
 const bulkRefreshButton = document.querySelector("#bulkRefresh");
 const fillXPostsButton = document.querySelector("#bulkFillXPost");
 let aiState = null;
 let aiReviewSession = null;
+let reviewTimer;
 let aiRefreshInFlight = false;
 let aiRefreshPending = false;
 let aiReviewMode = "pending";
 let aiMovePreview = [];
 const aiProjectChoices = new Map();
-let aiLatestBatchId = null;
 let aiBusy = false;
 let aiWritingBusy = false;
-let latestWritingBatch = null;
 let cancelWritingConfirmation = null;
 const tr = (key, vars) => {
   if (window.LeafMoorI18n?.t) return window.LeafMoorI18n.t(key, vars);
@@ -332,7 +354,7 @@ async function init() {
   await window.LeafMoorI18n?.getLanguage();
   window.LeafMoorI18n?.applyStatic();
   const [result, activeTabs] = await Promise.all([
-    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY, ...(aiReview?.updateKeys || [])]),
+    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
@@ -390,13 +412,15 @@ async function init() {
   renderProjects();
   const refreshActivity = document.querySelector("#refreshActivity");
   if (refreshActivity && window.LeafMoorRefreshUI) nextLibraryRender(() => window.LeafMoorRefreshUI.attach(refreshActivity, () => items));
-  if (launchParams.get("aiWriting") === "1" && aiReview) openAIReview("", "writing");
-  else if (aiReview?.updateKeys.some((key) => result[key])) void refreshAIReview();
+  if ((launchParams.get("aiWriting") === "1" || launchParams.get("aiRecords") === "1") && aiReview) {
+    openAIReview("", launchParams.get("aiWriting") === "1" ? "history" : "auto", launchParams.get("item"));
+  } else if (aiReview) void refreshAIReview();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[COLLECTION_GENERATION_KEY]) {
     collectionGeneration = changes[COLLECTION_GENERATION_KEY].newValue ?? 0;
+    changeSelectionContext();
   }
   if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY])) {
     collectionRevision++;
@@ -452,16 +476,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   }
   if (area !== "local" || !aiReview) return;
-  const open = aiReviewDialog?.open;
-  const reviewChanged = aiReview.updateKeys.some((key) => changes[key]);
-  // 整理进度只在对话框里展示，拟写进度还出现在收藏库页面上。
-  if (changes.leafMoorAIRevision || (reviewChanged && (open || !aiState?.enabled || aiRefreshInFlight)) ||
-      aiReview.writingActivityChanged(changes) ||
-      (open && (changes[STORAGE_KEY] || changes[PROJECTS_KEY]))) void refreshAIReview();
+  if (aiReview.updateKeys.some(key => changes[key]) ||
+      (aiReviewDialog?.open && (changes[STORAGE_KEY] || changes[PROJECTS_KEY]))) {
+    // 合并同一轮写入的任务和收藏通知。直接操作仍立即反馈。
+    if (!reviewTimer) reviewTimer = setTimeout(() => void refreshAIReview(), 32);
+  }
 });
 
+// 列表只订阅精简状态。记录弹窗打开时才取明细，并丢弃上一次会话的回执。
 async function refreshAIReview() {
   if (!aiReview) return;
+  clearTimeout(reviewTimer);
+  reviewTimer = null;
   aiRefreshPending = true;
   if (aiRefreshInFlight) return;
   aiRefreshInFlight = true;
@@ -471,29 +497,31 @@ async function refreshAIReview() {
       const summaryOnly = !aiReviewDialog?.open;
       const session = aiReviewSession;
       const next = await aiReview.send("AI_REVIEW_STATE", summaryOnly ? { summaryOnly: true } : undefined);
-      // 弹窗已关闭，仍需刷新入口状态。重新打开时只接受本次会话的明细。
-      if (!summaryOnly && !aiReviewDialog.open) {
+      if (summaryOnly === aiReviewDialog.open || session !== aiReviewSession) {
         aiRefreshPending = true;
         continue;
       }
-      if ((summaryOnly && aiReviewDialog?.open) || session !== aiReviewSession) continue;
       if (next?.success) {
         const readyChanged = aiState?.ready !== next.ready;
         aiState = next;
-        latestWritingBatch = next.latestWritingBatch || next.batches?.find((batch) => batch.kind === "writing") || null;
-        if (readyChanged) {
-          if (readingItem) window.LeafMoorWritingUI?.updateQuickActions(readingSpot, readingItem, next.ready);
-          for (const item of visibleItems) {
-            const card = cardMap.get(item.id);
-            if (card) window.LeafMoorWritingUI?.updateQuickActions(card, item, next.ready && safeTarget(item.url));
-          }
-        }
         if (!summaryOnly) session.loaded = true;
-      } else if (!summaryOnly && !session.loaded) {
+        const previous = aiItemStates;
+        aiItemStates = new Map((next.itemStates || []).map(state => [state.itemId, state]));
+        if (readingItem) syncQuickButton(readingSpot, readingItem);
+        const ids = readyChanged ? cardMap.keys() : new Set([...previous.keys(), ...aiItemStates.keys()]);
+        for (const id of ids) {
+          if (!readyChanged && JSON.stringify(previous.get(id)) === JSON.stringify(aiItemStates.get(id))) continue;
+          const card = cardMap.get(id);
+          const item = card && cardContent.get(card)?.item;
+          if (item) syncQuickButton(card, item);
+        }
+        aiWritingNotice?.update(next.latestWritingBatch || next.batches?.find(batch => batch.kind === "writing") || null);
+        aiWritingNotice?.updateItems?.(aiItemStates, next.activeBatchIds);
+      } else if (!summaryOnly) {
         session.error = aiReview.errorMessage(next?.code);
+        if (session.loaded) aiReviewStatus.textContent = session.error;
       }
       syncAIReviewControls();
-      aiWritingNotice?.update(latestWritingBatch);
       renderAIReview();
     } while (aiRefreshPending);
   } finally {
@@ -502,48 +530,41 @@ async function refreshAIReview() {
 }
 
 function syncAIReviewControls(selection = selectedIds.size ? selectedItemsInViewOrder() : []) {
-  if (!aiReviewEntry || !aiReviewEnqueueButton) return;
-  const inInbox = activeProject === "unfiled";
-  const enabled = aiState?.enabled;
-  const hasHistory = aiState?.hasHistory;
-  aiReviewEntry.hidden = !inInbox || (!enabled && !hasHistory);
-  aiReviewEntry.textContent = tr(enabled ? "aiReview" : "aiReviewHistoryOnly");
-  aiReviewEnqueueButton.hidden = !inInbox || !enabled || !aiState?.ready || !selection.some((item) => !item.projectId && !isTabPack(item) && safeTarget(item.url));
-  aiReviewEnqueueButton.disabled = aiBusy;
-  aiWritingEnqueue.hidden = !aiState?.ready;
-  aiWritingEnqueue.disabled = aiWritingBusy || !selection.some((item) =>
-    safeTarget(item.url) && window.LeafMoorWritingUI?.canQuickWrite(item, true));
-  if (!aiReviewDialog?.open || aiReviewMode === "writing") return;
-  if (aiReviewEntry.hidden) aiReviewDialog.close();
-  else if (!enabled && aiReviewMode !== "history") {
-    setAIReviewMode("history");
-    aiReviewClose.focus({ preventScroll: true });
+  if (!aiReview || !aiReviewEntry || !aiWritingEnqueue) return;
+  if (receiptItems !== items) {
+    receiptItems = items;
+    hasReceipts = items.some(item => item.aiWriting?.title?.quickWrite || item.aiWriting?.description?.quickWrite ||
+      item.aiWriting?.projectMove || item.videoSummaryId);
   }
+  aiReviewEntry.hidden = !(hasReceipts || aiState?.enabled || aiState?.hasHistory || aiState?.latestWritingBatch ||
+    aiState?.jobs?.length || aiState?.deepJobs?.length || aiState?.batches?.length);
+  aiWritingEnqueue.hidden = !aiState?.ready;
+  aiWritingEnqueue.disabled = aiWritingBusy || !selection.some(item => !isTabPack(item) && safeTarget(item.url));
 }
 
-async function reportQuickWriting(type, result) {
-  aiWritingNotice?.report(type, result);
+function openAISettings() {
+  return chrome.tabs.create({ url: chrome.runtime.getURL("ai-settings.html") });
+}
+
+function syncQuickButton(card, item) {
+  window.LeafMoorWritingUI?.updateQuickActions(card, item, Boolean(aiState?.ready && safeTarget(item.url)),
+    aiItemStates.get(item.id), aiCallbacks);
+}
+
+async function reportQuickWriting(type, result, target) {
+  aiWritingNotice?.report(type, result, target);
   await refreshAIReview();
 }
 
-function aiJobNeedsReview(job) {
-  return ["queued", "running", "suggested"].includes(job.status) ||
-    (["failed", "interrupted"].includes(job.status) && job.canRetry);
-}
-
-function aiJobShowsHistory(job) {
-  return !["queued", "running", "suggested"].includes(job.status);
-}
-
-function aiBatchShowsHistory(batch) {
-  return !batch.open && !batch.queued && !batch.running;
+function openItemAI(item, anchor) {
+  window.LeafMoorWritingUI?.openActions(item, anchor, collectionGeneration, reportQuickWriting, aiCallbacks, !!aiState?.ready);
 }
 
 function getAIMovePreview() {
   if (!aiReviewSession?.loaded) return [];
   const selections = [];
   for (const job of aiState?.jobs || []) {
-    if (!job.canApply) continue;
+    if (!job.canApply || (reviewItemId && job.itemId !== reviewItemId)) continue;
     const targets = aiReview.candidateProjects(job, projectFor);
     const target = targets.find(({ id }) => id === aiProjectChoices.get(job.id)) || targets.find(({ id }) => id === job.targetId);
     if (target) selections.push({ jobId: job.id, projectId: target.id, projectName: target.name });
@@ -557,13 +578,15 @@ function syncAIMovePreviewButton() {
 }
 
 function setAIReviewMode(mode) {
+  recordLimits.clear();
   aiReviewMode = mode;
   aiReviewDialog.scrollTop = 0;
   renderAIReview();
 }
 
-function openAIReview(message = "", mode = aiState?.enabled ? "pending" : "history") {
-  if (!aiReviewDialog || (mode !== "writing" && (!aiReviewEntry || aiReviewEntry.hidden))) return;
+function openAIReview(message = "", mode = "auto", itemId = null) {
+  if (!aiReview || !aiReviewDialog) return;
+  reviewItemId = itemId || null;
   aiReviewStatus.textContent = message;
   if (!aiReviewDialog.open) {
     aiReviewSession = { loaded: false };
@@ -574,32 +597,131 @@ function openAIReview(message = "", mode = aiState?.enabled ? "pending" : "histo
   void refreshAIReview();
 }
 
+function closeReviewFor(action) {
+  if (aiReviewDialog.open) aiReviewDialog.close();
+  action();
+}
+
+function showRecordDetails(item) {
+  closeReviewFor(() => showItemDetails(item, { detail: 0 }));
+}
+
+function manualMoveFromRecord(item) {
+  closeReviewFor(() => openCardProjectPicker(item, aiReviewEntry));
+}
+
+function recordRow(job, item) {
+  if (job.video) return aiReview.renderVideo(job, item, showRecordDetails, runAIReviewAction, aiBusy);
+  return aiReview.renderJob(job, {
+    item, projectFor, onAction: runAIReviewAction, disabled: aiBusy, writingReady: aiState.ready,
+    selectedProjectId: aiProjectChoices.get(job.id),
+    onProjectChange: (id, target) => { aiProjectChoices.set(id, target); syncAIMovePreviewButton(); },
+    onManualMove: item && pickerReady() ? () => manualMoveFromRecord(item) : null,
+    onEdit: (entry, needsText) => closeReviewFor(() => editItem(entry, { openWriting: needsText }))
+  });
+}
+
+function batchStatus(batch, jobs) {
+  if (batch.receiptOnly) return tr("aiSavedBatch", { total: batch.total });
+  const pending = jobs.filter(aiReview.needsAttention).length;
+  const parts = [batch.open || batch.queued || batch.running
+    ? tr("aiActivityBatch", { total: batch.total, done: batch.done ?? batch.total - batch.queued - batch.running })
+    : tr("aiRecordBatchTitle", { total: batch.total })];
+  if (pending) parts.push(tr("aiActivityPendingCount", { n: pending }));
+  if (batch.failed) parts.push(tr("aiActivityFailedCount", { n: batch.failed }));
+  if (batch.skipped) parts.push(tr("aiActivitySkippedCount", { n: batch.skipped }));
+  if (batch.canceled) parts.push(tr("aiActivityCanceledCount", { n: batch.canceled }));
+  if (batch.undone) parts.push(tr("aiQuickUndonePages", batch));
+  return parts.join(" · ");
+}
+
+function recordBatch(batch, jobs, byId) {
+  const { element, button, disclosure } = aiReview;
+  const section = element("section", "ai-batch");
+  section.dataset.aiBatch = batch.id;
+  const head = element("div", "ai-record-batch-head");
+  const title = batch.open && batch.planned && !batch.cancelRequested
+    ? tr("aiBatchPreparing", batch) : batchStatus(batch, jobs);
+  section.append(head);
+  head.append(element("h3", "ai-batch-title", title));
+  if (batch.refreshBatchId) section.append(element("p", "ai-meta", tr("aiActivityRefresh")));
+  const actions = element("div", "ai-actions");
+  const active = batch.open || batch.queued || batch.running;
+  if (active && !batch.cancelRequested && (batch.queued || batch.open)) {
+    actions.append(button(batch.open ? "aiCancelOpenBatch" : "aiCancelBatch",
+      () => runAIReviewAction("AI_CANCEL", { batchId: batch.id }), { disabled: aiBusy, focusKey: batch.id + "-cancel" }));
+  }
+  if (!active && batch.canRetry && aiState.ready) {
+    actions.append(button("aiActivityRetry", () => enqueueOrganization(batch.id), { disabled: aiBusy || aiWritingBusy, focusKey: batch.id + "-retry" }));
+  }
+  if (!active && (batch.canUndoOperation || batch.canUndoWriting)) {
+    actions.append(button("aiActivityUndoBatch", () => runAIReviewAction("AI_UNDO_QUICK_WRITE", { batchId: batch.id }),
+      { disabled: aiBusy, focusKey: batch.id + "-undo-writing" }));
+  }
+  if (actions.childElementCount) head.append(actions);
+  if (jobs.length) {
+    const details = disclosure(tr("aiBatchDetails"), batch.id + "-rows");
+    details.open = aiReviewMode !== "history" || recordLimits.has(batch.id);
+    // 大批次折叠时只显示汇总。展开后再分段构建记录，避免一次绘制整批按钮。
+    const fill = () => {
+      if (details.dataset.filled) return;
+      details.dataset.filled = "true";
+      details.append(...recordPage(batch.id, jobs, job => recordRow(job, byId.get(job.itemId))));
+    };
+    if (jobs.length <= RECORD_PAGE_SIZE || details.open) fill();
+    details.addEventListener("toggle", () => { if (details.open) fill(); });
+    section.append(details);
+  }
+  return section;
+}
+
+function recordPage(key, entries, create) {
+  const limit = recordLimits.get(key) || RECORD_PAGE_SIZE;
+  const nodes = entries.slice(0, limit).map(create);
+  if (limit < entries.length) {
+    const more = aiReview.button("aiMoreRecords", () => {
+      recordLimits.set(key, limit + RECORD_PAGE_SIZE);
+      renderAIReview();
+    }, { focusKey: "more-" + key });
+    more.textContent = tr("aiMoreRecords", { n: Math.min(RECORD_PAGE_SIZE, entries.length - limit) });
+    nodes.push(more);
+  }
+  return nodes;
+}
+
 function renderAIReview() {
   if (!aiReviewDialog?.open) return;
-  const { element, button, renderJob, replaceContent } = aiReview;
-  const enabled = aiState?.enabled;
-  const history = aiReviewMode === "history";
-  const preview = aiReviewMode === "preview";
-  const writing = aiReviewMode === "writing";
-  aiReviewTitle.textContent = tr(writing ? "aiQuickHistoryTitle" : enabled ? "aiReview" : "aiReviewHistoryOnly");
-  aiReviewPending.hidden = writing || !enabled;
-  aiReviewHistory.hidden = writing || !enabled;
-  aiReviewPending.setAttribute("aria-pressed", String(aiReviewMode === "pending"));
-  aiReviewHistory.setAttribute("aria-pressed", String(history));
-  syncAIMovePreviewButton();
-  aiReviewSelectButton.hidden = aiReviewMode !== "pending" || !enabled || !aiState?.ready;
-  const loading = !aiReviewSession.loaded && !aiReviewSession.error;
-  aiReviewContent.setAttribute("aria-busy", String(aiBusy || loading));
+  const { element, button, replaceContent, isRunning, needsAttention } = aiReview;
+  aiReviewContent.setAttribute("aria-busy", String(aiBusy || !aiReviewSession.loaded));
   if (!aiReviewSession.loaded) {
     replaceContent(aiReviewContent, [element("p", "ai-review-intro", aiReviewSession.error || tr("loading"))], aiReviewClose);
     return;
   }
-
-  if (writing) {
-    renderAIWritingHistory();
-    return;
+  const byId = new Map(items.map(item => [item.id, item]));
+  const jobs = [...(aiState.jobs || []), ...(aiState.deepJobs || []).filter(job => byId.has(job.itemId)).map(job => ({ ...job, video: true }))]
+    .filter(job => !reviewItemId || job.itemId === reviewItemId)
+    .map(job => aiState.ready || job.video ? job : { ...job, canApply: false, canRetry: false });
+  const batches = reviewItemId ? [] : aiState.batches || [];
+  const running = jobs.filter(isRunning);
+  const pending = jobs.filter(needsAttention);
+  if (aiReviewMode === "auto") aiReviewMode = running.length || batches.some(b => b.open || b.queued || b.running)
+    ? "running" : pending.length ? "pending" : "history";
+  const preview = aiReviewMode === "preview";
+  const history = aiReviewMode === "history";
+  const active = aiReviewMode === "running";
+  setText(aiReviewTitle, reviewItemId ? tr("aiRecordItem") : tr("aiRecords"));
+  aiAllRecords.hidden = !reviewItemId;
+  aiReviewSelectButton.hidden = !!reviewItemId || isBoardView() || !aiState.ready || jobs.length > 0;
+  aiReviewSettings.hidden = !!aiState.ready;
+  for (const [control, mode, label, count] of [
+    [aiReviewRunning, "running", "aiActivityRunning", running.length],
+    [aiReviewPending, "pending", "aiReviewPending", pending.length],
+    [aiReviewHistory, "history", "aiActivityPast", 0]
+  ]) {
+    control.setAttribute("aria-pressed", String(aiReviewMode === mode || (preview && mode === "pending")));
+    setText(control, tr(label) + (count ? " " + count : ""));
   }
-
+  syncAIMovePreviewButton();
   if (preview) {
     const counts = new Map();
     for (const { projectId, projectName } of aiMovePreview) {
@@ -612,204 +734,209 @@ function renderAIReview() {
     for (const group of counts.values()) list.append(element("li", "", tr("aiPreviewGroup", group)));
     const controls = element("div", "ai-actions");
     controls.append(
-      button("cancel", () => { setAIReviewMode("pending"); aiReviewPreviewButton.focus(); }, { disabled: aiBusy }),
+      button("cancel", () => { setAIReviewMode("pending"); aiReviewPreviewButton.focus(); }),
       button("aiConfirmMoves", () => runAIReviewAction("AI_APPLY_BULK", {
         selections: aiMovePreview.map(({ jobId, projectId }) => ({ jobId, projectId }))
       }), { primary: true, disabled: aiBusy })
     );
     panel.append(element("h3", "", tr("aiPreviewTitle", { n: aiMovePreview.length })), list, controls);
-    replaceContent(aiReviewContent, [panel], aiReviewPending);
+    replaceContent(aiReviewContent, [panel], aiReviewClose);
     return;
   }
 
-  const nodes = [];
-  if (history) nodes.push(element("p", "ai-review-intro", tr("aiReviewRetention")));
-  else if (!aiState?.ready) nodes.push(element("p", "ai-review-intro", tr("aiReviewNotReady")));
-  const jobs = (aiState?.jobs || []).filter((job) => job.intent !== "quick-write" &&
-    (history ? aiJobShowsHistory(job) : aiJobNeedsReview(job)));
-  const batches = (aiState?.batches || []).filter((batch) => batch.kind !== "writing" && (history
-    ? aiBatchShowsHistory(batch)
-    : batch.open || batch.queued || batch.running || batch.suggested || batch.id === aiLatestBatchId));
-  for (const batch of batches) {
-    const row = element("section", "ai-batch");
-    const status = batch.open && batch.planned && !batch.cancelRequested ? "aiBatchPreparing" : "aiBatchProgress";
-    row.append(element("p", "ai-job-status", tr(status, batch)), element("p", "ai-meta", tr("aiBatchCounts", batch)));
-    if (!history && !batch.cancelRequested && (batch.queued || batch.open)) row.append(button(batch.open ? "aiCancelOpenBatch" : "aiCancelBatch", () => runAIReviewAction("AI_CANCEL", { batchId: batch.id }), {
-      disabled: aiBusy, focusKey: `${batch.id}-cancel`
-    }));
-    nodes.push(row);
-  }
-  if (!jobs.length && !batches.length && (history || aiState?.ready)) {
-    nodes.push(element("p", "ai-review-intro", tr(history ? "aiReviewNoHistory" : "aiReviewNoJobs")));
-  }
-  const byId = new Map(items.map((item) => [item.id, item]));
-  for (const job of jobs) nodes.push(renderJob(enabled ? job : { ...job, canRetry: false, canApply: false, canCancel: false, canDismiss: false }, {
-    item: byId.get(job.itemId), projectFor, onAction: runAIReviewAction, disabled: aiBusy,
-    selectedProjectId: aiProjectChoices.get(job.id),
-    onProjectChange: (id, target) => { aiProjectChoices.set(id, target); syncAIMovePreviewButton(); }
-  }));
-  replaceContent(aiReviewContent, nodes, !enabled ? aiReviewClose : history ? aiReviewHistory : aiReviewPending);
-}
-
-function renderAIWritingHistory() {
-  const { element, button, renderJob, replaceContent } = aiReview;
-  const byId = new Map(items.map((item) => [item.id, item]));
+  const shown = active ? running : history ? jobs.filter(job => !isRunning(job)) : pending;
   const groups = new Map();
-  const nodes = [];
-  for (const batch of aiState?.batches || []) {
-    if (batch.kind !== "writing") continue;
-    const section = element("section", "ai-writing-batch");
-    const head = element("div", "ai-batch");
-    head.append(element("h3", "ai-job-status", aiReview.writingProgress(batch)));
-    if (batch.canUndoWriting) head.append(button(batch.total === 1 ? "aiQuickUndo" : "aiQuickUndoBatch", () => runAIReviewAction("AI_UNDO_QUICK_WRITE", {
-      batchId: batch.id
-    }), { disabled: aiBusy, focusKey: `${batch.id}-undo-writing` }));
-    section.append(head);
-    groups.set(batch.id, section);
-    nodes.push(section);
+  const entries = [];
+  for (const batch of batches) {
+    if (batch.total > 1 || batch.open) groups.set(batch.id, { batch, jobs: [] });
   }
-  for (const job of aiState?.jobs || []) {
-    if (job.intent !== "quick-write") continue;
-    const row = renderJob({ ...job, canCancel: aiState.enabled && job.canCancel, canRetry: aiState.ready && job.canRetry }, {
-      item: byId.get(job.itemId), projectFor, onAction: runAIReviewAction, disabled: aiBusy, writingReady: aiState.ready,
-      onEdit(item, needsText) {
-        aiReviewDialog.close();
-        void editItem(item, { openWriting: needsText && aiState.ready });
-      }
-    });
+  for (const job of shown) {
     const group = groups.get(job.batchId);
-    if (group) group.append(row);
-    else nodes.push(row);
+    if (group) group.jobs.push(job);
+    else entries.push({ time: job.updatedAt || job.createdAt || 0, create: () => recordRow(job, byId.get(job.itemId)) });
   }
-  if (!nodes.length) nodes.push(element("p", "ai-review-intro", tr("aiQuickNoHistory")));
-  replaceContent(aiReviewContent, nodes, aiReviewClose);
+  for (const { batch, jobs: rows } of groups.values()) {
+    if (!rows.length && !(active && (batch.open || batch.queued || batch.running)) &&
+        !(history && (batch.canUndoOperation || batch.canUndoWriting))) continue;
+    entries.push({ time: batch.updatedAt || batch.createdAt || 0, create: () => recordBatch(batch, rows, byId) });
+  }
+  entries.sort((a, b) => b.time - a.time);
+  const nodes = recordPage("all", entries, entry => entry.create());
+  if (reviewItemId && byId.has(reviewItemId)) nodes.unshift(element("p", "ai-record-name", byId.get(reviewItemId).title));
+  if (!entries.length) nodes.push(element("p", "ai-review-intro", tr(active ? "aiActivityIdle" : history ? "aiActivityEmpty" : "aiActivityClear")));
+  else if (history) nodes.unshift(element("p", "ai-review-intro", tr("aiActivityHistoryHint") + " " + tr("aiRecordLimit")));
+  replaceContent(aiReviewContent, nodes, active ? aiReviewRunning : history ? aiReviewHistory : aiReviewPending);
 }
 
 async function runAIReviewAction(type, payload) {
-  const writingUndo = type === "AI_UNDO_QUICK_WRITE";
-  if (!aiReviewDialog.open || !aiReviewSession?.loaded || aiBusy || (!aiState?.enabled && type !== "AI_UNDO" && !writingUndo)) return;
+  if (aiBusy) return;
+  const wasOpen = aiReviewDialog.open;
+  const job = aiState?.jobs?.find(entry => entry.id === payload.jobId) || aiItemStates.get(payload.itemId);
+  if (type === "AI_RETRY" && !await aiReview.confirmRetry(job)) return;
   aiBusy = true;
   aiReviewStatus.textContent = "";
   aiReviewContent.setAttribute("aria-busy", "true");
-  const result = await aiReview.send(type, payload);
-  aiBusy = false;
-  if (result?.success && type === "AI_APPLY_BULK") setAIReviewMode("pending");
-  aiReviewStatus.textContent = writingUndo ? aiReview.writingMessage(type, result) : aiReview.actionMessage(type, result);
-  await refreshAIReview();
-}
-
-async function enqueueAISelection() {
-  if (aiBusy || !aiState?.ready || activeProject !== "unfiled") return;
-  aiBusy = true;
-  updateSelectionUI();
+  let result;
   try {
-    const itemIds = selectedItemsInViewOrder().map((item) => item.id);
-    const preview = await aiReview.send("AI_PREVIEW_ENQUEUE", { itemIds });
-    if (!preview?.success) { showToast(aiReview.errorMessage(preview?.code), 3200); return; }
-    if (!preview.eligible) { showToast(tr("aiEnqueueEmpty"), 3200); return; }
-    if (activeProject !== "unfiled" || !aiState?.ready) return;
-    const confirmed = await window.LeafMoorDialog.confirm({
-      title: tr("aiEnqueueTitle", { n: preview.eligible }),
-      message: [tr("aiEnqueueMessage", { total: preview.total, n: preview.eligible }),
-        preview.maxVision > 0 && tr("aiBatchVisionCount", { n: preview.maxVision })].filter(Boolean).join("\n"),
-      confirmText: tr("aiEnqueueConfirm")
-    });
-    if (!confirmed) return;
-    const result = await aiReview.send("AI_ENQUEUE_SELECTED", { itemIds: preview.eligibleIds, approval: preview.approval });
-    if (!result?.success) { showToast(aiReview.errorMessage(result?.code), 3200); return; }
-    aiLatestBatchId = result.batchId;
-    setSelectMode(false);
-    const skipped = (result.skipped || 0) + preview.total - preview.eligible;
-    const message = tr("aiEnqueueResult", { queued: result.queued, skipped });
-    if (aiReviewEntry?.hidden) showToast(message, 3200);
-    else openAIReview(message);
+    result = await aiReview.send(type, payload);
+    const ok = result?.success || result?.ok;
+    if (ok && type === "AI_APPLY_BULK") setAIReviewMode("pending");
+    if (ok && type === "AI_RETRY" && wasOpen) setAIReviewMode("running");
+    const message = type === "AI_UNDO_QUICK_WRITE" ? aiReview.writingMessage(type, result)
+      : type.startsWith("AI_DEEP_") ? (ok ? tr(type === "AI_DEEP_UNDO" ? "aiQuickUndone" : "aiCanceled") : tr("aiActivityUnavailable"))
+      : type === "AI_CANCEL" && ok ? tr("aiActivityCanceled") : aiReview.actionMessage(type, result);
+    if (aiReviewDialog.open) aiReviewStatus.textContent = message;
+    else aiWritingNotice?.show(message);
   } finally {
     aiBusy = false;
-    updateSelectionUI();
-    renderAIReview();
+    await refreshAIReview();
   }
+  return result;
 }
 
-async function enqueueQuickWriting() {
-  if (aiWritingEnqueue.disabled || aiWritingEnqueue.hidden || !selectMode) return;
+// 四种模式共用同一个确认窗口。预览、切换模式和确认均绑定同一份选择。
+async function enqueueOrganization(retryBatchId = null) {
+  const retry = !!retryBatchId;
+  if (aiWritingBusy || !aiState?.ready || (!retry && (aiWritingEnqueue.disabled || !selectMode))) return;
   const revision = selectionContextRevision;
-  const stillSelected = () => selectionContextRevision === revision && searchInput.value.trim().toLowerCase() === query;
-  const selectionChanged = () => {
-    if (stillSelected()) return false;
+  const generation = collectionGeneration;
+  const selection = retry ? [] : selectedItemsInViewOrder();
+  const target = retry ? { retryBatchId } : { itemIds: selection.map(item => item.id) };
+  const valid = () => generation === collectionGeneration && (retry ||
+    (selectMode && revision === selectionContextRevision && searchInput.value.trim().toLowerCase() === query));
+  const canceled = () => {
+    if (valid()) return false;
     showToast(tr("aiQuickSelectionChanged"), 3200);
     return true;
   };
-  if (selectionChanged()) return;
-  const selection = selectedItemsInViewOrder();
-  const itemIds = selection.map((item) => item.id);
+  if (canceled()) return;
+  let mode = "smart";
+  let overwrite = false;
+  let preview;
+  let request = 0;
+  let reopen = retry && aiReviewDialog.open;
+  let submitted = false;
+  const loadPreview = () => aiReview.send("AI_PREVIEW_QUICK_WRITE", { ...target, mode });
   aiWritingBusy = true;
   syncAIReviewControls(selection);
   try {
-    const preview = await aiReview.send("AI_PREVIEW_QUICK_WRITE", { itemIds });
-    if (selectionChanged()) return;
+    preview = await loadPreview();
+    if (canceled()) return;
     if (!preview?.success) {
-      await reportQuickWriting("AI_ENQUEUE_QUICK_WRITE", preview);
+      const message = aiReview.errorMessage(preview?.code);
+      if (reopen) aiReviewStatus.textContent = message;
+      else aiWritingNotice.show(message);
       return;
     }
-    const withHandwritten = preview.withHandwritten;
-    if (!preview.eligible && !withHandwritten?.eligible) {
-      aiWritingNotice?.show(tr("aiBulkWriteEmpty"));
-      return;
-    }
+    if (reopen) aiReviewDialog.close();
     const confirmed = await window.LeafMoorDialog.confirm({
-      confirmText: tr("aiBulkWriteConfirm"),
-      fields: withHandwritten ? [{ name: "overwriteHandwritten", type: "checkbox", label: tr("aiOverwriteHandwritten") }] : null,
-      renderExtra(_, { inputs, isOpen, setSaving, setCopy }) {
-        const overwrite = inputs.overwriteHandwritten;
-        const updatePreview = () => {
-          if (!stillSelected()) return;
-          const mode = overwrite?.checked ? withHandwritten : preview;
-          const counts = { total: preview.total, n: mode.eligible };
-          const message = tr("aiBulkWriteMessage", counts);
-          const vision = mode.maxVision > 0 ? tr("aiBatchVisionCount", { n: mode.maxVision }) : "";
-          setCopy({ title: tr("aiQuickWrite"), message: [message, vision].filter(Boolean).join("\n") });
-          setSaving(!mode.eligible || !mode.approval);
-        };
+      title: tr(retry ? "aiActivityRetry" : "aiReview"),
+      confirmText: tr(retry ? "aiRetry" : "aiEnqueueConfirm"),
+      focusFirstField: false, fields: [],
+      renderExtra(mount, { isOpen, setSaving }) {
+        const { element } = aiReview;
+        const modes = element("fieldset", "ai-bulk-modes");
+        modes.append(element("legend", "", tr("aiBatchMode")));
+        const hint = element("p", "ai-meta");
+        const budget = element("div", "ai-bulk-budget");
+        budget.setAttribute("role", "status");
+        const label = element("label", "lod-field-check");
+        const check = element("input", "ai-overwrite-handwritten");
+        check.type = "checkbox";
+        check.dataset.field = "overwriteHandwritten";
+        label.append(check, element("span", "", tr("aiOverwriteHandwritten")));
+        function paint() {
+          const alternative = !retry && preview?.withHandwritten;
+          label.hidden = check.disabled = !alternative;
+          if (!alternative) check.checked = false;
+          overwrite = check.checked;
+          hint.textContent = retry ? tr("aiBatchRetryHint") : mode === "smart" ? tr("aiBatchSmartHint")
+            : mode === "write" ? "" : tr("aiBatchClassifyHint");
+          hint.hidden = !hint.textContent;
+          budget.replaceChildren();
+          const selected = overwrite ? alternative : preview;
+          setSaving(!valid() || !preview?.success || !selected?.eligible || !selected.approval);
+          if (!preview?.success) {
+            budget.textContent = preview ? aiReview.errorMessage(preview.code) : tr("aiBatchChecking");
+            return;
+          }
+          const total = preview.total;
+          const count = selected.eligible;
+          const line = (text, key = "p") => budget.append(element(key, "", text));
+          line(tr("aiBatchSelected", { total }), "strong");
+          line(tr("aiBatchBudget", { write: selected.writeCount ?? count, sort: selected.classifyCount ?? 0, skip: total - count }));
+          if (selected.protectedCount) line(tr("aiBatchProtected", { n: selected.protectedCount }));
+          if (selected.classifyCount) line(tr(aiState.autoApply ? "aiBatchMoveAuto" : "aiBatchSuggest"));
+          if (selected.maxVision) line(tr("aiBatchVisionCount", { n: selected.maxVision }));
+          line(count ? tr("aiBatchCost", { n: selected.maxRequests ?? count }) : tr(retry ? "aiActivityRetryEmpty" : "aiBatchNoWork"));
+        }
+        for (const [value, key] of [["smart", "aiModeSmart"], ["write", "aiModeWrite"], ["classify", "aiModeClassify"], ["both", "aiModeBoth"]]) {
+          const radio = element("input");
+          radio.type = "radio";
+          radio.name = "aiMode";
+          radio.value = value;
+          radio.checked = mode === value;
+          radio.addEventListener("change", async () => {
+            if (!radio.checked) return;
+            const serial = ++request;
+            mode = value;
+            preview = null;
+            paint();
+            const next = await loadPreview();
+            if (serial !== request || !isOpen() || !valid()) return;
+            preview = next || { success: false };
+            paint();
+          });
+          const option = element("label");
+          option.append(radio, element("span", "", tr(key)));
+          modes.append(option);
+        }
+        check.addEventListener("change", paint);
+        if (!retry) mount.append(modes);
+        mount.append(hint, budget, label);
         cancelWritingConfirmation = () => {
-          if (!isOpen()) return;
+          if (!isOpen() || valid()) return;
           setSaving(true);
           queueMicrotask(() => { if (isOpen()) window.LeafMoorDialog.close(); });
         };
-        if (!stillSelected()) cancelWritingConfirmation();
-        else updatePreview();
-        if (overwrite) {
-          overwrite.classList.add("ai-overwrite-handwritten");
-          overwrite.addEventListener("change", updatePreview);
-        }
+        paint();
+        cancelWritingConfirmation();
       }
     });
     cancelWritingConfirmation = null;
-    if (selectionChanged() || !(confirmed === true || confirmed?.ok)) return;
-    const overwrite = confirmed?.values?.overwriteHandwritten === true;
-    const mode = overwrite ? withHandwritten : preview;
-    if (!mode?.eligible || !mode.approval) return;
+    if (canceled() || !(confirmed === true || confirmed?.ok)) return;
+    const approved = overwrite ? preview?.withHandwritten : preview;
+    if (!approved?.eligible || !approved.approval) return;
     const result = await aiReview.send("AI_ENQUEUE_QUICK_WRITE", {
-      itemIds, approval: mode.approval, ...(overwrite && { overwriteHandwritten: true })
+      ...target, mode, approval: approved.approval, ...(overwrite && { overwriteHandwritten: true })
     });
-    if (result?.queued && stillSelected()) {
+    submitted = Boolean(result?.queued);
+    if (submitted && !retry && valid()) {
       finishBulkItems(selection);
       if (!selectMode && document.activeElement === document.body) document.querySelector("#selectMode")?.focus();
     }
-    await reportQuickWriting("AI_ENQUEUE_QUICK_WRITE", result);
+    if (["STALE", "CONFIG_CHANGED"].includes(result?.code)) aiWritingNotice.show(tr("aiBatchChanged"));
+    else await reportQuickWriting("AI_ENQUEUE_QUICK_WRITE", result);
+    if (reopen) {
+      reopen = false;
+      openAIReview(aiReview.writingMessage("AI_ENQUEUE_QUICK_WRITE", result), submitted ? "running" : aiReviewMode);
+    }
   } finally {
     cancelWritingConfirmation = null;
     aiWritingBusy = false;
     syncAIReviewControls();
+    if (reopen && !aiReviewDialog.open) openAIReview("", aiReviewMode);
   }
 }
 
 aiReviewEntry?.addEventListener("click", () => openAIReview());
-aiWritingEntry?.addEventListener("click", () => openAIReview("", "writing"));
-aiWritingEnqueue?.addEventListener("click", enqueueQuickWriting);
+aiWritingEnqueue?.addEventListener("click", () => enqueueOrganization());
 aiReviewClose?.addEventListener("click", () => aiReviewDialog.close());
+aiReviewRunning?.addEventListener("click", () => setAIReviewMode("running"));
 aiReviewPending?.addEventListener("click", () => setAIReviewMode("pending"));
 aiReviewHistory?.addEventListener("click", () => setAIReviewMode("history"));
-aiReviewEnqueueButton?.addEventListener("click", enqueueAISelection);
+aiAllRecords?.addEventListener("click", () => openAIReview());
+aiReviewSettings?.addEventListener("click", openAISettings);
 aiReviewSelectButton?.addEventListener("click", () => {
   aiReviewDialog.close();
   setSelectMode(true);
@@ -1450,8 +1577,8 @@ function renderCardsView() {
     selectedIds.delete(id);
     pruned.add(id);
   }
-  // 已删除的条目可由后台跳过，仍存在但已离开当前视图的条目需要重新确认。
-  if (pruned.size && items.some((item) => pruned.has(item.id))) changeSelectionContext();
+  // 即使只是删除了一篇，原确认范围也已失效。
+  if (pruned.size) changeSelectionContext();
   updateSelectionUI();
   for (const [id, card] of cardMap) {
     if (!visibleItemIds.has(id)) { card.remove(); cardMap.delete(id); }
@@ -2038,7 +2165,7 @@ function updateCard(card, item) {
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
   setText(card.querySelector(".title-link h2"), item.title || (pack ? tr("tabPack") : ""));
   setText(card.querySelector(".description"), pack ? "" : itemSummary(item));
-  window.LeafMoorWritingUI?.updateQuickActions(card, item, aiState?.ready && safeTarget(item.url));
+  syncQuickButton(card, item);
   setText(card.querySelector(".source-name"), pack ? tr("tabPackCardCount", { n: tabPackTabs(item).length }) : item.source);
   if (pack || !item.favicon) {
     if (favicon.hasAttribute("src")) favicon.removeAttribute("src");
@@ -2134,7 +2261,7 @@ function syncReadingSpot() {
     const lead = text.match(/^.{16,}?(?:[。！？]|[.!?](?=\s|$))/u);
     setText(summary, lead?.[0] || text);
     summary.hidden = !text || text === tr("noDescription");
-    window.LeafMoorWritingUI?.updateQuickActions(readingSpot, item, aiState?.ready);
+    syncQuickButton(readingSpot, item);
   }
 }
 
@@ -2256,6 +2383,8 @@ async function editItem(item, { openWriting = false } = {}) {
     multiline: true,
     maxLength: 500
   });
+  let editor;
+  let editorSaved = false;
   const result = await LeafMoorDialog.prompt({
     title: tr(pack ? "renameTabPack" : "editItem"),
     focusFirstField: pack,
@@ -2263,11 +2392,17 @@ async function editItem(item, { openWriting = false } = {}) {
     // 移除封面后，收藏库只在卡片上展示本地插画。
     cover: pack ? undefined : { name: "cover", label: tr("cover"), value: originalCover },
     fields,
-    renderExtra: pack ? undefined : (mount, context) =>
-      window.LeafMoorWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation, openWriting, reportQuickWriting, aiState?.visionReady),
+    renderExtra: pack ? undefined : (mount, context) => {
+      editor = window.LeafMoorWritingUI?.renderEditor(mount, context, item, fields, Boolean(safeTarget(item.url)), generation,
+        { openWriting, ready: aiState?.ready, visionReady: aiState?.visionReady });
+    },
+    onSubmit(values) {
+      return editor?.save(values, originalCover)?.then(saved => (editorSaved = saved?.success === true));
+    },
     confirmText: tr("save")
   });
   if (!result?.ok) return;
+  if (editorSaved) { showToast(tr("changesSaved")); return; }
 
   const values = result.values || {};
   const patch = {};
@@ -2866,6 +3001,7 @@ function openItemMenu(itemId, x, y, trigger) {
     pack ? menuItem(tr("restoreTabPack"), "open", () => restoreTabPacks([item]))
       : menuItem(tr("itemOpen"), "open", () => openItemInNewTab(item)),
     menuItem(tr(pack ? "renameTabPack" : "itemEdit"), "pencil", () => editItem(item)),
+    ...(!pack && aiReview && safeTarget(item.url) ? [menuItem(tr("aiActionsMenu"), "spark", () => openItemAI(item, trigger))] : []),
     ...(!pack && safeTarget(item.url) && window.LeafMoorRefreshUI
       ? [menuItem(tr("refreshBookmarks"), "refresh", () => window.LeafMoorRefreshUI.open([item.id], collectionGeneration))] : []),
     ...(trigger === readingMore ? [
@@ -2900,7 +3036,10 @@ function showMenu(menu, x, y, trigger) {
   positionMenu(menu, x, y);
   folderMenu = menu;
   menuTrigger = trigger;
-  menuScroll = { page: window.scrollY, projects: projectListEl.scrollTop, left: projectListEl.scrollLeft };
+  menuPosition = {
+    page: window.scrollY, projects: projectListEl.scrollTop, left: projectListEl.scrollLeft,
+    width: window.innerWidth, height: window.innerHeight
+  };
   if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
   const buttons = [...menu.querySelectorAll(".folder-menu-item")];
   menu.addEventListener("keydown", event => {
@@ -2957,6 +3096,7 @@ function menuItem(label, icon, onPick, danger = false) {
     read: "M4 5h16v14H4zM8 12l3 3 5-6",
     folder: "M3 5h7l2 3h9v11H3z",
     collapse: "m6 15 6-6 6 6",
+    spark: "M10 3q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Zm8 11q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Z",
     // 下面几个是「单篇收藏菜单」用的：
     open: "M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14",
     multi: "M9.5 4H6a2 2 0 0 0-2 2v3.5m10.5-5.5H18a2 2 0 0 1 2 2v3.5M20 14.5V18a2 2 0 0 1-2 2h-3.5M9.5 20H6a2 2 0 0 1-2-2v-3.5m4-2.4 2.7 2.7 5.4-5.6",
@@ -2987,7 +3127,7 @@ function closeFolderMenu(restoreFocus = false) {
   folderMenu?.remove();
   folderMenu = null;
   menuTrigger = null;
-  menuScroll = null;
+  menuPosition = null;
   if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
   if (restoreFocus === true && trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
@@ -2998,12 +3138,15 @@ document.addEventListener("pointerdown", (event) => {
   closeFolderMenu();
 }, true);
 window.addEventListener("blur", closeFolderMenu);
-window.addEventListener("resize", closeFolderMenu);
+window.addEventListener("resize", () => {
+  // 打开菜单前的尺寸变化也可能延迟到下一帧才通知。
+  if (menuPosition && (window.innerWidth !== menuPosition.width || window.innerHeight !== menuPosition.height)) closeFolderMenu();
+});
 document.addEventListener("scroll", event => {
   if (!folderMenu || folderMenu.contains(event.target)) return;
   // 切换项目后，上一帧的滚动事件可能晚于菜单打开。只响应打开后真正发生的位移。
-  if (event.target === document && window.scrollY === menuScroll.page) return;
-  if (event.target === projectListEl && projectListEl.scrollTop === menuScroll.projects && projectListEl.scrollLeft === menuScroll.left) return;
+  if (event.target === document && window.scrollY === menuPosition.page) return;
+  if (event.target === projectListEl && projectListEl.scrollTop === menuPosition.projects && projectListEl.scrollLeft === menuPosition.left) return;
   closeFolderMenu();
 }, true);
 

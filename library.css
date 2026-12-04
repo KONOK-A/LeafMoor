@@ -108,6 +108,9 @@ main > .collection-heading::after {
   position: static; opacity: 1; pointer-events: auto; width: 36px; height: 36px;
   box-shadow: none; justify-content: center;
 }
+.reading-actions .ai-quick-write[data-ai-phase]:not([hidden]) {
+  display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 9px;
+}
 .brand {
   display: flex; gap: 11px; align-items: center; width: fit-content; padding-left: 5px;
   color: var(--ink); font-size: 25px; font-weight: 800; letter-spacing: -.85px; text-decoration: none;
@@ -488,16 +491,29 @@ select:hover { border-color: var(--card-line); }
 .restore-tab-pack { flex: none; }
 .edit svg, .delete svg { width: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
 
-/* 封面操作在同一高度出现，不移动正文。删除与编辑不共用原先的点击位置。 */
+/* 右侧的 AI 操作始终贴齐封面边缘。按钮间的空隙仍可点击封面。 */
+.card-tools {
+  position: absolute; top: 10px; right: 10px; z-index: 5;
+  display: grid; grid-auto-flow: column; gap: 6px; justify-items: end;
+  pointer-events: none;
+}
 .card :is(.edit, .delete), .card .ai-quick-write:not([hidden]) {
-  position: absolute; top: 10px; z-index: 5; display: grid; place-items: center;
+  position: static; display: grid; place-items: center;
   width: 30px; height: 30px; padding: 0; border: 1px solid var(--hairline); border-radius: 9px;
   background: var(--card); color: var(--field-text); box-shadow: var(--shadow-sm);
 }
-.card .edit { right: 10px; }
-.card .ai-quick-write { right: 46px; }
-.card .delete { right: 46px; }
-.card:has(.ai-quick-write:not([hidden])) .delete { right: 82px; }
+:where(.card-tools) > button { pointer-events: auto; }
+.card-tools .delete { order: -1; }
+.card .ai-quick-write[data-ai-phase]:not([hidden]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  width: auto; max-width: 112px; padding: 0 10px 0 8px; border-radius: 15px;
+  box-shadow: 0 1px 3px rgb(25 19 12 / .12), 0 3px 12px rgb(25 19 12 / .10);
+}
+.card .ai-quick-write[data-ai-phase]:hover { background: var(--accent-soft); color: var(--accent-ink); }
+/* 给正在读书签留出整行，编辑和删除仅在其下方出现。 */
+.card.is-current .card-tools .ai-quick-write[data-ai-phase] { grid-area: 1 / 1 / 2 / 3; }
+.card.is-current .card-tools:has([data-ai-phase]) .edit { grid-area: 2 / 2; }
+.card.is-current .card-tools:has([data-ai-phase]) .delete { grid-area: 2 / 1; }
 .card :is(.edit, .ai-quick-write):hover { color: var(--field-text); background: var(--field-soft); }
 .card .delete:hover { background: var(--accent-soft); color: var(--accent-ink); }
 @media (hover: hover) and (pointer: fine) {
@@ -506,7 +522,7 @@ select:hover { border-color: var(--card-line); }
 }
 .card :is(.edit, .delete):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .edit svg, .delete svg, .card .ai-quick-write svg { width: 17px; height: 17px; stroke-width: 1.75; }
-.grid.selecting .card :is(.edit, .delete, .ai-quick-write) { display: none; }
+.grid.selecting .card-tools { display: none; }
 .ai-writing-activity { margin-bottom: 16px; }
 /* 已读时轻微淡化封面，保留标题可读性。 */
 .card.is-read .cover { opacity: .66; }

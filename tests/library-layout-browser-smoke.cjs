@@ -286,6 +286,14 @@ async function exercise({ context, worker, id }, site, language, theme) {
     return scrollY > 0 && !!document.querySelector(".folder-menu");
   });
   assert.ok(pendingScroll, "a queued scroll must not dismiss a newly opened menu");
+  // 上一帧的 resize 也可能晚到，只有真正改变尺寸才收起菜单。
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  assert.ok(await page.locator(".folder-menu").isVisible(), "a queued resize at the same dimensions keeps the menu open");
+  await page.setViewportSize({ width: 1910, height: 820 });
+  await page.locator(".folder-menu").waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1920, height: 820 });
+  await page.evaluate(() => document.querySelector('.project-row[data-project="p1"] .project-more').click());
+  await page.locator(".folder-menu").waitFor();
   await page.evaluate(() => scrollTo(0, 240));
   await page.locator(".folder-menu").waitFor({ state: "detached" });
 

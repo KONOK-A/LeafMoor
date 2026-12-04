@@ -738,6 +738,7 @@ async function mergeSavedPage(existing, metadata, { incognito, explicit = false,
   }
   const moved = explicit && (existing.projectId || null) !== target;
   if (moved) existing.projectId = target;
+  if (explicit) globalThis.LeafMoorWriting?.clearProjectMove?.(existing);
   const changedInput = updatedText || existing.title !== title || existing.description !== description;
   if (changedInput) existing.originalMetadataRevision = (existing.originalMetadataRevision || 0) + 1;
   if (explicit || changedInput) {
@@ -861,6 +862,7 @@ async function saveAllTabsInWindow(source = "shortcut", windowId, { aiOnly = fal
         source,
         notifySource: activeTab,
         projectId: remembered.id,
+        aiIntent: remembered.id ? "write-only" : "organize",
         generation
       });
     }
@@ -1005,7 +1007,7 @@ function getBatchPicker(batchId, sender) {
     }
     const savedCount = savedUrls.size;
     const aiOffer = await LeafMoorAISave.pickerOffer(batch, sender, savedUrls);
-    if (pendingChanged || aiOffer.ai) await savePendingBatches(batches);
+    if (pendingChanged || batch.singleSave || batch.allowAI || batch.aiOnly) await savePendingBatches(batches);
     const folders = [
       { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
       ...projects.map(({ id, name }) => ({ id, name, count: counts.get(id) || 0 }))
@@ -1049,7 +1051,7 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
     if (!aiSelection || aiSelection.staleApproval) return aiSelection;
     let chosen = null;
     let explicit = false;
-    if (mode !== "ai") {
+    if (mode !== "ai" && mode !== "plain") {
       if (projectId !== null && typeof projectId !== "string") return null;
       chosen = (await resolveProject(projectId)).id;
       explicit = !projectId || !!chosen;
@@ -1062,9 +1064,9 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
   });
   if (!claimed) return pickerUnavailable();
   if (claimed.staleApproval) {
-    return { ok: false, error: (await usesEnglish())
-      ? "The AI configuration changed. Start the AI save again, or save without AI."
-      : "AI 配置已变更。请重新发起 AI 收藏，或使用普通收藏。" };
+    return { ok: false, code: "AI_CONFIG_CHANGED", error: (await usesEnglish())
+      ? "The AI settings changed. Review the updated plan before saving."
+      : "AI 设置已变化，请查看更新后的方案再确认。" };
   }
   onAccepted({ ok: true, tabCount: claimed.tabs.length });
   return runBatchSave(claimed);

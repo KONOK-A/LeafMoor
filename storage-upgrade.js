@@ -7,9 +7,9 @@
     "Items", "Projects", "Order", "Covers", "Settings", "ReadingPositions", "CollectionGeneration",
     "ActiveProject", "LastProjectId", "CurrentItem", "Filter", "FilterChosen", "OnboardingSeen",
     "PanelProjectScrollLeft", "CleanupV165", "RecentItems", "Diag", "PanelDiag", "LocateDiag",
-    "AIRevision", "AIJobs", "AIJobBatches", "AIQuickWriteApprovals", "DeepVideoJob", "DeepNeedsPrune", "RefreshBatch"
+    "AIRevision", "AIJobs", "AIJobBatches", "AIQuickWriteApprovals", "DeepVideoJob", "DeepVideoJobs", "DeepNeedsPrune", "RefreshBatch"
   ];
-  const alarmSuffixes = ["AutoClean", "AIJobsRecovery", "DeepVideoRecovery", "RefreshRecovery"];
+  const alarmSuffixes = ["AutoClean", "AIJobsRecovery", "DeepVideoRecovery", "DeepVideoPrune", "RefreshRecovery"];
 
   async function identify(key, endings, matches) {
     for (const suffix of endings) {

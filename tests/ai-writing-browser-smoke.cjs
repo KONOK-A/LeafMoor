@@ -19,6 +19,8 @@ const manualProject = "Field Studies";
 const originalDescription = "A saved publisher description.";
 const historicalDescription = "Engineering teams measure service availability, compare operation logs after outages, and validate their recovery procedures against documented targets.";
 const fixtures = {
+  smartFirst: { title: "Engineering: Joint reliability checks", description: historicalDescription },
+  smartRetry: { title: "Engineering: Joint release tests", description: historicalDescription },
   defaultOff: { title: "Service health during rollout", description: historicalDescription },
   connectedOff: { title: "Service health with an active provider", description: historicalDescription },
   noCandidates: { title: "Measuring availability after rollout" },
@@ -196,6 +198,9 @@ async function startModel() {
       assert.doesNotMatch(JSON.stringify(payload), new RegExp(`${privateCanary}|${hiddenCanary}|fictional-browser-login|${modelKey}|https?://`, "i"));
       const instructions = input.messages[0].content;
       requests.push({ key: sample ? "sample" : key, payload, instructions });
+      if (key === "smartRetry" && requests.filter(entry => entry.key === key).length === 1) {
+        return response.writeHead(429).end();
+      }
       await held.get(key);
       const writingOnly = instructions.startsWith("Write a bookmark ");
       // Returning both fields also covers providers that ignore a request for only one field.
@@ -387,15 +392,20 @@ async function smoke({ context, worker, id }, articles, model) {
     operation: "update", ids: [combined.id], patch: { title: newerTitle }
   })).ok, true);
   await writingAction("restore", "title").click();
-  const restoreStatus = await eventually("stale restore feedback", () => library.locator(".lod-writing-status").innerText());
-  assert.match(restoreStatus, /reopen|重新打开/i);
+  assert.equal(await editorField("title").inputValue(), fixtures.combined.title);
+  assert.equal((await item("combined")).title, newerTitle);
+  await library.locator(".lod-ok").click();
+  await eventually("stale restore feedback", async () =>
+    /reopen|重新打开/i.test(await library.locator(".lod-writing-status").innerText()));
   assert.equal((await item("combined")).title, newerTitle);
   await library.locator(".lod-cancel").click();
   await edit(combined.id);
   await writingAction("compare").click();
   await writingAction("restore", "title").click();
+  await library.locator(".lod-ok").click();
   await eventually("restored original title", async () => (await item("combined")).title === fixtures.combined.title);
   assert.equal((await item("combined")).description, draft("combined").description);
+  await edit(combined.id);
   await editorField("title").fill("Handwritten release monitoring title");
   await library.locator(".lod-ok").click();
   await eventually("saved manually edited title", async () => (await item("combined")).titleEdited === true);
@@ -439,17 +449,21 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.equal(seen("manualPreview").length, 1);
   assert.deepEqual(seen("manualPreview")[0].candidates, []);
   await writingAction("adopt", "title").click();
-  await eventually("adopted only the generated title", async () => (await item("manualPreview")).title === draft("manualPreview").title);
+  assert.equal(await editorField("title").inputValue(), draft("manualPreview").title);
+  assert.equal((await item("manualPreview")).title, fixtures.manualPreview.title);
   assert.equal((await item("manualPreview")).description, historicalDescription);
   await stopWorker(context, library, worker);
   await writingAction("adopt", "description").click();
-  await eventually("adopted the generated summary separately", async () => (await item("manualPreview")).description === draft("manualPreview").description);
+  assert.equal((await item("manualPreview")).description, historicalDescription);
+  await library.locator(".lod-ok").click();
+  await eventually("saved the adopted title and summary together", async () =>
+    (await item("manualPreview")).title === draft("manualPreview").title &&
+    (await item("manualPreview")).description === draft("manualPreview").description);
   const activeWorker = await eventually("restarted MV3 worker", () => context.serviceWorkers().find((candidate) => candidate.url() === worker.url()));
   assert.equal((await item("manualPreview")).projectId, null);
   assert.equal(seen("manualPreview").length, 1);
-  assert.deepEqual((await review(manual.id)).jobs, []);
-  await library.locator(".lod-cancel").click();
-  console.log("PASS writing-only for an explicit project or Inbox and immediate editor drafting with separate adoption across an MV3 restart");
+  assert.ok((await review(manual.id)).jobs.some(job => job.source === "editor" && job.canUndoWriting));
+  console.log("PASS writing-only for an explicit project or Inbox and staged editor adoption across an MV3 restart");
 
   // These old bookmarks have neither an article title nor a usable saved description.
   const sparseKeys = ["sparsePublic", "sparsePrivate"];
@@ -489,12 +503,12 @@ async function smoke({ context, worker, id }, articles, model) {
     assert.equal(attempts()[0].cookie, undefined);
     assert.ok(seen(key)[0].page.body.includes(key === "sparsePublic" ? bodyMarker(key) : pastedMarker));
     assert.equal((await item(key)).title, fixtures[key].title);
-    await writingAction("adopt", "title").click();
-    await eventually("old bookmark title was saved", async () => (await item(key)).title === draft(key).title);
-    await writingAction("adopt", "description").click();
-    await eventually("old bookmark summary was saved", async () => (await item(key)).description === draft(key).description);
+    await writingAction("adopt-all").click();
+    assert.equal((await item(key)).title, fixtures[key].title);
+    await library.locator(".lod-ok").click();
+    await eventually("old bookmark title and summary were saved", async () =>
+      (await item(key)).title === draft(key).title && (await item(key)).description === draft(key).description);
     assert.equal((await item(key)).projectId, manualId);
-    await library.locator(".lod-cancel").click();
   }
   assert.ok(!JSON.stringify(await store()).includes(pastedMarker));
   assert.equal((await currentConfig()).autoWrite, false);
@@ -554,7 +568,101 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.deepEqual(model.errors, []);
   assert.equal(seen("sample").length, 1);
   assert.equal(seen("connectedOff").length, 0);
+  await smokeCombinedRetry({ open, origin, configureAI, saveFixture, item, seen, review, waitJob, engineeringId });
+  assert.deepEqual(model.errors, []);
   assert.doesNotMatch(JSON.stringify(await store()), new RegExp(`${privateCanary}|${hiddenCanary}|fictional-browser-login|${modelKey}|ARTICLE-BODY-`, "i"));
+}
+
+async function smokeCombinedRetry({ open, origin, configureAI, saveFixture, item, seen, review, waitJob, engineeringId }) {
+  assert.equal((await configureAI({ enabled: true, autoOnSave: false, autoApply: true, bodyMode: "all" })).ok, true);
+  const first = await saveFixture("smartFirst");
+  const failed = await saveFixture("smartRetry");
+  const library = await open(origin + "/library.html");
+  const find = selector => library.locator(selector);
+  const choose = id => find(`.card[data-id="${id}"] .select-badge`).click();
+  await find("#searchInput").fill("Engineering: Joint");
+  await find(`.card[data-id="${first.id}"]`).waitFor();
+  await find("#selectMode").click();
+  await choose(first.id);
+
+  // Delay only the reply. Changing to another page with the same count must invalidate the old confirmation.
+  await library.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (...args) => {
+      const reply = await original(...args);
+      if (args[0]?.type === "AI_PREVIEW_QUICK_WRITE") {
+        chrome.runtime.sendMessage = original;
+        await new Promise(resolve => { globalThis.releaseOldPreview = resolve; });
+      }
+      return reply;
+    };
+  });
+  await find("#bulkAIWrite").click();
+  await library.waitForFunction(() => !!globalThis.releaseOldPreview);
+  await choose(first.id);
+  await choose(failed.id);
+  await library.evaluate(() => releaseOldPreview());
+  await eventually("old selection dismissed", () => find("#bulkAIWrite").isEnabled());
+  assert.equal(await find(".lod-root:not([hidden])").count(), 0);
+  assert.equal(seen("smartFirst").length + seen("smartRetry").length, 0);
+
+  await choose(first.id);
+  await find("#bulkAIWrite").click();
+  await find('.ai-bulk-modes input[value="smart"]:checked').waitFor();
+  await find(".lod-ok").click();
+  const written = await waitJob("smartFirst", job => job.status === "applied");
+  await waitJob("smartRetry", job => job.status === "failed");
+  assert.equal((await item("smartFirst")).projectId, engineeringId);
+  assert.equal((await item("smartFirst")).title, draft("smartFirst").title);
+  assert.deepEqual(new Set(written.undoFields), new Set(["title", "description", "projectId"]));
+  assert.equal(seen("smartFirst").length, 1);
+  assert.equal(seen("smartRetry").length, 1);
+  const failedCard = find(`.card[data-id="${failed.id}"]`);
+  const badge = failedCard.locator('.ai-quick-write[data-ai-phase="failed"]');
+  await badge.locator(".ai-card-feedback").waitFor();
+  await badge.scrollIntoViewIfNeeded();
+  await library.mouse.move(0, 0);
+  const resting = await badge.boundingBox();
+  await badge.hover();
+  assert.deepEqual(await badge.boundingBox(), resting, "retry stays put when edit and delete appear");
+  assert.ok(await badge.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const label = button.querySelector(".ai-card-feedback").getBoundingClientRect();
+    const target = document.elementFromPoint(label.x + label.width / 2, label.y + label.height / 2);
+    // The reading bookmark reserves the left edge, so its secondary controls sit below the badge.
+    const others = [...button.closest(".card").querySelectorAll(".edit,.delete")];
+    return target?.closest("button") === button && others.length === 2 && others.every(el => {
+      const rect = el.getBoundingClientRect();
+      const separate = rect.right < bounds.left || rect.top > bounds.bottom;
+      return separate && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest("button") === el;
+    });
+  }), "the retry label and icon share one unobstructed button");
+  await find("#openAIReview").click();
+  await find("#aiReviewPending").click();
+  await find(`[data-ai-focus="${written.batchId}-retry"]`).click();
+  await find(".ai-bulk-budget").waitFor();
+  assert.match(await find(".ai-bulk-budget").innerText(), /up to 1 model request|最多调用模型\s*1\s*次/i);
+  assert.equal(seen("smartRetry").length, 1);
+  await find(".lod-ok").click();
+  await waitJob("smartRetry", job => job.status === "applied");
+  assert.equal(seen("smartFirst").length, 1);
+  assert.equal(seen("smartRetry").length, 2);
+
+  // A field-level undo must leave the other field and the project in place.
+  await find("#aiReviewHistory").click();
+  const section = find(`[data-ai-batch="${written.batchId}"]`);
+  const group = section.locator(":scope > details");
+  if (!await group.evaluate(el => el.open)) await group.locator(":scope > summary").click();
+  const fields = section.locator(`[data-disclosure="${written.id}-fields"]`);
+  await fields.locator("summary").click();
+  await fields.locator(`[data-ai-focus="${written.id}-undo-title"]`).click();
+  await eventually("restore only the original title", async () => (await item("smartFirst")).title === first.title);
+  assert.equal((await item("smartFirst")).description, draft("smartFirst").description);
+  assert.equal((await item("smartFirst")).projectId, engineeringId);
+  const remaining = (await review(first.id)).jobs.find(job => job.id === written.id);
+  assert.deepEqual(new Set(remaining.undoFields), new Set(["description", "projectId"]));
+  await library.close();
+  console.log("PASS changed selection, combined smart request, selective batch retry, and independent title undo");
 }
 
 async function smokeQuickWriting({ open, origin, panel, articles, model, saveFixture, item, seen, engineeringId, manualId }) {
@@ -626,7 +734,11 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   assert.equal(await firstCard.locator(".ai-card-actions, .ai-undo-write, .ai-writing-badge").count(), 0);
   const firstAction = firstCard.locator(".ai-quick-write");
   await library.mouse.move(0, 0);
-  assert.equal(await firstAction.evaluate((element) => getComputedStyle(element).position), "absolute");
+  assert.ok(await firstAction.evaluate(button => {
+    const card = button.closest(".card").getBoundingClientRect();
+    const bounds = button.getBoundingClientRect();
+    return Math.abs(card.right - bounds.right - 11) <= 1 && Math.abs(bounds.top - card.top - 11) <= 1;
+  }), "the AI action is anchored to the top right of the cover");
   if (await firstAction.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
     assert.equal(await firstAction.evaluate((element) => getComputedStyle(element).opacity), "0");
     await firstCard.locator(".edit").press("Tab");
@@ -647,7 +759,8 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await quickWrite(panel, articleCard, "quickPanel", manualId);
   const newerTitle = "My reviewed title after AI writing";
   await editFields(library, firstCard, { title: newerTitle });
-  await library.locator("#openAIWriting").click();
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewHistory").click();
   await library.locator(`#aiReviewDialog [data-ai-focus="${rewritten.id}-undo-writing"]`).click();
   await waitFields("defaultOff", { title: newerTitle, description: draft("defaultOff").description, projectId: engineeringId });
   await library.locator("#closeAIReview").click();
@@ -671,17 +784,19 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   assert.equal(await articleCard.locator("input.ai-overwrite-handwritten").count(), 0);
   const singleBefore = seen("quickPanel").length;
   const openOverride = async () => {
-    await articleCard.hover();
-    await articleCard.locator(".ai-quick-write").click();
-    await editor(panel).waitFor();
-    const allow = editor(panel).locator('input[data-field="overwriteHandwritten"], input.ai-overwrite-handwritten');
+    await panel.bringToFront();
+    await articleCard.locator(".open-item").click({ button: "right" });
+    await panel.locator(".folder-menu").getByRole("menuitem", { name: /AI actions|AI 操作/ }).click();
+    const menu = panel.locator(".ai-quick-menu");
+    await menu.waitFor();
+    const allow = menu.getByRole("checkbox");
     assert.equal(await allow.isChecked(), false);
     return allow;
   };
   const cardOverride = await openOverride();
   await cardOverride.check();
   assert.equal(seen("quickPanel").length, singleBefore);
-  await editor(panel).locator(".lod-ok").click();
+  await panel.locator(".ai-quick-menu").getByRole("button", { name: /Draft title and summary only|仅拟写标题和摘要/ }).click();
   await waitFields("quickPanel", draft("quickPanel"));
   assert.equal(await editor(panel).isVisible(), false);
   assert.equal(seen("quickPanel").length, singleBefore + 1);
@@ -691,8 +806,9 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await waitFields("quickPanel", { ...manuscript, titleEdited: true, descriptionEdited: true, projectId: manualId });
   assert.equal((await item("quickPanel")).aiWriting.title.original, fixtures.quickPanel.title);
   await openOverride();
-  await editor(panel).locator(".lod-cancel").click();
-  console.log("PASS the side-panel checkbox opts in for one write and undo restores the latest handwritten revision after reload");
+  await panel.keyboard.press("Escape");
+  assert.equal(await panel.locator(".ai-quick-menu").count(), 0);
+  console.log("PASS explicit overwrite in the side-panel AI menu and undo to the latest handwritten version after reload");
 
   await search("quickbatch");
   const manualTitle = fixtures.quickBatchTitle.manualTitle;
@@ -716,12 +832,12 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   const dialog = editor(library);
   await bulkWrite.click();
   await dialog.waitFor();
-  const requestCount = () => dialog.locator(".lod-message").innerText();
-  assert.match(await requestCount(), /up to 4 requests|最多\s*4\s*次请求/i);
+  const requestCount = () => dialog.locator(".ai-bulk-budget").innerText();
+  assert.match(await requestCount(), /up to 4 model requests|最多调用模型\s*4\s*次/i);
   const batchOverride = () => dialog.locator('input[data-field="overwriteHandwritten"]');
   assert.equal(await batchOverride().isChecked(), false);
   await batchOverride().check();
-  assert.match(await requestCount(), /up to 5 requests|最多\s*5\s*次请求/i);
+  assert.match(await requestCount(), /up to 5 model requests|最多调用模型\s*5\s*次/i);
   assert.equal(model.requests.length, before);
   await dialog.locator(".lod-cancel").click();
   await dialog.waitFor({ state: "hidden" });
@@ -730,7 +846,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await bulkWrite.click();
   await dialog.waitFor();
   assert.equal(await batchOverride().isChecked(), false);
-  assert.match(await requestCount(), /up to 4 requests|最多\s*4\s*次请求/i);
+  assert.match(await requestCount(), /up to 4 model requests|最多调用模型\s*4\s*次/i);
 
   const release = model.hold("quickBatchMove");
   const progress = () => library.locator("#aiWritingProgress");
@@ -738,7 +854,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   const reopen = async () => {
     await library.close();
     library = await open(`${origin}/library.html`);
-    await library.locator("#openAIWriting").waitFor();
+    await library.locator("#openAIReview").waitFor();
   };
   let running;
   try {
@@ -752,7 +868,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
     assert.ok(running.running > 0 && running.done < running.total, JSON.stringify(running));
     await progress().waitFor();
     assert.match(await progress().innerText(), new RegExp(`\\d+/${running.total}\\b`));
-    await library.locator("#openAIWriting").click();
+    await library.locator("#openAIReview").click();
     await history().waitFor();
     await library.locator("#closeAIReview").click();
   } finally {
@@ -795,8 +911,9 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await library.locator(".lon-primary").click();
   await waitFields("quickBatchMove", { projectId: manualId });
 
-  await library.locator("#openAIWriting").click();
+  await library.locator("#openAIReview").click();
   await history().waitFor();
+  await library.locator("#aiReviewPending").click();
   await history().locator(`[data-ai-focus="${sparseJob.id}-edit"]`).waitFor();
   await history().locator(`[data-ai-focus="${completed.id}-undo-writing"]`).click();
   await waitFields("quickBatchTitle", { title: manualTitle, description: saved.quickBatchTitle.description, projectId: engineeringId });
@@ -824,7 +941,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   assert.equal(await includeHandwritten.isChecked(), false);
   assert.equal(await confirmation.locator(".lod-ok").isDisabled(), true);
   await includeHandwritten.check();
-  assert.match(await confirmation.locator(".lod-message").innerText(), /up to 2 requests|最多\s*2\s*次请求/i);
+  assert.match(await confirmation.locator(".ai-bulk-budget").innerText(), /up to 2 model requests|最多调用模型\s*2\s*次/i);
   assert.equal(model.requests.length, batchBefore);
   const laterTitle = "A handwritten title saved during the request";
   const laterSummary = "A handwritten summary saved after the result appeared.";
@@ -842,7 +959,8 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await editFields(library, libraryCard("quickBatchProtected"), { description: laterSummary });
   await reopen();
   const overrideBatch = await latestBatch();
-  await library.locator("#openAIWriting").click();
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewHistory").click();
   await history().locator(`[data-ai-focus="${overrideBatch.id}-undo-writing"]`).click();
   await waitFields("quickBatchTitle", { title: laterTitle, description: logNotes, titleEdited: true, descriptionEdited: true });
   await waitFields("quickBatchProtected", { title: protectedFields.title, description: laterSummary, titleEdited: true, descriptionEdited: true });
@@ -1002,6 +1120,9 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   // A limited list applies only to the actual hostname of a saved post.
   await ai.reload();
   const limitBodySites = ai.locator("#aiLimitBodySites");
+  if (!await ai.locator("#aiAdvanced").evaluate(element => element.open)) {
+    await ai.locator("#aiAdvanced > summary").click();
+  }
   assert.equal(await limitBodySites.isChecked(), false);
   await limitBodySites.check();
   await ai.locator("#aiBodyDomains").fill("x.com");
@@ -1061,7 +1182,8 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
     const { jobs } = await review({ itemId: original.id });
     return jobs?.find(({ canUndoWriting }) => canUndoWriting);
   });
-  await library.locator("#openAIWriting").click();
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewHistory").click();
   await library.locator(`#aiReviewDialog [data-ai-focus="${xJob.id}-undo-writing"]`).click();
   await library.locator("#closeAIReview").click();
   await waitFields("xSaved", { title: original.title, description: original.description });
@@ -1075,7 +1197,7 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   await library.locator("#bulkAIWrite").click();
   const confirmation = library.locator(".lod-root");
   await eventually("a single batch confirmation lists three posts", async () =>
-    await confirmation.isVisible() && /up to 3 requests|最多\s*3\s*次请求/i.test(await confirmation.locator(".lod-message").innerText()));
+    await confirmation.isVisible() && /up to 3 model requests|最多调用模型\s*3\s*次/i.test(await confirmation.locator(".ai-bulk-budget").innerText()));
   assert.equal(count(), beforeBatch);
   assert.equal((await item("xAutoHistory")).xPost, undefined);
   await confirmation.locator(".lod-ok").click();
@@ -1083,12 +1205,14 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   for (const key of batch) {
     await waitFields(key, draft(key));
     assert.equal(seen(key).length, 1);
-    assert.deepEqual(seen(key)[0].candidates, []);
+    assert.ok(seen(key)[0].candidates.some(candidate => candidate.name === project),
+      "smart organization sends project choices in the same request for Inbox posts");
   }
   await verifySnapshot("xAutoHistory", "public");
   assert.ok(seen("xLocalHistory")[0].page.body.includes(xPosts.xLocalHistory.text));
   const { latestWritingBatch } = await review({ summaryOnly: true });
-  await library.locator("#openAIWriting").click();
+  await library.locator("#openAIReview").click();
+  await library.locator("#aiReviewHistory").click();
   await library.locator(`#aiReviewDialog [data-ai-focus="${latestWritingBatch.id}-undo-writing"]`).click();
   for (const [index, key] of batch.entries()) {
     const { title, description } = batchOriginals[index];
