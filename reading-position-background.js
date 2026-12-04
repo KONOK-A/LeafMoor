@@ -1,7 +1,8 @@
-// 已收藏网页的“上次滚动位置”：按网址索引匹配，只保存 scrollY。
+// 正在读标记跟随实际标签页。滚动位置独立保存，关闭网页不会丢失进度。
 (function () {
   const localStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
   const ITEMS_KEY = "leafMoorItems";
+  const CURRENT_KEY = "leafMoorCurrentItem";
   const POSITIONS_KEY = "leafMoorReadingPositions";
   const SETTINGS_KEY = "leafMoorSettings";
   const GENERATION_KEY = "leafMoorCollectionGeneration";
@@ -10,28 +11,32 @@
   let itemIndex;
   let indexRequest;
 
-  function readingKey(url) {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
-      // 阅读位置只在同源文档间复用。
-      return `${parsed.origin} ${normalizeUrl(parsed.href)}`;
-    } catch {
-      return "";
-    }
+  function pageKey(url) {
+    return /^https?:\/\//i.test(url || "") ? normalizeUrl(url) : "";
+  }
+
+  function readingKey(url, page = pageKey(url)) {
+    // 阅读位置只在同源文档间复用。正在读标记则与收藏去重一样，允许同一视频的不同域名。
+    try { return page ? `${new URL(url).origin} ${page}` : ""; }
+    catch { return ""; }
   }
 
   function buildIndex(items, previous) {
     const byId = new Map();
     const byUrl = new Map();
+    const byPage = new Map();
     for (const item of items || []) {
       if (!item?.id || item.kind === "tabs") continue;
-      const cached = previous?.byId.get(item.id);
-      const entry = cached && cached.url === item.url ? cached : { url: item.url, key: readingKey(item.url) };
+      let entry = previous?.byId.get(item.id);
+      if (!entry || entry.url !== item.url) {
+        const page = pageKey(item.url);
+        entry = { url: item.url, page, key: readingKey(item.url, page) };
+      }
+      if (entry.page && !byPage.has(entry.page)) byPage.set(entry.page, item.id);
       byId.set(item.id, entry);
       if (entry.key && !byUrl.has(entry.key)) byUrl.set(entry.key, item.id);
     }
-    return { byId, byUrl };
+    return { byId, byUrl, byPage };
   }
 
   async function getIndex() {
@@ -40,6 +45,37 @@
       .then((stored) => itemIndex ??= buildIndex(stored[ITEMS_KEY]))
       .finally(() => { indexRequest = null; });
     return indexRequest;
+  }
+
+  // 全屏会切走原网页的焦点。只要同一篇仍有标签打开就保留，最后一个关闭才清除。
+  // 串行处理激活、跳转和关闭，避免较慢的旧查询清掉刚切换的文章。
+  let readingTab;
+  function syncReading(visit = null, changed = null) {
+    queueItemWrite(async () => {
+      const current = (await localStore.get(CURRENT_KEY))[CURRENT_KEY] || null;
+      const tab = await visit;
+      const page = pageKey(tab?.url);
+      if (!current && !page) return;
+      const index = await getIndex();
+      const next = index.byPage.get(page);
+      if (next) {
+        readingTab = { id: tab.id, page };
+        if (current !== next) await localStore.set({ [CURRENT_KEY]: next });
+        return;
+      }
+      if (!current) return;
+      const expected = index.byId.get(current)?.page;
+      // 已知匹配标签仍在，其他后台标签的变化不必遍历所有窗口。
+      if (changed != null && readingTab && readingTab.page === expected && readingTab.id !== changed) return;
+      const match = expected && (await chrome.tabs.query({})).find(open => pageKey(open.url) === expected);
+      readingTab = match ? { id: match.id, page: expected } : null;
+      if (!match) await localStore.set({ [CURRENT_KEY]: null });
+    }).catch(() => {}); // 窗口可能已关闭，下次标签变化时重新核对。
+  }
+
+  function followWindow(scope) {
+    const active = chrome.tabs.query({ active: true, ...scope }).then(tabs => tabs[0]).catch(() => null);
+    syncReading(active);
   }
 
   async function bindTab(tabId, state) {
@@ -126,6 +162,7 @@
   }
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (typeof changeInfo.url === "string") syncReading(tab?.active ? tab : null, tabId);
     if (changeInfo.status === "loading") {
       // 重新加载同一个 URL 也会创建新的文档。
       tabStates.set(tabId, {});
@@ -135,11 +172,25 @@
   });
   chrome.tabs.onActivated.addListener(async ({ tabId }) => {
     const previous = tabStates.get(tabId);
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const request = chrome.tabs.get(tabId).catch(() => null);
+    syncReading(request);
+    const tab = await request;
     if (tabStates.get(tabId) === previous) observeTab(tab);
   });
-  chrome.tabs.onRemoved?.addListener((tabId) => tabStates.delete(tabId));
-  chrome.tabs.onReplaced?.addListener((_newTabId, oldTabId) => tabStates.delete(oldTabId));
+  chrome.tabs.onRemoved?.addListener(tabId => {
+    tabStates.delete(tabId);
+    syncReading(null, tabId);
+  });
+  chrome.tabs.onReplaced?.addListener((newTabId, oldTabId) => {
+    tabStates.delete(oldTabId);
+    const replacement = chrome.tabs.get(newTabId).then(tab => tab?.active ? tab : null).catch(() => null);
+    syncReading(replacement, oldTabId);
+  });
+  chrome.windows?.onFocusChanged?.addListener(windowId => {
+    if (windowId >= 0) followWindow({ windowId });
+  });
+  chrome.runtime.onStartup?.addListener(() => followWindow({ lastFocusedWindow: true }));
+  chrome.runtime.onInstalled?.addListener(() => followWindow({ lastFocusedWindow: true }));
 
   chrome.storage.onChanged.addListener((changes, area) => {
     const change = changes[ITEMS_KEY];
@@ -163,12 +214,15 @@
     for (const [id, state] of tabStates) {
       if (affected.has(state.key)) observeTab({ id, url: state.url }, true);
     }
+    if (affected.size && !needsActiveTabs) syncReading();
     if (needsActiveTabs) {
       chrome.tabs.query({ active: true }).then((tabs) => {
         for (const tab of tabs) {
           if (!tabStates.has(tab.id) && affected.has(readingKey(tab.url))) observeTab(tab);
         }
       }).catch(() => {});
+      // 刚收藏的当前网页也能成为正在读。其他窗口和后台刷新标签不抢占标记。
+      followWindow({ lastFocusedWindow: true });
     }
   });
 

@@ -81,13 +81,31 @@ async function checkEditorFocus(page, card) {
   }
 }
 
+async function exerciseStaleReading(context, worker, origin, item) {
+  // 模拟旧版退出时留下的 ID 和从侧栏打开的旧链接。没有对应原文标签。
+  const page = await context.newPage();
+  await worker.evaluate(id => chrome.storage.local.set({
+    leafMoorCurrentItem: id, leafMoorReadingPositions: { [id]: 735 }
+  }), item.id);
+  await page.goto(origin + "library.html?from=sidepanel&project=p0&filter=all&focus=" + item.id);
+  await page.locator(`.card[data-id="${item.id}"]`).waitFor();
+  assert.ok(await page.locator("#readingSpot").isHidden());
+  assert.equal(await page.locator(".card.is-current").count(), 0);
+  await eventually("clear the stale marker but preserve reading progress", () => worker.evaluate(async id => {
+    const saved = await chrome.storage.local.get(["leafMoorCurrentItem", "leafMoorReadingPositions"]);
+    return saved.leafMoorCurrentItem === null && saved.leafMoorReadingPositions[id] === 735;
+  }, item.id));
+  await page.close();
+}
+
 async function exerciseSingleInboxItem(page, worker, items) {
   const inbox = { ...items[0], id: "inbox-only", projectId: null, url: items[0].url + "/inbox" };
   await page.locator('.project-nav[data-project="unfiled"]').click();
   await page.locator('.nav-item[data-filter="unread"]').click();
-  await worker.evaluate(data => chrome.storage.local.set(data), {
-    leafMoorItems: [inbox, ...items], leafMoorCurrentItem: inbox.id
-  });
+  const source = await page.context().newPage();
+  await source.goto(inbox.url);
+  await worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems }), [inbox, ...items]);
+  await page.bringToFront();
   await page.locator('#readingSpot[data-id="inbox-only"]').waitFor();
   const cards = page.locator("#cardGrid .card:visible");
   assert.equal(await cards.count(), 1, "the only inbox bookmark stays in the list under the reading banner");
@@ -100,19 +118,27 @@ async function exerciseSingleInboxItem(page, worker, items) {
   assert.ok(await page.locator("#readingSpot").isHidden());
   await page.locator('.nav-item[data-filter="all"]').click();
   assert.equal(await cards.count(), 1);
-  await worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems, leafMoorCurrentItem: null }), items);
+  await source.close();
+  await page.locator("#readingSpot").waitFor({ state: "hidden" });
+  assert.ok(await cards.first().isVisible(), "closing the original keeps the bookmark");
+  await worker.evaluate(leafMoorItems => chrome.storage.local.set({ leafMoorItems }), items);
   await page.locator("#readingSpot").waitFor({ state: "hidden" });
   await page.locator('.project-nav[data-project="all"]').click();
 }
 
 async function exerciseReadingSpot(page, worker, items, language) {
-  const setCurrent = id => worker.evaluate(id => chrome.storage.local.set({ leafMoorCurrentItem: id }), id);
+  const context = page.context();
   const spot = page.locator("#readingSpot");
   const title = page.locator("#readingTitle");
   const currentCard = page.locator('.card[data-id="s2"]');
   const project = page.locator('.project-nav[data-project="p0"]');
   assert.ok(await spot.isHidden());
-  await setCurrent("s2");
+  const source = await context.newPage();
+  await source.goto(items[2].url);
+  await page.bringToFront();
+  // 上轮打开的原生侧栏可能跟随网页切到所属项目。显式回到本断言要检查的总览。
+  await page.locator('.project-nav[data-project="all"]').click();
+  await page.locator('.board-card[data-project="p0"]').waitFor();
   await spot.waitFor();
   assert.equal(await title.innerText(), items[2].title);
   assert.ok(await spot.locator(".reading-art").isHidden(), "overview uses the lake illustration");
@@ -175,11 +201,24 @@ async function exerciseReadingSpot(page, worker, items, language) {
   await project.click();
   await spot.waitFor();
 
-  await setCurrent("s4");
+  await source.bringToFront();
+  await source.goto(items[4].url);
+  await page.bringToFront();
   await eventually("switch the current page", async () => await title.innerText() === items[4].title);
   assert.ok(await currentCard.isVisible() && await spot.locator(".reading-art").isHidden());
-  await setCurrent(null);
+  const duplicate = await context.newPage();
+  await duplicate.goto(items[4].url + "?utm_source=second");
+  await page.bringToFront();
+  await source.close();
+  await page.reload();
+  await spot.waitFor();
+  assert.equal(await title.innerText(), items[4].title, "a duplicate in the background still counts");
+  await project.click();
+  await page.locator('.card.is-current[data-id="s4"]').waitFor();
+  await duplicate.evaluate(() => history.pushState({}, "", "/no-longer-reading"));
   await spot.waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".card.is-current").count(), 0);
+  await duplicate.close();
   assert.equal(await page.locator(".card:visible").count(), items.length);
   await page.locator('.project-nav[data-project="all"]').click();
 }
@@ -207,6 +246,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
   });
   const origin = "chrome-extension://" + id + "/";
   const existing = new Set(context.pages());
+  await exerciseStaleReading(context, worker, origin, items[6]);
   const page = await context.newPage();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(origin + "library.html");

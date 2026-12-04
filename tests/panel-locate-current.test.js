@@ -111,9 +111,8 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
   };
 
   const changeListeners = [];
-  // 大多数定位用例只在验证存储里的 CURRENT_ITEM_KEY，不模拟浏览器当前页。
-  // 这时 query 返回空数组，避免一个无关 URL 把预设的当前文章清掉。
-  let activeTab = initialTab;
+  const reading = store.leafMoorItems.find(item => item.id === store.leafMoorCurrentItem);
+  let activeTab = initialTab || (reading && { id: 1, windowId: 7, active: true, url: reading.url, title: reading.title });
   let activatedListener = null;
   let updatedListener = null;
   window.chrome = {
@@ -186,7 +185,7 @@ function boot({ store, dropSmooth = false, activeTab: initialTab = null, stickyB
 // 60 篇：多于第一批的 30 张，正在读那篇排在第 45 位（落在分批渲染的后面几批里）
 function bigStore(currentIndex, overrides = {}) {
   const items = Array.from({ length: 60 }, (_, i) =>
-    makeItem({ id: `a-${i}`, title: `第 ${i} 篇`, savedAt: now - i * 1000 })
+    makeItem({ id: `a-${i}`, url: `https://x.com/article/${i}`, title: `第 ${i} 篇`, savedAt: now - i * 1000 })
   );
   return {
     leafMoorItems: items,
@@ -244,6 +243,9 @@ function bigStore(currentIndex, overrides = {}) {
   await tick(1500);
   check("先定位在靠前那篇", envE.isHighlighted("a-2"));
   await envE.window.chrome.storage.local.set({ leafMoorCurrentItem: "a-50" });
+  await tick();
+  check("其他窗口的阅读标记不改变当前侧栏", envE.isHighlighted("a-2"));
+  envE.switchTab({ id: 2, url: "https://x.com/article/50" });
   await tick(1200);
   check("高亮换到了新那篇", envE.isHighlighted("a-50") && !envE.isHighlighted("a-2"));
   check("并且滚到了新那篇", envE.inView("a-50") === true, String(envE.inView("a-50")));
@@ -254,6 +256,10 @@ function bigStore(currentIndex, overrides = {}) {
   check("写入了定位诊断", !!diag && typeof diag.at === "number", JSON.stringify(diag));
   check("记下了找没找到那张卡", diag?.found === true, String(diag?.found));
   check("记下了滚完在不在视野里", diag?.inView === true, String(diag?.inView));
+
+  envE.switchTab({ id: 3, url: "chrome://newtab/" });
+  await tick();
+  check("切到浏览器内部页面清除旧高亮", !envE.isHighlighted("a-50"));
 
   // 用户开始滚动后，正在读的高亮保留，但早先排队的补滚不再夺回视野。
   const manual = boot({ store: bigStore(2) });

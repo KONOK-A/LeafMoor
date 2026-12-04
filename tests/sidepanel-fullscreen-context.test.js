@@ -25,7 +25,7 @@ const baseStore = () => ({
   leafMoorSettings: {}
 });
 
-function mount(url) {
+function mount(url, open = true) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => errors.push(String(error?.message || error)));
@@ -47,7 +47,8 @@ function mount(url) {
       onChanged: { addListener() {} }
     },
     tabs: {
-      query: async () => [{ id: 1, windowId: 7, active: true, url }],
+      query: async () => [{ id: 1, windowId: 7, active: true, url },
+        ...(open ? [{ id: 2, windowId: 7, url: "https://research.test/a?utm_source=test" }] : [])],
       getCurrent: async () => ({ id: 1, windowId: 7 }),
       update: async () => ({}),
       create: async () => ({})
@@ -56,6 +57,8 @@ function mount(url) {
     runtime: { getURL: (file) => `chrome-extension://leafmoor/${file}`, sendMessage: async () => ({}), onMessage: { addListener() {} } },
     sidePanel: { open: async () => true }
   };
+  window.eval(read("url-utils.js"));
+  window.eval(read("tab-navigation.js"));
   window.eval(read("i18n.js"));
   window.eval(read("dialog.js"));
   window.eval(read("picker-ui.js"));
@@ -74,6 +77,15 @@ async function waitForView(window, ready, message) {
 }
 
 (async () => {
+  for (const suffix of ["", "?from=sidepanel&project=p1&filter=unread&focus=reading"]) {
+    const stale = mount("chrome-extension://leafmoor/library.html" + suffix, false);
+    await waitForView(stale.window, () => stale.window.document.querySelector(".board-card, .card"), "等待收藏库");
+    const doc = stale.window.document;
+    assert.ok(doc.querySelector("#readingSpot").hidden, "closed pages must not show the reading banner");
+    assert.ok(!doc.querySelector(".card.is-current"), "a saved ID or focus parameter is not a live tab");
+    assert.deepEqual(stale.scrolled, []);
+    stale.dom.window.close();
+  }
   const expanded = mount("chrome-extension://leafmoor/library.html?from=sidepanel&project=p1&filter=unread&focus=reading");
   await waitForView(expanded.window, () => expanded.scrolled.includes("reading"), "等待正在阅读的卡片定位超时");
   const { document } = expanded.window;

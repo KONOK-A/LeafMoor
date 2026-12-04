@@ -165,7 +165,6 @@ chrome.omnibox?.onInputEntered?.addListener((text, disposition) => {
       const stored = await workerStore.get(STORAGE_KEY);
       const item = (stored[STORAGE_KEY] || []).find((entry) => entry.kind !== "tabs" && normalizeUrl(entry.url) === normalizeUrl(value));
       if (item && isWebUrl(item.url)) {
-        await workerStore.set({ [CURRENT_ITEM_KEY]: item.id });
         await openFromOmnibox(item.url, disposition);
         return;
       }

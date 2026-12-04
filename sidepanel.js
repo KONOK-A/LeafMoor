@@ -6,8 +6,6 @@ const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 const PROJECT_SCROLL_KEY = "leafMoorPanelProjectScrollLeft";
 const SETTINGS_KEY = "leafMoorSettings";
 const tr = (key, vars) => window.LeafMoorI18n?.t(key, vars) || key;
-// 与全屏界面共享的「当前正在读哪篇」标记（详见 library.js 的注释）。
-const CURRENT_ITEM_KEY = "leafMoorCurrentItem";
 // 与全屏界面共享的「当前筛到哪一档」（全部 / 未读 / 已读）：一边切，另一边跟着切。
 const FILTER_KEY = "leafMoorFilter";
 const FILTER_CHOSEN_KEY = "leafMoorFilterChosen";
@@ -68,7 +66,7 @@ const itemMap = new Map();
 const itemCardContent = new WeakMap();
 const searchableContent = new WeakMap();
 let highlightedArticle = null;
-let currentItemId = null;     // 当前正在读的文章 id（与全屏界面共享，用于高亮 + 滚动定位）
+let currentItemId = null;     // 侧栏只跟随本窗口的当前标签。
 // 收藏一多（几百上千条），一次性把卡片全画出来会把主线程占住好几秒——
 // 界面在这期间是一点不动的白屏。所以分批画：先快速画出第一屏，
 // 剩下的排在浏览器空闲时继续。（放在文件靠前的位置：init() 会立刻用到它们）
@@ -360,7 +358,7 @@ async function init() {
   // 封面（COVERS_KEY）故意不在这批里：它可能比整个列表还大，
   // 排在首屏之后单独读，列表才能最快出来。
   const storedPromise = panelStore
-    .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, CURRENT_ITEM_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
+    .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
     .catch((error) => ({ __leafMoorLoadError: String(error?.message || error || "读取失败") }));
 
   // ② 读「秒开缓存」并立刻画第一屏：上一回的列表快照就在本页 localStorage 里，
@@ -411,7 +409,6 @@ async function init() {
   activeProject = normalizeProject(stored[ACTIVE_PROJECT_KEY]);
   const scrollLeft = stored[PROJECT_SCROLL_KEY];
   savedProjectScrollLeft = Number.isFinite(scrollLeft) && scrollLeft >= 0 ? scrollLeft : null;
-  currentItemId = stored[CURRENT_ITEM_KEY] || null;
   autoMarkRead = (stored[SETTINGS_KEY] || {}).autoMarkRead !== false;
   sortMode = (stored[SETTINGS_KEY] || {}).defaultSort || "newest";
   orders = stored[ORDER_KEY] || {};
@@ -430,8 +427,6 @@ async function init() {
   loadCovers();
   sidePanelReady = true;
   void refreshAIWritingSummary();
-  // 如果这次打开是因为在别处点开了一篇，直接把那篇滚到可视区域里。
-  applyCurrentAndLocate();
   // 顶部「当前网页」那一栏不再拖住打开流程：它要唤醒后台抓页面信息，
   // 冷启动可能几秒，让它在后台自己补，列表早就画完了。
   loadCurrentPage();
@@ -473,13 +468,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[ORDER_KEY]) {
     orders = changes[ORDER_KEY].newValue || {};
     render();
-  }
-  if (area === "local" && changes[CURRENT_ITEM_KEY]) {
-    const next = changes[CURRENT_ITEM_KEY].newValue || null;
-    if (next !== currentItemId) {
-      currentItemId = next;
-      applyCurrentAndLocate();
-    }
   }
   if (area === "local" && changes[FILTER_KEY]) {
     // 全屏那边切了筛选 → 这边跟着切（反过来同理）。自己写的值不会变，被这个判断挡掉。
@@ -805,6 +793,9 @@ async function loadCurrentPage({ tabId, activated = false } = {}) {
     if (generation < loadGeneration) return;
     loadGeneration = generation;
     currentPreview = null;
+    currentItemId = null;
+    cancelCurrentLocate();
+    syncCurrentHighlight();
     resetCurrentPage();
     document.querySelector("#currentTitle").textContent = error.message;
   }
@@ -842,7 +833,7 @@ function resetCurrentPage() {
   resetCurrentThumb();
 }
 
-// 当前页按钮始终绑定实际网址匹配的收藏。全屏同步过来的高亮 ID 可能属于另一篇。
+// 当前页按钮始终绑定实际网址匹配的收藏。
 function syncSaveButtonState(saved, awaitingStorage = false) {
   if (currentSavedItem?.id !== saved?.id) currentProjectPicker?.close();
   currentSavedItem = saved || null;
@@ -951,13 +942,11 @@ function syncCurrentTabItem(url, { followProject = true } = {}) {
     ? items.find((item) => !isTabPack(item) && normalize(item.url) === normalized)
     : null;
   const nextId = matched?.id || null;
-  const previousId = currentItemId;
   currentItemId = nextId;
   syncSaveButtonState(matched);
   setCurrentAIItem(matched && !archivedProjectIds.has(matched.projectId) ? nextId : null);
 
   if (matched) {
-    if (previousId !== nextId) panelStore.set({ [CURRENT_ITEM_KEY]: nextId }).catch(() => {});
     if (followProject) followCurrentProject(matched.projectId);
     // render() 之后由 applyCurrentAndLocate 负责高亮与定位；
     // 项目没变时则直接复用已经画好的卡片。
@@ -2103,8 +2092,6 @@ async function openItem(item) {
     status.textContent = tr("invalidItemUrl");
     return;
   }
-  // 记下「正在读这篇」——全屏界面据此高亮并滚动定位，两个视图保持一致。
-  panelStore.set({ [CURRENT_ITEM_KEY]: item.id });
   const openTab = await globalThis.LeafMoorTabs.findOpen(target);
   if (openTab && await globalThis.LeafMoorTabs.activate(openTab)) {
     if (autoMarkRead && item.status === "unread") await updateItem(item.id, { status: "reading" });

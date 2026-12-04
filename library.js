@@ -77,7 +77,8 @@ let menuTrigger = null;
 let menuPosition = null;
 let folderMenu = null;        // 项目的「更多 / 右键」菜单
 let folderDragId = null;      // 正在拖拽排序的项目 id（null = 当前没在拖）
-let currentItemId = null;     // 当前正在读的文章 id（来自 CURRENT_ITEM_KEY，两个视图共享）
+let currentItemId = null;
+let readingRevision = 0;
 let highlightedCard = null;
 // 从侧栏展开全屏时，等目标卡片真正分批渲染出来后再滚过去；普通打开首页不定位。
 let initialLocateItemId = null;
@@ -353,6 +354,7 @@ function takeSettingsReturnView() {
 async function init() {
   await window.LeafMoorI18n?.getLanguage();
   window.LeafMoorI18n?.applyStatic();
+  const revision = readingRevision;
   const [result, activeTabs] = await Promise.all([
     libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
     chrome.tabs.query({ active: true, currentWindow: true })
@@ -370,7 +372,11 @@ async function init() {
     ? normalizeProject(launchParams.get("project") || result[ACTIVE_PROJECT_KEY])
     : "all";
   pageTitleMode = launchedFromSidepanel ? "section" : "home";
-  currentItemId = result[CURRENT_ITEM_KEY] || null;
+  // 旧版本会永久保留最后一次阅读的 ID。首屏只接受仍有实际标签的收藏，
+  // 查询期间若后台切换了当前文章，以更新的事件为准。
+  const saved = result[CURRENT_ITEM_KEY] && items.find(item => item.id === result[CURRENT_ITEM_KEY]);
+  const open = saved && !isTabPack(saved) && await globalThis.LeafMoorTabs.findOpen(saved.url, { committed: true });
+  if (revision === readingRevision) currentItemId = open ? saved.id : null;
   const userSettings = result[SETTINGS_KEY] || {};
   sort = userSettings.defaultSort || "newest";
   sortSelect.value = sort;
@@ -455,6 +461,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === "local" && changes[CURRENT_ITEM_KEY]) {
     finishReorder();
+    readingRevision++;
     currentItemId = changes[CURRENT_ITEM_KEY].newValue || null;
     collapsedReadingId = null;
     syncReadingSpot();
@@ -3155,9 +3162,6 @@ document.addEventListener("scroll", event => {
 async function openItem(item) {
   const target = safeTarget(item.url);
   if (!target) { showToast(tr("invalidUrlShort")); return; }
-
-  // 记下「正在读这篇」——侧栏据此高亮并滚动定位到它，两个视图保持一致。
-  libraryStore.set({ [CURRENT_ITEM_KEY]: item.id });
 
   const windowId = await resolveWindowId();
   const openTab = await globalThis.LeafMoorTabs.findOpen(target, { excludeTabId: libraryTabId });

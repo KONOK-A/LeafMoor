@@ -51,7 +51,7 @@ const chrome = {
   tabs: {
     query: async () => [activeTab],
     get: async () => activeTab,
-    update: async (...args) => { const info = args.length === 1 ? args[0] : args[1]; updated.push(info); return { ...activeTab, ...info }; },
+    update: async (...args) => { const info = args.length === 1 ? args[0] : args[1]; updated.push(info); if (info.url) await visit(activeTab.id, info.url); return { ...activeTab, ...info }; },
     create: async (info) => { created.push(info); return { id: 2, ...info }; },
     onUpdated: { addListener(fn) { tabListeners.updated = fn; } },
     onRemoved: { addListener(fn) { tabListeners.removed = fn; } },
@@ -94,6 +94,7 @@ const sandbox = {
   importScripts() {}, URL, console, Date, Promise, JSON, Set, Map, RegExp, Object, Array, Math,
   String, Number, Boolean, Error, setTimeout, clearTimeout
 };
+const visit = require("./helpers/reading-tabs")(chrome.storage);
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(ROOT, "collection-storage.js"), "utf8"), sandbox, { filename: "collection-storage.js" });
 vm.runInContext(fs.readFileSync(path.join(ROOT, "ai-writing.js"), "utf8"), sandbox, { filename: "ai-writing.js" });

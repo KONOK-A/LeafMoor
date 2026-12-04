@@ -13,6 +13,7 @@ const store = {
 };
 const tab = { id: 7, active: true, windowId: 1, url: "https://example.com/article" };
 const listeners = { storage: [], runtime: [] };
+let tabs = [tab];
 const injected = [];
 const sent = [];
 const reads = [];
@@ -29,8 +30,10 @@ const chrome = {
     onChanged: { addListener(fn) { listeners.storage.push(fn); } }
   },
   tabs: {
-    get: async () => tab,
-    query: async () => [tab],
+    get: async id => tabs.find(t => t.id === id),
+    query: async () => tabs,
+    onRemoved: { addListener(fn) { listeners.removed = fn; } },
+    onReplaced: { addListener(fn) { listeners.replaced = fn; } },
     sendMessage: async (tabId, message, options) => { sent.push({ tabId, message, options }); },
     onUpdated: { addListener(fn) { listeners.updated = fn; } },
     onActivated: { addListener(fn) { listeners.activated = fn; } }
@@ -66,7 +69,8 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
   listeners.updated(unsaved.id, { status: "complete" }, unsaved);
   await tick();
   check("未收藏网页的 URL 与加载完成事件只建立一次轻量索引",
-    reads.length === 1 && reads[0].join() === "leafMoorItems", JSON.stringify(reads));
+    reads.filter(keys => keys.includes("leafMoorItems")).length === 1 &&
+    reads.length <= 2 && reads.flat().every(key => ["leafMoorItems", "leafMoorCurrentItem"].includes(key)), JSON.stringify(reads));
   check("未收藏网页不注入、不发送阅读位置", injected.length === 0 && sent.length === 0);
 
   listeners.updated(tab.id, { status: "complete" }, tab);
@@ -95,6 +99,50 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
   listeners.updated(tab.id, { status: "complete" }, tab);
   await tick();
   check("同一网址完整重载后重新绑定位置脚本", injected.length === 2);
+
+  check("实际查看收藏后记下当前文章", store.leafMoorCurrentItem === "a");
+  const other = { id: 9, windowId: 2, active: true, url: tab.url + "?utm_medium=copy" };
+  const library = { id: 10, active: true, url: "chrome-extension://leafmoor/library.html" };
+  tabs = [library, other];
+  listeners.activated({ tabId: library.id });
+  listeners.removed(tab.id);
+  await tick();
+  check("切回收藏库或关闭重复标签时保留另一窗口仍打开的同一篇", store.leafMoorCurrentItem === "a");
+  other.url += "#/different";
+  listeners.updated(other.id, { status: "loading", url: other.url }, other);
+  await tick();
+  check("最后一个匹配标签跳到其他页面即取消标记", store.leafMoorCurrentItem === null);
+  check("取消标记保留原阅读位置", store.leafMoorReadingPositions.a === 990);
+  tabs = [tab, library];
+  listeners.activated({ tabId: tab.id });
+  await tick();
+  check("重开原网页恢复标记", store.leafMoorCurrentItem === "a");
+  tabs = [library];
+  listeners.removed(tab.id);
+  await tick();
+  check("最后一个匹配标签关闭即取消标记", store.leafMoorCurrentItem === null);
+  store.leafMoorCurrentItem = "a";
+  listeners.activated({ tabId: library.id });
+  await tick();
+  check("切回收藏库会校正上次遗留的标记", store.leafMoorCurrentItem === null);
+
+  const background = { ...tab, id: 17, active: false };
+  tabs = [library, background];
+  listeners.updated(background.id, { url: background.url }, background);
+  await tick();
+  check("只在后台打开的收藏不抢占正在读", store.leafMoorCurrentItem === null);
+  listeners.activated({ tabId: background.id });
+  await tick();
+  const replacement = { ...background, id: 18 };
+  tabs = [library, replacement];
+  listeners.replaced(replacement.id, background.id);
+  await tick();
+  check("浏览器替换标签但网址不变时保留标记", store.leafMoorCurrentItem === "a");
+  replacement.pendingUrl = replacement.url;
+  replacement.url = "https://example.com/unrelated";
+  listeners.updated(replacement.id, { url: replacement.url }, replacement);
+  await tick();
+  check("待跳转地址不能冒充已经打开的收藏", store.leafMoorCurrentItem === null);
 
   const oldItems = store.leafMoorItems;
   store.leafMoorItems = [];

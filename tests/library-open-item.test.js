@@ -86,9 +86,10 @@ window.chrome = {
     update: (id, options) => {
       updatedTabs.push({ id, ...options });
       if (reusableTab?.id === id) return Promise.reject(new Error("Tab is closed"));
+      if (options.url) visit(id, options.url);
       return Promise.resolve({ id });
     },
-    create: (options) => { createdTabs.push(options); return Promise.resolve({ id: 9 }); }
+    create: (options) => { createdTabs.push(options); visit(9, options.url); return Promise.resolve({ id: 9 }); }
   },
   windows: { getCurrent: () => Promise.resolve({ id: 7 }) },
   sidePanel: {
@@ -142,6 +143,7 @@ const resetLogs = () => {
   pingCalls.length = 0;
 };
 
+const visit = require("./helpers/reading-tabs")(window.chrome.storage);
 window.eval(i18nSource);
 window.eval(tabNavigationSource);
 require('./helpers/item-mutation')(window);
@@ -263,8 +265,8 @@ window.eval(librarySource);
   check("点开某篇后共享标记已写入（这里停在 i2）", store.leafMoorCurrentItem === "i2", store.leafMoorCurrentItem);
   check("当前高亮的卡片就是 i2", document.querySelector('.card[data-id="i2"]').classList.contains("is-current"));
   check("其它卡片没有高亮", !document.querySelector('.card[data-id="i1"]').classList.contains("is-current"));
-  // 模拟在侧栏（或任意一处）切换了当前文章：全屏这边应跟着重新高亮。
-  await window.chrome.storage.local.set({ leafMoorCurrentItem: "i1" });
+  // 真实的标签导航由后台更新共享标记，全屏跟着重新高亮。
+  await visit(1, itemOf("i1").url);
   await tick(20);
   check("切到 i1 后，i1 立刻高亮", document.querySelector('.card[data-id="i1"]').classList.contains("is-current"));
   check("原来的 i2 高亮被取消", !document.querySelector('.card[data-id="i2"]').classList.contains("is-current"));

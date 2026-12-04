@@ -19,7 +19,7 @@
     if (!expected) return null;
     const tabs = await chrome.tabs.query({}).catch(() => []);
     const matches = tabs.filter((tab) => tab.id != null && tab.id !== options.excludeTabId
-      && comparable(tab.pendingUrl || tab.url) === expected);
+      && comparable(options.committed ? tab.url : tab.pendingUrl || tab.url) === expected);
     return matches.find((tab) => tab.active) || matches[0] || null;
   }
 
