@@ -8,7 +8,7 @@ const batchId = "29d87831-1577-4e8c-9abe-a90cb5518b7c";
 const uploadedProjectCover = "data:image/png;base64,AA==";
 const uploadedPageCover = "data:image/png;base64,AB==";
 
-async function openPicker(payload, prefersDark = false, confirmResult = { ok: true }) {
+async function openPicker(payload, prefersDark = false, confirmResult = { ok: true }, projectRefresh) {
   const dom = new JSDOM(read("batch-picker.html"), {
     runScripts: "outside-only", pretendToBeVisual: true,
     url: `chrome-extension://leafmoor/batch-picker.html#${batchId}`
@@ -18,6 +18,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const messages = [];
+  const storageListeners = new Set();
   let closed = false;
   const cleanup = window.close.bind(window);
   window.close = () => { closed = true; };
@@ -26,12 +27,19 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
       getURL: (file) => `chrome-extension://leafmoor/${file}`,
       async sendMessage(message) {
         messages.push({ ...message });
-        if (message.type === "CREATE_PROJECT") return { ok: true, project: { id: "new-project", name: message.name } };
+        if (message.type === "CREATE_PROJECT") return { ok: true, project: {
+          id: "new-project", name: message.name, ...(message.groupId && { groupId: message.groupId })
+        } };
         if (message.type === "CONFIRM_BATCH_SAVE") return confirmResult;
+        if (message.type === "GET_BATCH_PICKER" && message.projectsOnly) return { ok: true, payload: projectRefresh };
         return message.type === "GET_BATCH_PICKER" ? payload : { ok: true };
       }
     },
     storage: {
+      onChanged: {
+        addListener(listener) { storageListeners.add(listener); },
+        removeListener(listener) { storageListeners.delete(listener); }
+      },
       local: {
         async get(keys) {
           if (keys === "leafMoorCovers") return { leafMoorCovers: { fallback: uploadedPageCover } };
@@ -48,7 +56,12 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
   };
   window.eval(read("picker-ui.js"));
   await window.eval(read("batch-picker.js"));
-  return { window, messages, cleanup, get closed() { return closed; } };
+  return {
+    window, messages, cleanup, get closed() { return closed; },
+    projectsChanged(changes = { leafMoorProjects: {} }) {
+      for (const listener of storageListeners) listener(changes, "local");
+    }
+  };
 }
 
 (async () => {
@@ -146,7 +159,8 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
   const batchWithWriting = {
     ok: true, payload: {
       language: "en", selected: "work", savedCount: 1,
-      folders: [{ id: "work", name: "Work" }],
+      groups: [{ id: "research", name: "Research" }],
+      folders: [{ id: "work", name: "Work", groupId: "research" }],
       pages: [{ title: "Example", url: "https://fixture.test/first" }],
       ai: { only: false, maxRequests: 2, duplicateSkips: 1, writing: true, autoMove: true }
     }
@@ -173,14 +187,17 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     document.querySelector("#ai-batch-cancel").click();
     assert.equal(confirm.open, false);
     assert.deepEqual(writing.messages, [{ type: "GET_BATCH_PICKER", batchId }]);
+    shadow.querySelector(".lon-create-toggle").click();
+    assert.equal(shadow.querySelector(".lon-create-group select").value, "research");
     newProject.value = "Fresh reading";
+    newProject.dispatchEvent(new writing.window.Event("input", { bubbles: true }));
     chooseWrite.click();
     assert.match(confirm.textContent, /Add to “Fresh reading” and write/);
     assert.equal(writing.messages.length, 1, "确认写作前不新建项目");
     document.querySelector("#ai-batch-accept").click();
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(writing.messages.slice(1), [
-      { type: "CREATE_PROJECT", batchId, name: "Fresh reading" },
+      { type: "CREATE_PROJECT", batchId, name: "Fresh reading", groupId: "research" },
       { type: "CONFIRM_BATCH_SAVE", batchId, mode: "write", projectId: "new-project" }
     ]);
     assert.equal(writing.closed, true);
@@ -210,6 +227,39 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     assert.equal(document.querySelector("#ai-batch-confirm").open, false);
     assert.deepEqual(justSave.messages.at(-1), { type: "CONFIRM_BATCH_SAVE", batchId, projectId: "work" });
   } finally { justSave.cleanup(); }
+
+  const live = await openPicker(batchWithWriting, false, { ok: true }, {
+    groups: [{ id: "archive-study", name: "Reading room" }],
+    folders: [
+      { id: "", name: "Inbox" },
+      { id: "current", name: "Reading list", groupId: "archive-study" }
+    ],
+    recentProjectIds: ["current"]
+  });
+  try {
+    const shadow = live.window.document.getElementById("leafmoor-folder-picker").shadowRoot;
+    const search = shadow.querySelector("input[type=search]");
+    search.value = "reading";
+    search.dispatchEvent(new live.window.Event("input", { bubbles: true }));
+    live.projectsChanged();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(search.value, "reading", "project edits preserve the active search");
+    live.projectsChanged({ leafMoorProjectGroups: { newValue: [{ id: "archive-study", name: "Study desk" }] } });
+    assert.equal(shadow.querySelector(".lon-group-name").textContent, "Study desk");
+    assert.equal(live.messages.length, 2, "renaming the group does not request the whole directory again");
+    const save = shadow.querySelector(".lon-primary");
+    assert.equal(save.disabled, true, "an unavailable selection requires a new choice");
+    shadow.querySelector('.lon-folder[data-project="current"]').click();
+    save.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(live.messages.slice(1), [
+      { type: "GET_BATCH_PICKER", batchId, projectsOnly: true },
+      { type: "CONFIRM_BATCH_SAVE", batchId, projectId: "current" }
+    ]);
+    assert.equal(live.closed, true);
+    live.projectsChanged();
+    assert.equal(live.messages.length, 3, "the picker cleans up its project watcher");
+  } finally { live.cleanup(); }
 
   const expired = await openPicker({ ok: false, language: "en", error: "This selection has expired" });
   try {

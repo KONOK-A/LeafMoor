@@ -111,7 +111,11 @@ async function smoke(session, fixture) {
   const source = await context.newPage();
   await source.goto(fixture.url);
   await library.bringToFront();
-  const card = library.locator('[data-id="refresh-page"]');
+  // Opening the source inserts the reading banner above the same bookmark.
+  // Position the card first, since scrolling after a right click dismisses its menu.
+  await library.locator('#readingSpot[data-id="refresh-page"]').waitFor();
+  const card = library.locator('.card[data-id="refresh-page"]');
+  await card.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   const dialog = library.locator(".lod-root");
   const status = () => send(library, "REFRESH_STATUS");
   const current = () => library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems[0]);

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="tab-pack.css">
     <script src="storage.js"></script>
     <script src="theme.js" defer></script>
+    <script src="picker-ui.js" defer></script>
     <script src="tab-pack.js" defer></script>
   </head>
   <body>
@@ -22,8 +23,16 @@
         </details>
         <label for="pack-title" data-pack-text="name">标签包名称</label>
         <input id="pack-title" type="text" maxlength="200" autocomplete="off">
-        <label for="project" data-pack-text="project">所属项目</label>
-        <select id="project"></select>
+        <label id="pack-project-label" for="project" data-pack-text="project">所属项目</label>
+        <button id="project" class="pack-project" type="button" aria-haspopup="dialog" aria-expanded="false"
+          aria-labelledby="pack-project-label pack-project-name pack-project-group">
+          <span id="pack-project-name"></span>
+          <span id="pack-project-group" hidden></span>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="m4.5 6 3.5 3.5L11.5 6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <p id="project-hint" role="status" hidden data-pack-text="projectUnavailable">所选项目已不可用，请重新选择。</p>
         <label class="check"><input id="close-tabs" type="checkbox" aria-controls="close-hint"><span data-pack-text="closeTabs">保存后关闭已打包的标签页</span></label>
         <p id="close-hint" hidden data-pack-text="warning">关闭标签页可能丢失未保存的输入。固定的标签页会保留。</p>
         <div class="actions">

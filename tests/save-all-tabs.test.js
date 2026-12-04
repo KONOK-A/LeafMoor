@@ -336,8 +336,8 @@ const check = (label, ok, extra = "") => {
   const pills6 = pills.slice(pillsBefore6).map((p) => p.items[0]);
   check("一次总结报告重复数量，避免逐篇通知", pills6.filter((p) => p.text.includes("12 篇已添加过")).length === 1);
 
-  // ── 第 7 步：选的项目在「等待选择」期间被删掉 → 退回「等待整理」──
-  console.log("\n── 第 7 步：项目被删掉后的兜底 ──");
+  // 项目确认前失效时保留批次，确认后失效时保存剩余网页。
+  console.log("\n── 第 7 步：项目失效时重选或保留确认后的收藏 ──");
   store.leafMoorItems = [{ ...store.leafMoorItems.find((item) => item.url === DUP_URL), projectId: "other-project" }];
   store.leafMoorSettings = {}; // 重新打开「先选项目」
   store.leafMoorProjects = [{ id: FOLDER_ID, name: "工作", createdAt: 1 }];
@@ -346,13 +346,21 @@ const check = (label, ok, extra = "") => {
   const freshPicker = await sendFromPicker({ type: "GET_BATCH_PICKER" });
   check("选择窗口显示已有的一条重复收藏", freshPicker.payload.savedCount === 1);
   store.leafMoorProjects = []; // 模拟：用户在这期间把「工作」删了
-  await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
+  const rejected = await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
+  check("确认时已失效的项目要求重选", rejected?.code === "PROJECT_UNAVAILABLE");
+  check("重选前不启动收藏", store.leafMoorItems.length === 1 && !!session[PENDING_KEY]);
+  store.leafMoorProjects = [{ id: FOLDER_ID, name: "工作", createdAt: 1 }];
+  const confirmed = await sendFromPicker({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
+  check("选择仍存在的项目后开始收藏", confirmed?.ok === true);
+  store.leafMoorProjects = []; // 确认后、元数据提取前项目失效。
   await waitForBatchDone();
   check("项目已经不存在时，新收藏退回「等待整理」",
     store.leafMoorItems.length === 12 && store.leafMoorItems.filter((item) => item.url !== DUP_URL).every((item) => item.projectId === null));
   check("项目已经不存在时，重复条目保留原归属",
     store.leafMoorItems.find((item) => item.url === DUP_URL).projectId === "other-project");
   check("也不会再把它记成「上次用过的项目」", !store[LAST_PROJECT_KEY], JSON.stringify(store[LAST_PROJECT_KEY]));
+  check("告知用户新收藏进入等待整理", pills.some(({ items }) =>
+    items.some(({ text }) => text.includes("原项目已不可用，11 篇新网页已保存到等待整理。"))));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);
   if (failures) process.exitCode = 1;

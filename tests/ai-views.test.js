@@ -1237,6 +1237,55 @@ test("review preserves alternative targets, previews groups, and reports bulk an
   await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /changed\. No move was made/));
 });
 
+test("review labels destinations with their current group and submits project IDs", t => {
+  const { window } = new JSDOM("", { runScripts: "outside-only" });
+  t.after(() => window.close());
+  window.LeafMoorI18n = { t: key => key };
+  window.eval(read("ai-review-ui.js"));
+  const projects = new Map([
+    ["docs", { id: "docs", name: "Docs", groupId: "research" }],
+    ["design", { id: "design", name: "Design" }]
+  ]);
+  const groups = new Map([["research", "Research"]]);
+  const job = suggestion("grouped", "a", { alternativeIds: ["design"] });
+  const actions = [];
+  const options = {
+    projectFor: id => projects.get(id),
+    groupNameFor: project => groups.get(project.groupId),
+    onAction: (type, value) => actions.push({ type, ...value })
+  };
+  const render = () => window.LeafMoorAIReview.renderJob(job, options);
+  let row = render();
+  assert.equal(row.querySelector(".ai-target-group").textContent, " · Research");
+  assert.deepEqual([...row.querySelectorAll("option")].map(option => [option.value, option.textContent]),
+    [["docs", "Docs · Research"], ["design", "Design"]]);
+  groups.set("research", "Writing");
+  row = render();
+  assert.equal(row.querySelector(".ai-target-group").textContent, " · Writing");
+  row.querySelector("[data-ai-focus='grouped-aiApply']").click();
+  assert.deepEqual(actions, [{ type: "AI_APPLY", jobId: "grouped", projectId: "docs" }]);
+  groups.delete("research");
+  assert.equal(render().querySelector(".ai-target-group"), null);
+});
+
+for (const view of ["library", "sidepanel"]) {
+  test(`${view} refreshes a group name in open AI suggestions`, async t => {
+    const ui = boot(t, view, { jobs: [suggestion("grouped", "a")] });
+    const keys = "leafMoorProjectGroups";
+    const group = { id: "research", name: "Research", collapsed: false };
+    await eventually(() => assert.ok(ui.messages.some(({ type }) => type === "AI_REVIEW_STATE")));
+    await ui.set({
+      [keys]: [group],
+      leafMoorProjects: ui.store.leafMoorProjects.map(project => project.id === "docs" ? { ...project, groupId: group.id } : project)
+    });
+    if (view === "library") ui.click("#openAIReview");
+    const target = "[data-ai-job='grouped'] .ai-target-group";
+    await eventually(() => assert.equal(ui.$(target)?.textContent, " · Research"));
+    await ui.set({ [keys]: [{ ...group, name: "Writing" }] });
+    await eventually(() => assert.equal(ui.$(target)?.textContent, " · Writing"));
+  });
+}
+
 test("retained history and guarded undo stay accessible when sorting is disabled", async (t) => {
   const jobs = [
     suggestion("done", "a", { status: "applied", source: "automatic", canApply: false, canDismiss: false, canUndo: true }),

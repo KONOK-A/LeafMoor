@@ -2,6 +2,7 @@ const collectionStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.loca
 const POSITIONS_KEY = "leafMoorReadingPositions";
 const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 const PROJECT_GROUPS_KEY = "leafMoorProjectGroups";
+const RECENT_PROJECT_IDS_KEY = "leafMoorRecentProjectIds";
 let itemWriteQueue = Promise.resolve();
 
 // Serialize each read-modify-write, leaving metadata extraction and UI feedback outside the queue.
@@ -9,6 +10,64 @@ function queueItemWrite(task) {
   const pending = itemWriteQueue.then(task);
   itemWriteQueue = pending.catch(() => {});
   return pending;
+}
+
+async function resolveProject(projectId) {
+  if (!projectId) return { id: null, name: "等待整理" };
+  const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+  const matched = projects.find((project) => project.id === projectId && !project.archived);
+  return matched ? { id: matched.id, name: matched.name } : { id: null, name: "等待整理" };
+}
+
+// 收藏确认与标签包使用同一份项目目录。只把显示需要的字段交给选择器。
+async function readProjectDirectory(tabs = []) {
+  const stored = await collectionStore.get([
+    PROJECTS_KEY, PROJECT_GROUPS_KEY, RECENT_PROJECT_IDS_KEY, STORAGE_KEY, SETTINGS_KEY
+  ]);
+  const settings = stored[SETTINGS_KEY] || {};
+  const items = stored[STORAGE_KEY] || [];
+  const projects = (stored[PROJECTS_KEY] || []).filter(project => !project.archived);
+  const groups = (stored[PROJECT_GROUPS_KEY] || []).map(({ id, name }) => ({ id, name }));
+  const groupIds = new Set(groups.map(group => group.id));
+  const unmatched = new Set(tabs.map(tab => normalizeUrl(tab.url)));
+  const savedUrls = new Set();
+  const counts = new Map();
+  for (const item of items) {
+    const projectId = item.projectId || "";
+    counts.set(projectId, (counts.get(projectId) || 0) + 1);
+    if (unmatched.size && item.kind !== "tabs") {
+      const url = normalizeUrl(item.url);
+      if (unmatched.delete(url)) savedUrls.add(url);
+    }
+  }
+  const folders = [
+    { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
+    ...projects.map(({ id, name, groupId, pinned }) => ({
+      id, name, count: counts.get(id) || 0,
+      ...(groupIds.has(groupId) && { groupId }),
+      ...(pinned && { pinned: true })
+    }))
+  ];
+  const recentProjectIds = getRecentProjectIds(projects, stored[RECENT_PROJECT_IDS_KEY]);
+  return { settings, items, savedUrls, destinations: { folders, groups, recentProjectIds } };
+}
+
+function getRecentProjectIds(projects, storedIds, usedProjectId) {
+  const available = new Set(projects.filter(project => !project.archived).map(project => project.id));
+  const recent = Array.isArray(storedIds) ? storedIds : [];
+  return [...new Set([usedProjectId, ...recent])]
+    .filter(id => typeof id === "string" && id && available.has(id))
+    .slice(0, 3);
+}
+
+function rememberProjectUse(write, projects, storedIds, projectId) {
+  const recent = getRecentProjectIds(projects, storedIds, projectId);
+  if (recent.length || Array.isArray(storedIds)) {
+    if (!Array.isArray(storedIds) || recent.length !== storedIds.length ||
+        recent.some((id, index) => id !== storedIds[index])) {
+      write[RECENT_PROJECT_IDS_KEY] = recent;
+    }
+  }
 }
 
 async function deleteCollectionEntries(items, shouldDelete, { projectId, write = {} } = {}) {
@@ -55,7 +114,7 @@ async function deleteCollectionEntries(items, shouldDelete, { projectId, write =
   return items.length - nextItems.length;
 }
 
-function mutateItems({ operation, ids, patch = {}, cover }) {
+function mutateItems({ operation, ids, patch = {}, cover, expectedMove }) {
   if (!["delete", "update"].includes(operation) || !Array.isArray(ids) || ids.some(id => typeof id !== "string")) {
     return Promise.reject(new Error("Invalid item mutation"));
   }
@@ -67,15 +126,23 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
   return queueItemWrite(async () => {
     const keys = [STORAGE_KEY];
     if (changeCover) keys.push(COVERS_KEY);
-    if (patch.projectId) keys.push(PROJECTS_KEY);
+    if (expectedMove) keys.push(COLLECTION_GENERATION_KEY);
+    if (patch.projectId) keys.push(PROJECTS_KEY, RECENT_PROJECT_IDS_KEY);
     const stored = await collectionStore.get(keys);
     const original = stored[STORAGE_KEY] || [];
+    // 选择器打开期间其他窗口可能先完成移动。排到本次写入时再核对整批归属。
+    const stale = { ok: false, error: "moveSelectionChanged" };
+    if (expectedMove && ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== expectedMove.generation ||
+        !Array.isArray(expectedMove.projects) || expectedMove.projects.length !== ids.length)) return stale;
+    const previous = expectedMove && new Map(ids.map((id, i) => [id, expectedMove.projects[i]]));
     const matches = new Set();
     for (const item of original) {
       if (!targets.has(item.id)) continue;
       if (matches.has(item.id)) throw new Error("The collection uses the same ID for multiple pages");
+      if (previous && previous.get(item.id) !== (item.projectId || null)) return stale;
       matches.add(item.id);
     }
+    if (previous && matches.size !== targets.size) return stale;
     const affected = matches.size;
     if (!affected) return { ok: true, affected: 0 };
     if (operation === "delete") {
@@ -142,6 +209,9 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
       else delete covers[id];
       write[COVERS_KEY] = covers;
     }
+    if (next.projectId) {
+      rememberProjectUse(write, stored[PROJECTS_KEY] || [], stored[RECENT_PROJECT_IDS_KEY], next.projectId);
+    }
     await globalThis.LeafMoorAIJobs?.markManualChanges?.(write, matches, next);
     if (changedUrls.size) {
       await globalThis.LeafMoorRefresh?.purgeItems(write, changedUrls);
@@ -158,25 +228,32 @@ function mutateItems({ operation, ids, patch = {}, cover }) {
 
 function deleteProject(id) {
   return queueItemWrite(async () => {
-    const stored = await collectionStore.get([PROJECTS_KEY, STORAGE_KEY, ACTIVE_PROJECT_KEY]);
+    const stored = await collectionStore.get([PROJECTS_KEY, STORAGE_KEY, ACTIVE_PROJECT_KEY, RECENT_PROJECT_IDS_KEY]);
     const projects = stored[PROJECTS_KEY] || [];
     if (!projects.some(project => project.id === id)) throw new Error("Project is no longer available");
     const items = stored[STORAGE_KEY] || [];
     const write = { [PROJECTS_KEY]: projects.filter(project => project.id !== id) };
+    rememberProjectUse(write, write[PROJECTS_KEY], stored[RECENT_PROJECT_IDS_KEY]);
     if (stored[ACTIVE_PROJECT_KEY] === id) write[ACTIVE_PROJECT_KEY] = "all";
     const affected = await deleteCollectionEntries(items, item => item.projectId === id, { projectId: id, write });
     return { ok: true, affected };
   });
 }
 
-async function createProject(name) {
+async function createProject(name, groupId = null) {
   const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 28);
   if (!clean) return { ok: false, error: (await usesEnglish()) ? "Project name can’t be empty" : "项目名称不能为空" };
   return queueItemWrite(async () => {
-    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const keys = groupId == null ? [PROJECTS_KEY] : [PROJECTS_KEY, PROJECT_GROUPS_KEY];
+    const stored = await collectionStore.get(keys);
+    if (groupId != null && (typeof groupId !== "string" ||
+        !(stored[PROJECT_GROUPS_KEY] || []).some(group => group.id === groupId))) {
+      return { ok: false, error: "invalidGroup" };
+    }
+    const projects = stored[PROJECTS_KEY] || [];
     const existing = projects.find(project => project.name === clean);
     if (existing) return { ok: true, project: existing, existed: true };
-    const project = { id: crypto.randomUUID(), name: clean, createdAt: Date.now() };
+    const project = { id: crypto.randomUUID(), name: clean, createdAt: Date.now(), ...(groupId && { groupId }) };
     await collectionStore.set({ [PROJECTS_KEY]: [...projects, project] });
     return { ok: true, project, existed: false };
   });
@@ -203,7 +280,9 @@ function projectAIRules(source) {
 
 function updateProject(id, patch) {
   return queueItemWrite(async () => {
-    const projects = (await collectionStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
+    const keys = patch.archived === true ? [PROJECTS_KEY, RECENT_PROJECT_IDS_KEY] : [PROJECTS_KEY];
+    const stored = await collectionStore.get(keys);
+    const projects = stored[PROJECTS_KEY] || [];
     const target = projects.find(project => project.id === id);
     if (!target) throw new Error("Project is no longer available");
     if (patch.name && projects.some(project => project.id !== id && project.name === patch.name)) {
@@ -214,7 +293,9 @@ function updateProject(id, patch) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
     }
     if (Array.isArray(next.coverPick) && !next.coverPick.length) delete next.coverPick;
-    await collectionStore.set({ [PROJECTS_KEY]: projects.map(project => project.id === id ? next : project) });
+    const write = { [PROJECTS_KEY]: projects.map(project => project.id === id ? next : project) };
+    if (next.archived) rememberProjectUse(write, write[PROJECTS_KEY], stored[RECENT_PROJECT_IDS_KEY]);
+    await collectionStore.set(write);
     return { ok: true };
   });
 }

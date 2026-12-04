@@ -3,6 +3,7 @@ const STORAGE_KEY = "leafMoorItems";
 const COLLECTION_GENERATION_KEY = "leafMoorCollectionGeneration";
 const PROJECTS_KEY = "leafMoorProjects";
 const GROUPS_KEY = "leafMoorProjectGroups";
+const RECENT_PROJECTS_KEY = "leafMoorRecentProjectIds";
 const UNGROUPED_COLLAPSED_KEY = "leafMoorUngroupedCollapsed";
 const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 const SETTINGS_KEY = "leafMoorSettings";
@@ -33,6 +34,10 @@ let collectionRevision = 0;
 let collectionGeneration = 0;
 let projects = [];
 let projectGroups = [];
+let followedGroupId = null;
+let recentProjectIds = [];
+let movePicker = null;
+let refreshNewProjectGroups = null;
 let projectContents = new Map();
 let ungroupedCollapsed = false;
 let indexedProjects = null;
@@ -47,7 +52,6 @@ let pageTitleMode = "home";
 let autoMarkRead = true;
 // 视图：全部项目 = 图板（一个类目一张），待整理 / 某个项目 = 卡片列表。
 // 不再提供手动切换——图板只在「全部项目」总览下有意义，钻进某个项目就是卡片。
-let settings = {};          // 当前设置（主题等）：卡片上弹浮层时要跟它对齐配色
 let libraryTabId = null;
 let libraryWindowId = null;
 let settingsReturnScroll;
@@ -368,7 +372,7 @@ async function init() {
   window.LeafMoorI18n?.applyStatic();
   const revision = readingRevision;
   const [result, activeTabs] = await Promise.all([
-    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, GROUPS_KEY, UNGROUPED_COLLAPSED_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
+    libraryStore.get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, GROUPS_KEY, RECENT_PROJECTS_KEY, UNGROUPED_COLLAPSED_KEY, ACTIVE_PROJECT_KEY, SETTINGS_KEY, CURRENT_ITEM_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY, COVERS_KEY]),
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
   covers = result[COVERS_KEY] || {};
@@ -377,6 +381,7 @@ async function init() {
   items = normalizeItems(migrated || result[STORAGE_KEY]);
   projects = sortPinnedFirst(result[PROJECTS_KEY] || []);
   projectGroups = result[GROUPS_KEY] || [];
+  recentProjectIds = result[RECENT_PROJECTS_KEY] || [];
   ungroupedCollapsed = result[UNGROUPED_COLLAPSED_KEY] === true;
   orders = result[ORDER_KEY] || {};
   const launchParams = new URLSearchParams(window.location.search);
@@ -430,7 +435,7 @@ async function init() {
   libraryWindowId = activeTabs[0]?.windowId || null;
   render();
   renderProjects();
-  if (launchedFromSidepanel) revealProjectGroup(activeProject);
+  if (launchedFromSidepanel) followExternalProject(activeProject);
   const refreshActivity = document.querySelector("#refreshActivity");
   if (refreshActivity && window.LeafMoorRefreshUI) nextLibraryRender(() => window.LeafMoorRefreshUI.attach(refreshActivity, () => items));
   if ((launchParams.get("aiWriting") === "1" || launchParams.get("aiRecords") === "1") && aiReview) {
@@ -469,7 +474,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (nextProject !== activeProject) {
       changeSelectionContext();
       activeProject = nextProject;
-      revealProjectGroup(activeProject);
+      followExternalProject(activeProject);
       pageTitleMode = "section";
       syncProjectNavigation();
       revealActiveProject();
@@ -504,7 +509,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
       render();
     }
   }
-  if (area !== "local" || !aiReview) return;
+  if (area !== "local") return;
+  if (changes[RECENT_PROJECTS_KEY]) recentProjectIds = changes[RECENT_PROJECTS_KEY].newValue || [];
+  if (changes[GROUPS_KEY]) {
+    refreshNewProjectGroups?.();
+    if (aiReviewDialog?.open && !changes[PROJECTS_KEY]) renderAIReview();
+  }
+  refreshMovePicker(changes);
+  if (!aiReview) return;
   if (aiReview.updateKeys.some(key => changes[key]) ||
       (aiReviewDialog?.open && (changes[STORAGE_KEY] || changes[PROJECTS_KEY]))) {
     // 合并同一轮写入的任务和收藏通知。直接操作仍立即反馈。
@@ -642,7 +654,7 @@ function manualMoveFromRecord(item) {
 function recordRow(job, item) {
   if (job.video) return aiReview.renderVideo(job, item, showRecordDetails, runAIReviewAction, aiBusy);
   return aiReview.renderJob(job, {
-    item, projectFor, onAction: runAIReviewAction, disabled: aiBusy, writingReady: aiState.ready,
+    item, projectFor, groupNameFor, onAction: runAIReviewAction, disabled: aiBusy, writingReady: aiState.ready,
     selectedProjectId: aiProjectChoices.get(job.id),
     onProjectChange: (id, target) => { aiProjectChoices.set(id, target); syncAIMovePreviewButton(); },
     onManualMove: item && pickerReady() ? () => manualMoveFromRecord(item) : null,
@@ -754,7 +766,9 @@ function renderAIReview() {
   if (preview) {
     const counts = new Map();
     for (const { projectId, projectName } of aiMovePreview) {
-      const group = counts.get(projectId) || { name: projectFor(projectId)?.name || projectName, n: 0 };
+      const project = projectFor(projectId);
+      const name = [project?.name || projectName, groupNameFor(project)].filter(Boolean).join(" · ");
+      const group = counts.get(projectId) || { name, n: 0 };
       group.n++;
       counts.set(projectId, group);
     }
@@ -1025,24 +1039,72 @@ async function commitProjectMutation(message) {
   }
 }
 
-async function createProject(nameValue) {
-  const name = String(nameValue || "").trim();
-  if (!name) return;
-  const result = await commitProjectMutation({ type: "CREATE_PROJECT", name });
-  if (!result) return;
-  selectProject(result.project.id);
-  if (result.existed) { showToast(tr("projectExists", { name: result.project.name })); return; }
-  showToast(tr("projectCreated", { name: result.project.name }));
+async function requestNewProject(name, groupId) {
+  const result = await chrome.runtime.sendMessage({
+    type: "CREATE_PROJECT", name: name.trim(), groupId: groupId || null
+  }).catch(() => null);
+  if (!result?.ok) {
+    return { ok: false, error: tr(result?.error === "invalidGroup" ? "invalidGroup" : "createProjectFailed") };
+  }
+  return result;
 }
 
-async function promptCreateProject() {
+async function promptCreateProject(defaultGroupId = "") {
+  let created;
+  let selectedGroup = defaultGroupId;
+  let showNewProjectError;
   const result = await LeafMoorDialog.prompt({
     title: tr("newProject"),
     message: tr("newProjectHint"),
-    fields: [{ name: "name", label: tr("projectNameLabel"), placeholder: tr("projectNamePlaceholder"), maxLength: 28 }],
-    confirmText: tr("create")
+    fields: [{
+      name: "name", label: tr("projectNameLabel"), placeholder: tr("projectNamePlaceholder"), maxLength: 28,
+      validate: name => name.trim() ? "" : tr("projectNameRequired")
+    }],
+    confirmText: tr("create"),
+    renderExtra(host) {
+      const label = groupElement("label", "lod-field");
+      const select = groupElement("select", "lod-input new-project-group");
+      label.append(groupElement("span", "lod-field-label", tr("projectGroupLabel")), select);
+      const error = groupElement("p", "group-error");
+      error.setAttribute("role", "alert");
+      select.addEventListener("change", () => {
+        selectedGroup = select.value;
+        error.remove();
+        refreshNewProjectGroups();
+      });
+      refreshNewProjectGroups = () => {
+        const missing = selectedGroup && !projectGroups.some(group => group.id === selectedGroup);
+        select.replaceChildren(new Option(tr("ungrouped"), ""),
+          ...projectGroups.map(group => new Option(group.name, group.id)));
+        if (missing) {
+          const unavailable = new Option(tr("chooseGroupAgain"), selectedGroup);
+          unavailable.disabled = true;
+          select.add(unavailable);
+        }
+        select.value = selectedGroup;
+        if (projectGroups.length || missing) {
+          if (!label.isConnected) host.prepend(label);
+        } else label.remove();
+        host.hidden = !host.childElementCount;
+      };
+      refreshNewProjectGroups();
+      showNewProjectError = message => {
+        error.textContent = message;
+        if (!error.isConnected) host.append(error);
+        host.hidden = false;
+      };
+    },
+    async onSubmit({ name }) {
+      created = await requestNewProject(name, selectedGroup);
+      if (!created.ok) showNewProjectError(created.error);
+      return created.ok;
+    },
+    onClose() { refreshNewProjectGroups = null; }
   });
-  if (result?.ok) await createProject(result.values?.name);
+  if (!result?.ok) return;
+  projects = sortPinnedFirst((await libraryStore.get(PROJECTS_KEY))[PROJECTS_KEY] || []);
+  selectProject(created.project.id);
+  showToast(tr(created.existed ? "projectExists" : "projectCreated", { name: created.project.name }));
 }
 
 document.querySelectorAll(".nav-item").forEach((button) => {
@@ -2154,9 +2216,20 @@ function showCardProject(select, id, fallbackName) {
 function fillNativeProjectSelect(select) {
   const projectId = select.dataset.projectId || "";
   const options = [new Option(tr("inbox"), "")];
+  const sections = new Map(projectGroups.map(group => [group.id, group.name]));
+  sections.set("", tr("ungrouped"));
+  const buckets = new Map([...sections].map(([id, label]) => {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    return [id, group];
+  }));
   for (const project of projects) {
-    if (!project.archived || project.id === projectId) options.push(new Option(project.name, project.id));
+    if (project.archived && project.id !== projectId) continue;
+    const option = new Option(project.name, project.id);
+    if (!projectGroups.length) options.push(option);
+    else (buckets.get(project.groupId) || buckets.get("")).append(option);
   }
+  options.push(...[...buckets.values()].filter(group => group.childElementCount));
   if (projectId && !projectFor(projectId)) options.push(new Option(tr("inbox"), projectId));
   select.replaceChildren(...options);
   select.value = projectId;
@@ -2474,6 +2547,8 @@ function selectProject(projectId, { asHome = false } = {}) {
   const next = normalizeProject(projectId);
   const fromSearch = !projectSearchBar.hidden;
   if (fromSearch) setProjectSearch(false);
+  const wasFollowing = followedGroupId !== null;
+  followedGroupId = null;
   const revealed = revealProjectGroup(next);
   if (next !== activeProject || query) resetResultsScroll();
   clearSearch();
@@ -2481,7 +2556,7 @@ function selectProject(projectId, { asHome = false } = {}) {
   activeProject = next;
   pageTitleMode = asHome ? "home" : "section";
   // 切换项目只改变选中状态，保留原按钮、键盘焦点和双击目标。
-  if (cardProjects !== projects || renamingId) renderProjects();
+  if (cardProjects !== projects || renamingId || wasFollowing) renderProjects();
   else syncProjectNavigation();
   revealActiveProject();
   if (fromSearch) void Promise.resolve(revealed).then(() => {
@@ -2560,7 +2635,9 @@ const toggleGroups = document.querySelector("#toggleGroups");
 let searchOrigin;
 
 function groupArtwork() {
-  return document.querySelector("#groupArtwork").content.firstElementChild.cloneNode(true);
+  const icon = groupElement("span", "group-art");
+  icon.setAttribute("aria-hidden", "true");
+  return icon;
 }
 
 function groupElement(tag, className, text) {
@@ -2568,6 +2645,10 @@ function groupElement(tag, className, text) {
   el.className = className;
   if (text != null) el.textContent = text;
   return el;
+}
+
+function groupNameFor(project) {
+  return projectGroups.find(group => group.id === project?.groupId)?.name || "";
 }
 
 function groupIdFor(project) {
@@ -2638,6 +2719,7 @@ projectListEl.addEventListener("keydown", event => {
 });
 
 toggleGroups.addEventListener("click", async () => {
+  followedGroupId = null;
   toggleGroups.disabled = true;
   try {
     await changeGroup("collapseAll", { collapsed: toggleGroups.dataset.action === "collapse" });
@@ -2671,6 +2753,7 @@ async function changeGroup(operation, fields, reportError = showToast) {
 }
 
 async function setGroupCollapsed(id, collapsed) {
+  if (followedGroupId === id) followedGroupId = null;
   if (id) {
     if (!await changeGroup("collapse", { id, collapsed })) return;
   } else {
@@ -2680,6 +2763,17 @@ async function setGroupCollapsed(id, collapsed) {
       renderProjectRows();
     }
   }
+}
+
+// 从侧栏跟随正在读的项目时只在当前窗口临时展开，不改用户保存的折叠偏好。
+function followExternalProject(id) {
+  const project = projectFor(id);
+  const group = projectGroups.find(entry => entry.id === project?.groupId);
+  const reveal = project && !project.archived && projectGroups.length && (group ? group.collapsed : ungroupedCollapsed);
+  const next = reveal ? group?.id || "" : null;
+  if (next === followedGroupId) return;
+  followedGroupId = next;
+  renderProjectRows();
 }
 
 function revealProjectGroup(id) {
@@ -2865,7 +2959,8 @@ function openGroupMenu(group, trigger, x, y) {
   const menu = groupElement("div", "folder-menu");
   menu.setAttribute("role", "menu");
   menu.append(groupElement("p", "folder-menu-title", group.name),
-    menuItem(tr("groupManage"), "pencil", () => editGroup(group)));
+    menuItem(tr("groupManage"), "pencil", () => editGroup(group)),
+    menuItem(tr("createInGroup"), "plus", () => promptCreateProject(group.id)));
   if (index > 0) menu.append(menuItem(tr("groupUp"), "up", () => reorderGroup(group.id, projectGroups[index - 1].id)));
   if (index < projectGroups.length - 1) menu.append(menuItem(tr("groupDown"), "down", () => reorderGroup(group.id, projectGroups[index + 2]?.id || null)));
   menu.append(menuItem(tr("groupDissolve"), "ungroup", () => dissolveGroup(group), true));
@@ -2906,7 +3001,7 @@ function openMoveGroupMenu(project, trigger, x, y) {
 function makeGroupHeader(group, members, searching) {
   const id = group?.id || "";
   const name = group?.name || tr("ungrouped");
-  const collapsed = !searching && (group ? group.collapsed : ungroupedCollapsed);
+  const collapsed = !searching && followedGroupId !== id && (group ? group.collapsed : ungroupedCollapsed);
   const row = groupElement("div", "project-group");
   row.dataset.group = id;
   const toggle = groupElement("button", "group-toggle");
@@ -2957,7 +3052,8 @@ function appendProjectSections(list, grouped, reusable) {
     if (!project.archived) (buckets.get(project.groupId) || buckets.get("")).push(project);
   }
   const hasUngrouped = buckets.get("").length > 0;
-  const expanded = projectGroups.some(group => !group.collapsed) || (hasUngrouped && !ungroupedCollapsed);
+  const expanded = projectGroups.some(group => !group.collapsed || group.id === followedGroupId) ||
+    (hasUngrouped && (!ungroupedCollapsed || followedGroupId === ""));
   toggleGroups.hidden = projectGroups.length === 0 || projectGroups.length + Number(hasUngrouped) < 2;
   toggleGroups.dataset.action = expanded ? "collapse" : "expand";
   toggleGroups.title = tr(expanded ? "groupFoldAll" : "groupUnfoldAll");
@@ -3808,11 +3904,16 @@ async function waitForSidePanelReady(windowId) {
   return false;
 }
 
-async function commitItemMutation(operation, ids, patch = {}, cover) {
+async function commitItemMutation(operation, ids, patch = {}, cover, expectedMove) {
   const revision = collectionRevision;
   const targets = new Set(ids);
   try {
-    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover });
+    const response = await chrome.runtime.sendMessage({
+      type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover, ...(expectedMove && { expectedMove })
+    });
+    if (expectedMove && !response?.ok) {
+      return { ok: false, error: tr(response?.error === "moveSelectionChanged" ? "moveSelectionChanged" : "operationFailed") };
+    }
     if (!response?.ok) throw new Error(response?.error || "Item write failed");
     // The storage notification normally updates the view. Apply the local delta when it has not arrived yet.
     if (collectionRevision === revision && response.affected) {
@@ -3850,45 +3951,85 @@ async function updateItem(id, patch) {
   return Boolean((await commitItemMutation("update", [id], patch))?.affected);
 }
 
-// 卡片上点「所属项目」弹出的浮层：锚定在那个 <select> 按钮旁边。
-// 复用 picker-ui.js 的 openFolderPicker（和网页收藏时选「收藏到哪个项目」是同一个窗口），
-// 只是这里不弹整屏遮罩，而是贴着按钮出现；选中后直接改这篇的 projectId。
+// 全屏单篇、批量移动共用一份目录。只有选择器打开时才整理数量和封面。
 function projectPickerFolders() {
   const grouped = groupItemsByProject();
-  return [{ id: "", name: tr("inbox") }, ...projects.filter((project) => !project.archived)].map(({ id, name }) => {
-    const projectItems = grouped.get(id) || [];
-    return { id, name, count: projectItems.length, cover: projectCoverFor(id, projectItems) };
-  });
+  const folders = [{ id: "", name: tr("inbox"), count: grouped.get("")?.length || 0 }];
+  for (const project of projects) {
+    if (project.archived) continue;
+    const entries = grouped.get(project.id) || [];
+    folders.push({
+      id: project.id, name: project.name, groupId: project.groupId, pinned: !!project.pinned,
+      count: entries.length, cover: projectCoverFor(project.id, entries)
+    });
+  }
+  return folders;
 }
 
-async function createProjectFromPicker(name) {
-  const response = await chrome.runtime.sendMessage({ type: "CREATE_PROJECT", name }).catch(() => null);
-  return response?.project || null;
+function refreshMovePicker(changes) {
+  if (!movePicker) return;
+  if (changes[COLLECTION_GENERATION_KEY]) {
+    movePicker.close();
+    return;
+  }
+  const update = {};
+  if (changes[PROJECTS_KEY] || changes[STORAGE_KEY] || changes[COVERS_KEY]) update.folders = projectPickerFolders();
+  if (changes[GROUPS_KEY]) update.groups = projectGroups;
+  if (changes[RECENT_PROJECTS_KEY]) update.recentProjectIds = recentProjectIds;
+  if (Object.keys(update).length) movePicker.updateProjects(update);
 }
 
-function openCardProjectPicker(item, select) {
-  window.openFolderPicker({
-    anchor: select,
-    theme: settings.theme || "system",
+function openMovePicker(anchor, picked, titleText, bulk) {
+  if (!picked.length) return;
+  const revision = selectionContextRevision;
+  const generation = collectionGeneration;
+  const destinations = new Set(picked.map(item => item.projectId || ""));
+  const groups = new Set([...destinations].map(id => groupIdFor(projectFor(id))));
+  const ids = picked.map(item => item.id);
+  const valid = () => {
+    if (generation !== collectionGeneration) return false;
+    if (bulk && (!selectMode || revision !== selectionContextRevision || ids.length !== selectedIds.size ||
+        ids.some(id => !selectedIds.has(id) || !visibleItemIds.has(id)))) return false;
+    const current = new Map(items.map(item => [item.id, item]));
+    return picked.every(item => {
+      const latest = current.get(item.id);
+      return latest && latest.url === item.url && latest.projectId === item.projectId;
+    });
+  };
+  const stale = () => ({ ok: false, error: tr("moveSelectionChanged") });
+  movePicker = window.openFolderPicker({
+    anchor, titleText, pickerScope: "move", quickMove: !bulk,
+    theme: document.documentElement.dataset.theme || "light",
     language: document.documentElement.lang,
-    folders: projectPickerFolders(),
-    selected: item.projectId || "",
-    titleText: isTabPack(item) ? tr("pickerMoveTabPackTitle") : undefined,
-    // 新建项目走后台的 CREATE_PROJECT（和网页浮层同一份逻辑），项目会写进存储、
-    // 本页的 storage.onChanged 跟着刷新侧栏——这里不用再手动同步。
-    // onCreateProject 按约定返回「项目对象 {id,name}」（不是后台那层 {ok,project} 包装）。
-    onCreateProject: createProjectFromPicker,
+    folders: projectPickerFolders(), groups: projectGroups, recentProjectIds,
+    selected: destinations.size === 1 ? picked[0].projectId || "" : "",
+    defaultGroupId: groups.size === 1 ? [...groups][0] : groupIdFor(projectFor(activeProject)),
+    onClose: () => { movePicker = null; },
+    onCreateProject: (name, groupId) => valid() ? requestNewProject(name, groupId) : stale(),
     onPick: async (projectId, name) => {
-      if (!await updateItem(item.id, { projectId: projectId || null })) return;
-      clearSearch();
-      render();
-      // 新项目的存储广播可能尚未到达，先用浮层刚选定的名称。
-      const latest = items.find((entry) => entry.id === item.id);
-      const currentSelect = cardMap.get(item.id)?.querySelector(".project-select");
-      if (currentSelect && latest?.projectId === projectId) showCardProject(currentSelect, projectId, name);
-      showToast(projectId ? tr("movedTo", { name }) : tr("movedToInbox"));
+      if (!valid()) return stale();
+      const destination = projectId || null;
+      if (!bulk && (picked[0].projectId || null) === destination) return;
+      const result = await commitItemMutation("update", ids, { projectId: destination }, undefined, {
+        generation, projects: picked.map(item => item.projectId || null)
+      });
+      if (!result?.affected) return { ok: false, error: result?.error || tr("operationFailed") };
+      if (bulk) {
+        finishBulk();
+        showToast(tr(picked.some(isTabPack) ? "bulkItemsMoved" : "bulkMoved", {
+          n: result.affected, name: name || tr("inbox")
+        }));
+      } else {
+        const select = cardMap.get(ids[0])?.querySelector(".project-select");
+        if (select) showCardProject(select, projectId, name);
+        showToast(projectId ? tr("movedTo", { name }) : tr("movedToInbox"));
+      }
     }
   });
+}
+
+function openCardProjectPicker(item, anchor) {
+  openMovePicker(anchor, [item], isTabPack(item) ? tr("pickerMoveTabPackTitle") : undefined, false);
 }
 
 async function deleteItem(id) {
@@ -4062,24 +4203,8 @@ function openBulkProjectPicker() {
   const anchor = document.querySelector("#bulkProject");
   if (!anchor) return;
   const picked = selectedItemsInViewOrder();
-  const hasPacks = picked.some(isTabPack);
-  const ids = picked.map((item) => item.id);
-  const selectedProjects = new Set(picked.map((item) => item.projectId || ""));
-  window.openFolderPicker({
-    anchor,
-    theme: settings.theme || "system",
-    language: document.documentElement.lang,
-    folders: projectPickerFolders(),
-    selected: selectedProjects.size === 1 ? [...selectedProjects][0] : "",
-    titleText: tr(hasPacks ? "bulkMoveItemsTitle" : "bulkMoveTitle", { n: ids.length }),
-    onCreateProject: createProjectFromPicker,
-    onPick: async (projectId, name) => {
-      const result = await commitItemMutation("update", ids, { projectId: projectId || null });
-      if (!result) return;
-      finishBulk();
-      showToast(tr(hasPacks ? "bulkItemsMoved" : "bulkMoved", { n: result.affected, name: name || tr("inbox") }));
-    }
-  });
+  const title = tr(picked.some(isTabPack) ? "bulkMoveItemsTitle" : "bulkMoveTitle", { n: picked.length });
+  openMovePicker(anchor, picked, title, true);
 }
 
 async function bulkDelete() {

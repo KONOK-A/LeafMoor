@@ -369,7 +369,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   // 「选择项目」窗口点了确认：先回执让它马上关闭，再在后台继续收藏。
   if (message.type === "GET_BATCH_PICKER") {
-    getBatchPicker(message.batchId, _sender).then(sendResponse)
+    getBatchPicker(message.batchId, _sender, message.projectsOnly === true).then(sendResponse)
       .catch(() => pickerUnavailable().then(sendResponse));
     return true;
   }
@@ -403,7 +403,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           !await queueItemWrite(() => getPendingBatch(message.batchId, _sender))) {
         return pickerUnavailable();
       }
-      return createProject(message.name);
+      return createProject(message.name, message.groupId);
     })().then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
@@ -754,16 +754,6 @@ function isIncomplete(record) {
   return !record?.xPost && (!record?.image || !hasSummary(record.description));
 }
 
-// 校验一个项目 id 是否还存在，并取出它的名字。
-// 用途：用户可能在浮层开着的时候把项目删了，或上次用过的项目早已被删，
-// 这时要退回「待整理」，否则收藏会带上一个指向不存在项目的归属。
-async function resolveProject(projectId) {
-  if (!projectId) return { id: null, name: "等待整理" };
-  const projects = (await workerStore.get(PROJECTS_KEY))[PROJECTS_KEY] || [];
-  const matched = projects.find((project) => project.id === projectId && !project.archived);
-  return matched ? { id: matched.id, name: matched.name } : { id: null, name: "等待整理" };
-}
-
 async function saveItem(item, options = {}) {
   const generation = options.generation ?? await getCollectionGeneration();
   const saved = await queueItemWrite(async () => {
@@ -981,7 +971,7 @@ async function pickerUnavailable() {
   };
 }
 
-function getBatchPicker(batchId, sender) {
+function getBatchPicker(batchId, sender, projectsOnly = false) {
   return queueItemWrite(async () => {
     const batches = await pendingBatches();
     const batch = await getPendingBatch(batchId, sender, batches);
@@ -991,31 +981,18 @@ function getBatchPicker(batchId, sender) {
       batch.pickerTabId = sender.tab.id;
       pendingChanged = true;
     }
-    const stored = await workerStore.get([PROJECTS_KEY, STORAGE_KEY, SETTINGS_KEY]);
-    const settings = stored[SETTINGS_KEY] || {};
-    const projects = (stored[PROJECTS_KEY] || []).filter((project) => !project.archived);
-    const counts = new Map();
-    const unmatched = new Set(batch.tabs.map((tab) => normalizeUrl(tab.url)));
-    const savedUrls = new Set();
-    for (const item of stored[STORAGE_KEY] || []) {
-      const projectId = item.projectId || "";
-      counts.set(projectId, (counts.get(projectId) || 0) + 1);
-      if (item.kind !== "tabs") {
-        const url = normalizeUrl(item.url);
-        if (unmatched.delete(url)) savedUrls.add(url);
-      }
+    const { settings, savedUrls, destinations } = await readProjectDirectory(projectsOnly ? [] : batch.tabs);
+    if (projectsOnly) {
+      if (pendingChanged) await savePendingBatches(batches);
+      return { ok: true, payload: destinations };
     }
-    const savedCount = savedUrls.size;
     const aiOffer = await LeafMoorAISave.pickerOffer(batch, sender, savedUrls);
     if (pendingChanged || batch.singleSave || batch.allowAI || batch.aiOnly) await savePendingBatches(batches);
-    const folders = [
-      { id: "", name: settings.language === "en" ? "Inbox" : "等待整理", count: counts.get("") || 0 },
-      ...projects.map(({ id, name }) => ({ id, name, count: counts.get(id) || 0 }))
-    ];
     return { ok: true, payload: {
       theme: settings.theme || "light", language: settings.language === "en" ? "en" : "zh-CN",
-      selected: projects.some((project) => project.id === batch.projectId) ? batch.projectId : "",
-      savedCount, folders, pages: batch.tabs.map(({ title, url }) => ({ title: title || url, url })),
+      selected: destinations.folders.some(project => project.id === batch.projectId) ? batch.projectId : "",
+      savedCount: savedUrls.size, ...destinations,
+      pages: batch.tabs.map(({ title, url }) => ({ title: title || url, url })),
       ...aiOffer
     } };
   });
@@ -1054,15 +1031,19 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
     if (mode !== "ai" && mode !== "plain") {
       if (projectId !== null && typeof projectId !== "string") return null;
       chosen = (await resolveProject(projectId)).id;
-      explicit = !projectId || !!chosen;
-      if (chosen) await workerStore.set({ [LAST_PROJECT_KEY]: chosen });
-      else await workerStore.remove(LAST_PROJECT_KEY);
+      if (projectId && !chosen) return { unavailableProject: true };
+      explicit = true;
     }
     delete batches[batchId];
     await savePendingBatches(batches);
     return { ...batch, projectId: chosen, explicit, ...aiSelection };
   });
   if (!claimed) return pickerUnavailable();
+  if (claimed.unavailableProject) {
+    return { ok: false, code: "PROJECT_UNAVAILABLE", error: (await usesEnglish())
+      ? "This project is no longer available. Choose another project."
+      : "该项目已不可用，请重新选择。" };
+  }
   if (claimed.staleApproval) {
     return { ok: false, code: "AI_CONFIG_CHANGED", error: (await usesEnglish())
       ? "The AI settings changed. Review the updated plan before saving."
@@ -1107,6 +1088,8 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
   let enriched = 0;
   let degraded = 0;
   let aiSkipped = 0;
+  let fallbackAdded = 0;
+  let rememberedChoice = false;
   const stagedUrls = new Set();
   let previousAddedId = null;
   const base = Date.now();
@@ -1119,11 +1102,14 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
       const slice = tabs.slice(start, start + BATCH_SAVE_CHUNK_SIZE);
       const metadata = await Promise.all(slice.map((tab) => extractTabMetadata(tab)));
       const chunk = await queueItemWrite(async () => {
-        const stored = await workerStore.get([STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, COLLECTION_GENERATION_KEY]);
+        const stored = await workerStore.get([
+          STORAGE_KEY, PROJECTS_KEY, LAST_PROJECT_KEY, RECENT_PROJECT_IDS_KEY, COLLECTION_GENERATION_KEY
+        ]);
         if ((stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return null;
         const items = stored[STORAGE_KEY] || [];
         const wasEmpty = items.length === 0;
-        const targetProject = (stored[PROJECTS_KEY] || []).find((project) => project.id === projectId && !project.archived);
+        const projects = stored[PROJECTS_KEY] || [];
+        const targetProject = projects.find((project) => project.id === projectId && !project.archived);
         const target = targetProject?.id || null;
         const shouldAssign = explicit && (!projectId || !!target);
         if (projectId && !target && stored[LAST_PROJECT_KEY] === projectId) {
@@ -1175,7 +1161,17 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
           changed = true;
           committed.push({ duplicated: false, incomplete: isIncomplete(record), item: record, offset });
         }
-        const skipped = changed ? await LeafMoorAISave.commit(items, aiEntries, generation, aiBatch) : 0;
+        const write = {};
+        // 一批收藏只记一次。提交失败不会更新最近使用或下次默认项目。
+        const usedDestination = changed && !rememberedChoice &&
+          (shouldAssign || (target && committed.some(result => !result.duplicated)));
+        if (usedDestination) {
+          if (shouldAssign) write[LAST_PROJECT_KEY] = target || "";
+          if (target) rememberProjectUse(write, projects, stored[RECENT_PROJECT_IDS_KEY], target);
+        }
+        const skipped = changed ? await LeafMoorAISave.commit(items, aiEntries, generation, aiBatch, write) : 0;
+        if (usedDestination) rememberedChoice = true;
+        if (projectId && !target) fallbackAdded += committed.filter(result => !result.duplicated).length;
         if (wasEmpty && committed.some(({ duplicated, offset }) => !duplicated && !slice[offset].incognito)) {
           firstPage = true;
         }
@@ -1216,6 +1212,9 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
     if (movedCount) parts.push(en ? `${movedCount} moved` : `移动 ${movedCount} 篇`);
     if (stayed) parts.push(en ? `${stayed} already added` : `${stayed} 篇已添加过`);
     if (enriched) parts.push(en ? `${enriched} updated` : `更新 ${enriched} 篇信息`);
+    if (fallbackAdded) parts.push(en
+      ? `Project unavailable. Saved ${fallbackAdded} new pages to Inbox.`
+      : `原项目已不可用，${fallbackAdded} 篇新网页已保存到等待整理。`);
     await notify(parts.join(en ? " · " : "，"), "", firstPage && source !== "panel" ? generation : undefined);
     if (!single && degraded > 0) await notify(en ? `${degraded} saves have no cover or summary` : `有 ${degraded} 篇没有封面或摘要`, "skip");
 

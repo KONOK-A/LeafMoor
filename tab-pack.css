@@ -20,7 +20,7 @@ li { padding: 7px 3px; border-top: 1px solid var(--hairline); overflow-wrap: any
 li::marker { color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
 li small { display: block; margin-top: 2px; color: var(--muted); }
 label { display: block; margin: 15px 0 5px; font-weight: 650; }
-input[type=text], select {
+input[type=text], .pack-project {
   width: 100%;
   min-height: 40px;
   padding: 8px 10px;
@@ -68,6 +68,24 @@ button:hover:not(:disabled) { background: var(--btn-soft); }
 button.primary { background: var(--primary); color: var(--on-primary); border-color: transparent; }
 button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 button:disabled { cursor: wait; opacity: .62; }
+.pack-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  font-weight: 560;
+}
+.pack-project[aria-expanded="true"] { border-color: var(--accent); }
+.pack-project svg { flex: none; color: var(--muted); }
+.pack-project span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#pack-project-name { flex: 1; }
+#pack-project-group { max-width: 36%; color: var(--muted); font-size: 12px; font-weight: 500; }
+#project-hint { margin: 5px 0 0; color: var(--accent-ink); font-size: 12px; }
 @media (max-width: 36rem) {
   main { margin-block: 12px; padding: 18px; border-radius: 16px; }
 }

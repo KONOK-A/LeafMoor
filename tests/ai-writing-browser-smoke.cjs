@@ -908,7 +908,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   await waitFields("quickBatchSummary", { title: draft("quickBatchSummary").title, titleEdited: true });
   await libraryCard("quickBatchMove").locator(".project-select").click();
   await library.locator(".lon-folder").filter({ hasText: manualProject }).click();
-  await library.locator(".lon-primary").click();
+  await library.locator("#leafmoor-folder-picker").waitFor({ state: "detached" });
   await waitFields("quickBatchMove", { projectId: manualId });
 
   await library.locator("#openAIReview").click();

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>#night:target ~ .group-base { fill: #ba8969; }</style>
+  <g id="night"/>
+  <!-- Three paper layers stay separated at the 21px navigation size. -->
+  <path class="group-base" fill="#875a40" d="m3 20.7 2.8-1.5 10.2 5.5 10.2-5.5 2.8 1.5a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 22.1a.8.8 0 0 1 0-1.4Z"/>
+  <path fill="#e86232" d="m3 14.2 2.8-1.5 10.2 5.5 10.2-5.5 2.8 1.5a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 15.6a.8.8 0 0 1 0-1.4Z"/>
+  <path fill="#bd4627" d="m5.8 12.7 10.2 5.5v4.2l-.8-.2L3 15.6a.8.8 0 0 1 0-1.4Z"/>
+  <path fill="#efac48" d="M15.2 1.8a1.7 1.7 0 0 1 1.6 0L29 8.4a.8.8 0 0 1 0 1.4l-12.2 6.6a1.7 1.7 0 0 1-1.6 0L3 9.8a.8.8 0 0 1 0-1.4Z"/>
+  <path fill="#d78b35" d="M3 8.4 16 11v5.6l-.8-.2L3 9.8a.8.8 0 0 1 0-1.4Z"/>
+  <path fill="#ffe3a7" d="m16 11 6.6-6.1L29 8.4a.8.8 0 0 1 0 1.4Z"/>
+</svg>

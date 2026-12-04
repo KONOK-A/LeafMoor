@@ -2,8 +2,14 @@ const panelStore = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;
 const STORAGE_KEY = "leafMoorItems";
 const COLLECTION_GENERATION_KEY = "leafMoorCollectionGeneration";
 const PROJECTS_KEY = "leafMoorProjects";
+const PROJECT_GROUPS_KEY = "leafMoorProjectGroups";
+const RECENT_PROJECTS_KEY = "leafMoorRecentProjectIds";
 const ACTIVE_PROJECT_KEY = "leafMoorActiveProject";
 const PROJECT_SCROLL_KEY = "leafMoorPanelProjectScrollLeft";
+// 阅读导航偏好只属于浏览器侧栏，按分组独立保存。
+const PROJECT_GROUP_VIEW_PREFIX = "leafMoorPanelGroupView:";
+const PROJECT_NAV_FOLDED_KEY = "leafMoorPanelNavFolded";
+const LAST_PROJECT_GROUP_KEY = "leafMoorPanelLastGroup";
 const SETTINGS_KEY = "leafMoorSettings";
 const tr = (key, vars) => window.LeafMoorI18n?.t(key, vars) || key;
 // 与全屏界面共享的「当前筛到哪一档」（全部 / 未读 / 已读）：一边切，另一边跟着切。
@@ -45,7 +51,19 @@ let items = [];
 let collectionRevision = 0;
 let collectionGeneration = 0;
 let projects = [];
-let projectNames = new Map();
+let projectsById = new Map();
+let projectGroups = [];
+let groupsById = new Map();
+let recentProjectIds = [];
+let projectPicker = null;
+let navigationPicker = null;
+let visibleProjectGroup = null;
+let lastProjectGroup = null;
+let projectNavFolded;
+let railBeforeFold = null;
+const projectGroupViews = new Map();
+let countedItems;
+let projectCounts = new Map();
 let currentSavedItem = null;
 let currentProjectPicker = null;
 let moveNoticeTimer = 0;
@@ -148,6 +166,10 @@ const template = document.querySelector("#itemTemplate");
 const saveButton = document.querySelector("#saveCurrent");
 const status = document.querySelector("#status");
 const projectFilters = document.querySelector("#projectFilters");
+const projectNavigation = document.querySelector("#projectNavigation");
+const projectInbox = document.querySelector("#projectInbox");
+const projectGroupSwitch = document.querySelector("#projectGroupSwitch");
+const projectNavToggle = document.querySelector("#projectNavToggle");
 const aiReview = window.LeafMoorAIReview;
 const aiCurrentReview = document.querySelector("#aiCurrentReview");
 const aiCurrentContent = document.querySelector("#aiCurrentReviewContent");
@@ -358,7 +380,8 @@ async function init() {
   // 封面（COVERS_KEY）故意不在这批里：它可能比整个列表还大，
   // 排在首屏之后单独读，列表才能最快出来。
   const storedPromise = panelStore
-    .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
+    .get([STORAGE_KEY, COLLECTION_GENERATION_KEY, PROJECTS_KEY, PROJECT_GROUPS_KEY, RECENT_PROJECTS_KEY,
+      ACTIVE_PROJECT_KEY, PROJECT_SCROLL_KEY, SETTINGS_KEY, FILTER_KEY, FILTER_CHOSEN_KEY, ORDER_KEY])
     .catch((error) => ({ __leafMoorLoadError: String(error?.message || error || "读取失败") }));
 
   // ② 读「秒开缓存」并立刻画第一屏：上一回的列表快照就在本页 localStorage 里，
@@ -406,6 +429,11 @@ async function init() {
   collectionGeneration = stored[COLLECTION_GENERATION_KEY] ?? 0;
   items = normalizeItems(migrated || stored[STORAGE_KEY]);
   setPanelProjects(stored[PROJECTS_KEY] || []);
+  setPanelGroups(stored[PROJECT_GROUPS_KEY]);
+  recentProjectIds = stored[RECENT_PROJECTS_KEY] || [];
+  if (projectGroups.length && !localStorageSlow) {
+    try { lastProjectGroup = localStorage.getItem(LAST_PROJECT_GROUP_KEY); } catch {}
+  }
   activeProject = normalizeProject(stored[ACTIVE_PROJECT_KEY]);
   const scrollLeft = stored[PROJECT_SCROLL_KEY];
   savedProjectScrollLeft = Number.isFinite(scrollLeft) && scrollLeft >= 0 ? scrollLeft : null;
@@ -417,7 +445,11 @@ async function init() {
   syncFilterButtons();
   const paintStart2 = nowMs();
   render();
-  renderProjectFilters({ scrollLeft: savedProjectScrollLeft ?? 0, revealActive: savedProjectScrollLeft === null });
+  renderProjectFilters({
+    scrollLeft: savedProjectScrollLeft ?? 0,
+    revealActive: savedProjectScrollLeft === null,
+    restorePosition: true
+  });
   // 没用上缓存时，这一次才是「第一屏」，它才是用户真正等的那一刻。
   if (!cacheHit) seg.paint = Math.round(nowMs() - paintStart2);
   // 把这次打开的分段耗时记下来并（慢的时候）直接显示在界面上。
@@ -433,50 +465,55 @@ async function init() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[COLLECTION_GENERATION_KEY]) {
+  if (area !== "local") return;
+  const groupsChanged = changes[PROJECT_GROUPS_KEY] && setPanelGroups(changes[PROJECT_GROUPS_KEY].newValue);
+  if (changes[RECENT_PROJECTS_KEY]) recentProjectIds = changes[RECENT_PROJECTS_KEY].newValue || [];
+  if (changes[COLLECTION_GENERATION_KEY]) {
     collectionGeneration = changes[COLLECTION_GENERATION_KEY].newValue ?? 0;
   }
-  if (area === "local" && (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY])) {
+  if (changes[STORAGE_KEY] || changes[COVERS_KEY] || changes[PROJECTS_KEY] || changes[COLLECTION_GENERATION_KEY] || groupsChanged) {
     collectionRevision++;
     if (changes[STORAGE_KEY]) items = normalizeItems(changes[STORAGE_KEY].newValue || []);
     if (changes[COVERS_KEY]) covers = changes[COVERS_KEY].newValue || {};
     let projectRemoved = false;
     if (changes[PROJECTS_KEY]) {
       setPanelProjects(changes[PROJECTS_KEY].newValue || []);
-      projectRemoved = activeProject !== "unfiled" && !projects.some(project => project.id === activeProject);
+      projectRemoved = activeProject !== "unfiled" && !projectsById.has(activeProject);
       if (projectRemoved) activeProject = "unfiled";
     }
     render();
-    if (changes[STORAGE_KEY] || changes[PROJECTS_KEY]) renderProjectFilters({ revealActive: projectRemoved });
+    if (changes[STORAGE_KEY] || changes[PROJECTS_KEY] || groupsChanged) {
+      renderProjectFilters({ revealActive: projectRemoved });
+    }
     // Passive data refresh preserves the current project.
     if ((changes[STORAGE_KEY] || changes[PROJECTS_KEY]) && currentItem?.url) syncCurrentTabItem(currentItem.url, { followProject: false });
   }
-  if (area === "local" && changes[ACTIVE_PROJECT_KEY]) {
+  if (changes[ACTIVE_PROJECT_KEY]) {
     const next = normalizeProject(changes[ACTIVE_PROJECT_KEY].newValue);
-    if (next !== activeProject) {
-      activeProject = next;
-      renderProjectFilters({ revealActive: true });
-      render();
-    }
+    changeProjectScope(next);
   }
-  if (area === "local" && changes[SETTINGS_KEY]) {
+  if (changes[SETTINGS_KEY]) {
     const s = changes[SETTINGS_KEY].newValue || {};
     if (typeof s.autoMarkRead === "boolean") autoMarkRead = s.autoMarkRead;
     const nextSort = s.defaultSort || "newest";
     if (nextSort !== sortMode) { sortMode = nextSort; render(); }
   }
-  if (area === "local" && changes[ORDER_KEY]) {
+  if (changes[ORDER_KEY]) {
     orders = changes[ORDER_KEY].newValue || {};
     render();
   }
-  if (area === "local" && changes[FILTER_KEY]) {
+  if (changes[FILTER_KEY]) {
     // 全屏那边切了筛选 → 这边跟着切（反过来同理）。自己写的值不会变，被这个判断挡掉。
     const next = normalizeFilter(changes[FILTER_KEY].newValue);
     if (next !== filter) { filter = next; syncFilterButtons(); render(); }
   }
-  if (area !== "local" || !aiReview) return;
+  if (projectPicker && (groupsChanged || changes[RECENT_PROJECTS_KEY] ||
+      changes[STORAGE_KEY] || changes[PROJECTS_KEY] || changes[COVERS_KEY])) {
+    projectPicker.updateProjects?.(projectPickerData());
+  }
+  if (!aiReview) return;
   const changed = aiReview.updateKeys.some(key => changes[key]);
-  if (changed || changes[STORAGE_KEY] || changes[PROJECTS_KEY]) {
+  if (changed || changes[STORAGE_KEY] || changes[PROJECTS_KEY] || groupsChanged) {
     void refreshCurrentAI();
     void refreshItemActivity();
   }
@@ -602,7 +639,8 @@ async function openItemActivity(itemId) {
 
 function panelJobOptions(item, compact) {
   return {
-    item, compact, projectFor: id => projects.find(project => project.id === id),
+    item, compact, projectFor: id => projectsById.get(id),
+    groupNameFor: project => groupsById.get(project?.groupId)?.name,
     writingReady: aiWritingState?.ready,
     disabled: Boolean(aiCurrentAction),
     onAction: runCurrentAIAction,
@@ -697,6 +735,7 @@ async function loadCovers() {
     const stored = await panelStore.get(COVERS_KEY);
     covers = stored[COVERS_KEY] || {};
     render();
+    projectPicker?.updateProjects?.(projectPickerData());
   } catch { /* 封面读不到就先不显示图 */ }
 }
 
@@ -855,12 +894,25 @@ function syncSaveButtonState(saved, awaitingStorage = false) {
 function setPanelProjects(all) {
   archivedProjectIds = new Set(all.filter(project => project.archived).map(project => project.id));
   projects = all.filter(project => !project.archived);
-  projectNames = new Map(projects.map(project => [project.id, project.name]));
+  projectsById = new Map(projects.map(project => [project.id, project]));
   panelCanClassify = projects.some(project => project.aiEligible !== false);
 }
 
+function setPanelGroups(groups) {
+  const next = Array.isArray(groups) ? groups.map(({ id, name }) => ({ id, name })) : [];
+  if (next.length === projectGroups.length && next.every(({ id, name }, index) =>
+    projectGroups[index].id === id && projectGroups[index].name === name)) return false;
+  projectGroups = next;
+  groupsById = new Map(projectGroups.map(group => [group.id, group]));
+  return true;
+}
+
 function projectName(id) {
-  return projectNames.get(id) || tr("inbox");
+  return projectsById.get(id)?.name || tr("inbox");
+}
+
+function projectGroupId(project) {
+  return groupsById.has(project?.groupId) ? project.groupId : "";
 }
 
 // 只在打开选择器时汇总数量和封面，不为每张卡片复制整份项目列表。
@@ -868,7 +920,8 @@ function projectChoices() {
   const inbox = { id: "", name: tr("inbox"), count: 0 };
   const choices = new Map([["", inbox]]);
   for (const project of projects) {
-    choices.set(project.id, { id: project.id, name: project.name, count: 0, cover: project.cover });
+    const { id, name, cover, pinned } = project;
+    choices.set(id, { id, name, cover, pinned, groupId: projectGroupId(project), count: 0 });
   }
   for (const entry of items) {
     const choice = choices.get(entry.projectId || "");
@@ -879,16 +932,34 @@ function projectChoices() {
   return [...choices.values()];
 }
 
+function projectPickerData() {
+  return { folders: projectChoices(), groups: projectGroups, recentProjectIds };
+}
+
+function openPanelProjectPicker(options) {
+  if (!window.openFolderPicker) return null;
+  const picker = window.openFolderPicker({
+    ...projectPickerData(),
+    theme: document.documentElement.dataset.theme || "light",
+    quickMove: true,
+    ...options,
+    onClose() {
+      options.onClose?.();
+      if (projectPicker === picker) projectPicker = null;
+    }
+  });
+  projectPicker = picker;
+  return picker;
+}
+
 function openProjectPicker(item, anchor) {
   const generation = collectionGeneration;
   const forCurrentPage = !anchor.closest(".item");
-  const picker = window.openFolderPicker({
+  const picker = openPanelProjectPicker({
     anchor,
     onClose: () => { if (forCurrentPage) currentProjectPicker = null; },
-    theme: document.documentElement.dataset.theme || "light",
-    folders: projectChoices(),
     selected: item.projectId || "",
-    quickMove: true,
+    pickerScope: "move",
     onPick: async (projectId, name) => {
       const latest = items.find(entry => entry.id === item.id);
       if (generation !== collectionGeneration || !latest || latest.url !== item.url ||
@@ -896,7 +967,10 @@ function openProjectPicker(item, anchor) {
         return { ok: false, error: tr("operationFailed") };
       }
       if ((latest.projectId || null) === projectId) return;
-      if (!await updateItem(item.id, { projectId })) return { ok: false, error: tr("operationFailed") };
+      const result = await commitItemMutation("update", [item.id], { projectId }, undefined, {
+        generation, projects: [item.projectId || null]
+      });
+      if (!result?.affected) return { ok: false, error: result?.error || tr("operationFailed") };
       const notice = document.querySelector("#moveNotice");
       notice.textContent = projectId ? tr("movedTo", { name }) : tr("movedToInbox");
       clearTimeout(moveNoticeTimer);
@@ -911,15 +985,32 @@ function openProjectPicker(item, anchor) {
   if (forCurrentPage) currentProjectPicker = picker;
 }
 
+function changeProjectScope(target, restorePosition = false) {
+  if (target === activeProject) return false;
+  activeProject = target;
+  renderProjectFilters({ revealActive: !restorePosition, restorePosition });
+  render();
+  return true;
+}
+
+function selectPanelProject(projectId, { restorePosition = false } = {}) {
+  cancelCurrentLocate();
+  const target = normalizeProject(projectId || "unfiled");
+  if (changeProjectScope(target, restorePosition)) {
+    panelStore.set({ [ACTIVE_PROJECT_KEY]: target }).catch(() => {});
+  } else if (!restorePosition) {
+    railBeforeFold = null;
+    nextFrame(ensureActiveProjectVisible);
+  }
+}
+
 function followCurrentProject(projectId) {
   const target = normalizeProject(projectId || "unfiled");
-  if (target !== activeProject) {
-    activeProject = target;
-    renderProjectFilters();
-    render();
+  if (changeProjectScope(target)) {
     panelStore.set({ [ACTIVE_PROJECT_KEY]: target }).catch(() => {});
+  } else {
+    nextFrame(ensureActiveProjectVisible);
   }
-  nextFrame(ensureActiveProjectVisible);
 }
 
 function fallbackMetadata(tab) {
@@ -1033,6 +1124,7 @@ list.addEventListener("click", (event) => {
     const preview = event.target.closest(".view-tab-pack");
     if (preview) window.LeafMoorTabPackPreview.open(item, preview);
     else if (event.target.closest(".restore-tab-pack")) restoreTabPack(item);
+    else if (event.target.closest(".tab-pack-group-project")) openProjectPicker(item, event.target.closest(".tab-pack-group-project"));
   } else if (event.target.closest(".read-toggle")) {
     const button = event.target.closest(".read-toggle");
     if (button.hasAttribute("aria-busy")) return;
@@ -1051,7 +1143,7 @@ list.addEventListener("click", (event) => {
 });
 
 function refreshTabPackProject(event) {
-  const select = event.target.closest(".tab-pack-project");
+  const select = event.target.closest("select.tab-pack-project");
   if (!select) return;
   const item = items.find((entry) => entry.id === select.closest(".item").dataset.id);
   if (item && isTabPack(item)) showTabPackProject(select, item.projectId, event.type === "focusin");
@@ -1061,7 +1153,7 @@ list.addEventListener("focusin", refreshTabPackProject);
 list.addEventListener("focusout", refreshTabPackProject);
 
 list.addEventListener("change", async (event) => {
-  const select = event.target.closest(".tab-pack-project");
+  const select = event.target.closest("select.tab-pack-project");
   if (!select) return;
   const item = items.find((entry) => entry.id === select.closest(".item").dataset.id);
   if (!item || !isTabPack(item)) return;
@@ -1319,7 +1411,11 @@ function showItemContextMenu(item, trigger, event) {
     ...(!pack && aiReview ? [sidepanelMenuItem(tr("aiActionsMenu"), "spark", () =>
       window.LeafMoorWritingUI?.openActions(item, trigger, collectionGeneration, reportQuickWriting,
         panelCallbacks, !!aiWritingState?.ready, ensureDialogLoaded))] : []),
-    ...(!pack ? [sidepanelMenuItem(tr("moveTo"), "folder", () => openProjectPicker(item, trigger.closest(".item").querySelector(".item-project")))] : []),
+    sidepanelMenuItem(tr("moveTo"), "folder", () => {
+      const card = trigger.closest(".item");
+      const control = card.querySelector(pack ? ".tab-pack-group-project:not([hidden])" : ".item-project");
+      openProjectPicker(item, control || trigger);
+    }),
     ...(!pack && safeTarget(item.url) && window.LeafMoorRefreshUI
       ? [sidepanelMenuItem(tr("refreshBookmarks"), "refresh", async () => {
         try {
@@ -1508,8 +1604,8 @@ function renderSlice(visible, start, token) {
     let article = itemMap.get(item.id);
     const content = article && itemCardContent.get(article);
     if (!article) { article = createItem(item); itemMap.set(item.id, article); }
-    else if (content?.item !== item || content.projects !== projects || content.covers !== covers ||
-      content.language !== document.documentElement.lang) updateItemCard(article, item);
+    else if (content?.item !== item || content.projects !== projects || content.groups !== projectGroups ||
+      content.covers !== covers || content.language !== document.documentElement.lang) updateItemCard(article, item);
     const next = list.children[index];
     if (!next && article.parentNode !== list) pendingCards.append(article);
     else if (next !== article) list.insertBefore(article, next || null);
@@ -1675,20 +1771,221 @@ function saveLocateDiag(record) {
   } catch {}
 }
 
-function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealActive = false } = {}) {
-  const counts = new Map();
-  let unfiled = 0;
-  for (const item of items) {
-    if (item.projectId) counts.set(item.projectId, (counts.get(item.projectId) || 0) + 1);
-    else unfiled += 1;
+function groupView(groupId) {
+  if (!projectGroupViews.has(groupId)) {
+    let view;
+    if (!localStorageSlow) {
+      try { view = JSON.parse(localStorage.getItem(PROJECT_GROUP_VIEW_PREFIX + groupId)); } catch {}
+    }
+    projectGroupViews.set(groupId, {
+      projectId: typeof view?.projectId === "string" ? view.projectId : null,
+      scrollLeft: Number.isFinite(view?.scrollLeft) && view.scrollLeft >= 0 ? view.scrollLeft : 0
+    });
   }
+  return projectGroupViews.get(groupId);
+}
+
+function rememberGroupView(groupId, patch) {
+  const view = groupView(groupId);
+  const next = { ...view, ...patch };
+  if (next.projectId === view.projectId && next.scrollLeft === view.scrollLeft) return;
+  projectGroupViews.set(groupId, next);
+  if (localStorageSlow) return;
+  try { localStorage.setItem(PROJECT_GROUP_VIEW_PREFIX + groupId, JSON.stringify(next)); } catch {}
+}
+
+function groupProjects(groupId) {
+  const members = projects.filter(project => projectGroupId(project) === groupId);
+  return [...members.filter(project => project.pinned), ...members.filter(project => !project.pinned)];
+}
+
+// Keep partial chips readable at both scroll edges while leaving the active chip untouched.
+let projectEdgeFrame = false;
+function queueProjectFilterEdges() {
+  if (visibleProjectGroup === null || projectEdgeFrame) return;
+  projectEdgeFrame = true;
+  nextFrame(() => {
+    projectEdgeFrame = false;
+    const { clientWidth, scrollLeft, scrollWidth } = projectFilters;
+    const grouped = visibleProjectGroup !== null && clientWidth > 20;
+    let moreStart = grouped && scrollLeft > 1;
+    let moreEnd = grouped && scrollWidth - scrollLeft - clientWidth > 1;
+    if (moreStart || moreEnd) {
+      const active = projectFilters.querySelector(".project-filter.active");
+      if (active) {
+        const rail = projectFilters.getBoundingClientRect();
+        const chip = active.getBoundingClientRect();
+        if (chip.left < rail.left + 10 && chip.right > rail.left) moreStart = false;
+        if (chip.right > rail.right - 10 && chip.left < rail.right) moreEnd = false;
+      }
+    }
+    projectFilters.toggleAttribute("data-more-start", moreStart);
+    projectFilters.toggleAttribute("data-more-end", moreEnd);
+  });
+}
+
+projectFilters.addEventListener("scroll", () => {
+  if (railBeforeFold && projectFilters.scrollLeft !== railBeforeFold.compact) railBeforeFold = null;
+  queueProjectFilterEdges();
+}, { passive: true });
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(queueProjectFilterEdges).observe(projectFilters);
+}
+
+function activeProjectGroup() {
+  if (!projectGroups.length) return null;
+  const active = projectsById.get(activeProject);
+  if (active) return projectGroupId(active);
+  const populated = new Set(projects.map(projectGroupId));
+  if (populated.has(lastProjectGroup)) return lastProjectGroup;
+  return projectGroups.find(group => populated.has(group.id))?.id || "";
+}
+
+function groupJumpTarget(groupId, first) {
+  const remembered = projectsById.get(groupView(groupId).projectId);
+  if (remembered && projectGroupId(remembered) === groupId) return remembered;
+  return first || groupProjects(groupId)[0];
+}
+
+// 收起后横栏变宽，浏览器会把超出范围的偏移压到最右端。
+// 用户没有另选项目或滚动时，保存原偏移，重新打开侧栏也能回到同一处。
+function projectScrollOffset() {
+  const offset = projectFilters.scrollLeft;
+  return railBeforeFold?.compact === offset ? railBeforeFold.expanded : offset;
+}
+
+function syncProjectNavControls() {
+  const grouped = visibleProjectGroup !== null;
+  if (grouped && projectNavFolded === undefined) {
+    projectNavFolded = false;
+    if (!localStorageSlow) {
+      try { projectNavFolded = localStorage.getItem(PROJECT_NAV_FOLDED_KEY) === "1"; } catch {}
+    }
+  }
+  const compact = grouped && projectNavFolded;
+  projectNavigation.classList.toggle("is-compact", compact);
+  projectNavToggle.hidden = projectGroupSwitch.hidden = !grouped;
+  projectInbox.hidden = !grouped || compact;
+  if (!grouped) return;
+
+  const inInbox = activeProject === "unfiled";
+  const count = projectCounts.get("unfiled") || 0;
+  const inboxLabel = `${tr("inbox")} · ${count}`;
+  projectInbox.toggleAttribute("data-has-items", count > 0);
+  projectInbox.title = inboxLabel;
+  projectInbox.setAttribute("aria-label", inboxLabel);
+  projectGroupSwitch.toggleAttribute("data-has-items", count > 0);
+  const name = groupsById.get(visibleProjectGroup)?.name || tr("ungrouped");
+  projectInbox.classList.toggle("active", inInbox);
+  projectInbox.setAttribute("aria-pressed", String(inInbox));
+  setText(projectGroupSwitch.querySelector(".project-name"), name);
+  projectGroupSwitch.classList.toggle("is-inbox", inInbox);
+  projectGroupSwitch.toggleAttribute("data-ungrouped", !visibleProjectGroup);
+  const context = inInbox ? inboxLabel : count ? `${name} · ${inboxLabel}` : name;
+  projectGroupSwitch.title = compact
+    ? tr("panelCompactProject", { name: context })
+    : tr("panelProjectGroupAria", { name });
+  projectGroupSwitch.setAttribute("aria-label", projectGroupSwitch.title);
+  projectNavToggle.setAttribute("aria-expanded", String(!compact));
+  projectNavToggle.title = tr(compact ? "panelExpandNav" : "panelCollapseNav");
+  projectNavToggle.setAttribute("aria-label", projectNavToggle.title);
+}
+
+projectNavToggle.addEventListener("click", () => {
+  if (visibleProjectGroup === null) return;
+  navigationPicker?.close();
+  const offset = projectFilters.scrollLeft;
+  projectNavFolded = !projectNavFolded;
+  if (projectNavFolded) {
+    syncProjectNavControls();
+    railBeforeFold = { expanded: offset, compact: projectFilters.scrollLeft };
+  } else {
+    const active = projectFilters.querySelector(".project-filter.active")?.getBoundingClientRect();
+    const rail = projectFilters.getBoundingClientRect();
+    const keepVisible = active && active.right > rail.left && active.left < rail.right;
+    syncProjectNavControls();
+    if (railBeforeFold?.compact === offset) projectFilters.scrollLeft = railBeforeFold.expanded;
+    else if (keepVisible) ensureActiveProjectVisible();
+    railBeforeFold = null;
+  }
+  queueProjectFilterEdges();
+  if (!localStorageSlow) {
+    try { localStorage.setItem(PROJECT_NAV_FOLDED_KEY, projectNavFolded ? "1" : "0"); } catch {}
+  }
+});
+
+projectInbox.addEventListener("click", () => selectPanelProject("unfiled"));
+projectGroupSwitch.addEventListener("click", () => {
+  if (navigationPicker) {
+    navigationPicker.close();
+    return;
+  }
+  navigationPicker = openPanelProjectPicker({
+    anchor: projectGroupSwitch,
+    titleText: tr("panelChooseProject"),
+    selected: activeProject === "unfiled" ? "" : activeProject,
+    pickerScope: "navigate",
+    defaultGroupId: visibleProjectGroup,
+    onClose() {
+      projectGroupSwitch.setAttribute("aria-expanded", "false");
+      navigationPicker = null;
+    },
+    onPick: (id) => selectPanelProject(id),
+    groupJumpTarget,
+    onPickGroup(id) {
+      const target = groupJumpTarget(id || "");
+      if (target) selectPanelProject(target.id, { restorePosition: true });
+    }
+  });
+  if (navigationPicker) projectGroupSwitch.setAttribute("aria-expanded", "true");
+});
+
+function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealActive = false, restorePosition = false } = {}) {
+  const groupId = activeProjectGroup();
+  const changedGroup = groupId !== visibleProjectGroup;
+  if (changedGroup) {
+    if (visibleProjectGroup !== null && projectFilters.clientWidth) {
+      rememberGroupView(visibleProjectGroup, { scrollLeft: projectScrollOffset() });
+    }
+    railBeforeFold = null;
+    visibleProjectGroup = groupId;
+    const view = groupId === null ? null : groupView(groupId);
+    scrollLeft = view?.scrollLeft ?? savedProjectScrollLeft ?? 0;
+    // Returning to a group keeps its viewport. An explicit project selection or reading navigation reveals the target.
+    revealActive = !restorePosition || view?.projectId !== activeProject;
+  }
+
+  const grouped = groupId !== null;
+  projectNavigation.classList.toggle("has-groups", grouped);
+  if (grouped) {
+    if (activeProject !== "unfiled") rememberGroupView(groupId, { projectId: activeProject });
+    if (lastProjectGroup !== groupId) {
+      lastProjectGroup = groupId;
+      if (!localStorageSlow) {
+        try { localStorage.setItem(LAST_PROJECT_GROUP_KEY, groupId); } catch {}
+      }
+    }
+  } else {
+    navigationPicker?.close();
+    projectFilters.removeAttribute("data-more-start");
+    projectFilters.removeAttribute("data-more-end");
+  }
+
+  if (countedItems !== items) {
+    countedItems = items;
+    projectCounts = new Map();
+    for (const item of items) {
+      const id = item.projectId || "unfiled";
+      projectCounts.set(id, (projectCounts.get(id) || 0) + 1);
+    }
+  }
+  syncProjectNavControls();
   const container = projectFilters;
   const existing = new Map([...container.children].map(button => [button.dataset.project, button]));
-  // 侧栏只保留「等待整理 + 具体项目」：它陪伴当前阅读范围，不承担全库总览。
-  // 「等待整理」和普通项目走完全相同的点击、存储与跨视图同步逻辑。
+  const visibleProjects = grouped ? groupProjects(groupId) : projects;
   const choices = [
-    { id: "unfiled", name: tr("inbox"), count: unfiled },
-    ...projects.map((project) => ({ ...project, count: counts.get(project.id) || 0 }))
+    ...(grouped ? [] : [{ id: "unfiled", name: tr("inbox"), count: projectCounts.get("unfiled") || 0 }]),
+    ...visibleProjects.map(({ id, name }) => ({ id, name, count: projectCounts.get(id) || 0 }))
   ];
   choices.forEach((choice, index) => {
     let button = existing.get(choice.id);
@@ -1701,17 +1998,12 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
       const name = document.createElement("span");
       name.className = "project-name";
       button.append(name, document.createElement("strong"));
-      button.addEventListener("click", () => {
-        cancelCurrentLocate();
-        activeProject = normalizeProject(choice.id);
-        renderProjectFilters({ revealActive: true });
-        render();
-        panelStore.set({ [ACTIVE_PROJECT_KEY]: activeProject });
-      });
+      button.addEventListener("click", () => selectPanelProject(choice.id));
     }
     const selected = activeProject === choice.id;
     button.classList.toggle("active", selected);
     if (button.getAttribute("aria-pressed") !== String(selected)) button.setAttribute("aria-pressed", String(selected));
+    if (button.title !== choice.name) button.title = choice.name;
     setText(button.firstElementChild, choice.name);
     setText(button.lastElementChild, choice.count);
     if (container.children[index] !== button) container.insertBefore(button, container.children[index] || null);
@@ -1719,7 +2011,13 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
   for (const button of existing.values()) button.remove();
   // 更新计数与项目按钮时保留横向位置，只有切换项目才定位选中的按钮。
   container.scrollLeft = scrollLeft;
-  if (revealActive) nextFrame(ensureActiveProjectVisible);
+  if (revealActive) {
+    railBeforeFold = null;
+    nextFrame(ensureActiveProjectVisible);
+  } else if (changedGroup && grouped && projectNavFolded && scrollLeft > container.scrollLeft) {
+    railBeforeFold = { expanded: scrollLeft, compact: container.scrollLeft };
+  }
+  queueProjectFilterEdges();
 }
 
 function ensureActiveProjectVisible() {
@@ -1795,7 +2093,11 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture", "pointer
 function saveProjectScrollPosition() {
   // 项目还没加载时，不能把临时空栏的位置写回。
   if (savedProjectScrollLeft === undefined || !projectFilters.clientWidth) return;
-  const { scrollLeft } = projectFilters;
+  const scrollLeft = projectScrollOffset();
+  if (visibleProjectGroup !== null) {
+    rememberGroupView(visibleProjectGroup, { scrollLeft });
+    return;
+  }
   if (scrollLeft === savedProjectScrollLeft) return;
   savedProjectScrollLeft = scrollLeft;
   panelStore.set({ [PROJECT_SCROLL_KEY]: scrollLeft }).catch(() => {
@@ -1815,7 +2117,7 @@ function normalizeProject(projectId) {
   if (projectId === "unfiled") return "unfiled";
   // 「全部项目」只属于全屏图板总览；侧栏没有这个范围，收到 all 或失效项目时
   // 回到「等待整理」，保证始终有一个真实可见的目录处于选中状态。
-  return projects.some((project) => project.id === projectId) ? projectId : "unfiled";
+  return projectsById.has(projectId) ? projectId : "unfiled";
 }
 
 // 旧收藏只有 read 布尔、没有 status：按 read 推导成三档之一，兼容已有数据。
@@ -1935,7 +2237,7 @@ function showTabPackProject(select, projectId, expanded) {
 }
 
 function updateItemCard(article, item) {
-  itemCardContent.set(article, { item, projects, covers, language: document.documentElement.lang });
+  itemCardContent.set(article, { item, projects, covers, groups: projectGroups, language: document.documentElement.lang });
   const pack = isTabPack(item);
   const projectButton = article.querySelector(".item-project");
   projectButton.hidden = pack;
@@ -1965,9 +2267,19 @@ function updateItemCard(article, item) {
   if (pack) {
     setText(article.querySelector(".restore-tab-pack"), tr("restoreTabPack"));
     setText(article.querySelector(".view-tab-pack"), tr("viewTabPack"));
-    const select = article.querySelector(".tab-pack-project");
-    select.setAttribute("aria-label", tr("projectMembership"));
-    showTabPackProject(select, item.projectId, select === document.activeElement);
+    const select = article.querySelector("select.tab-pack-project");
+    const button = article.querySelector(".tab-pack-group-project");
+    select.hidden = Boolean(projectGroups.length);
+    button.hidden = !select.hidden;
+    if (select.hidden) {
+      const name = projectName(item.projectId);
+      setText(button.firstElementChild, name);
+      button.title = tr("changePageProject", { name });
+      button.setAttribute("aria-label", button.title);
+    } else {
+      select.setAttribute("aria-label", tr("projectMembership"));
+      showTabPackProject(select, item.projectId, select === document.activeElement);
+    }
   }
   if (!pack) {
     readToggle.classList.toggle("is-on", item.status === "done");
@@ -2122,11 +2434,16 @@ function safeTarget(url) {
   }
 }
 
-async function commitItemMutation(operation, ids, patch = {}, cover) {
+async function commitItemMutation(operation, ids, patch = {}, cover, expectedMove) {
   const revision = collectionRevision;
   const targets = new Set(ids);
   try {
-    const response = await chrome.runtime.sendMessage({ type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover });
+    const response = await chrome.runtime.sendMessage({
+      type: "MUTATE_ITEMS", operation, ids: [...targets], patch, cover, ...(expectedMove && { expectedMove })
+    });
+    if (expectedMove && !response?.ok) {
+      return { ok: false, error: tr(response?.error === "moveSelectionChanged" ? "moveSelectionChanged" : "operationFailed") };
+    }
     if (!response?.ok) throw new Error(response?.error || "Item write failed");
     // The storage notification normally updates the view. Apply the local delta when it has not arrived yet.
     if (collectionRevision === revision && response.affected) {

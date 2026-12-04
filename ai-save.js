@@ -100,8 +100,8 @@
     } };
   }
 
-  async function commit(items, entries, generation, batch) {
-    const ordinary = { [ITEMS]: items };
+  async function commit(items, entries, generation, batch, collectionPatch) {
+    const ordinary = { ...collectionPatch, [ITEMS]: items };
     if (!entries.length || !globalThis.LeafMoorAIJobs) {
       await localStore.set(ordinary);
       return batch ? entries.length : 0;
@@ -114,7 +114,7 @@
       const queued = await globalThis.LeafMoorAIJobs.stageNew(staged, entries, generation, batch);
       if (batch) skipped = entries.length - queued;
       keys = Object.keys(staged);
-      if (keys.length > 1) before = await localStore.get(keys);
+      if (keys.some(key => !Object.hasOwn(ordinary, key))) before = await localStore.get(keys);
     } catch {
       skipped = entries.length;
     }

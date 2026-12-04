@@ -167,8 +167,12 @@ const text = (el, selector) => el?.querySelector(selector)?.textContent || "";
   // 子项目已有明确的缩进层级，所以首页也常显，方便直接切换和接收拖拽。
   check("默认（全部项目）下也显示左侧项目列表", document.querySelector(".projects-section").classList.contains("is-visible"));
   const art = [...document.querySelectorAll(".project-sidebar .nav-art-icon")];
+  const drawings = art.map(icon => icon.matches("img")
+    ? new window.DOMParser().parseFromString(fs.readFileSync(path.join(ROOT, icon.getAttribute("src")), "utf8"), "image/svg+xml").documentElement
+    : icon);
   check("两个入口使用不同的装饰性矢量图标", art.length === 2 && art.every(icon =>
-    icon.getAttribute("aria-hidden") === "true" && icon.querySelectorAll("path").length >= 3) && art[0].innerHTML !== art[1].innerHTML);
+    icon.getAttribute("aria-hidden") === "true") && drawings.every(svg => svg.querySelectorAll("path").length >= 3)
+    && drawings[0].innerHTML !== drawings[1].innerHTML);
   check("侧栏不再出现项目标题与加号", !document.querySelector("#toggleProjects") && !document.querySelector("#showProjectForm"));
   check("项目总览工具栏提供新建入口", document.querySelector(".collection-bar .board-create")?.hidden === false);
   check("首页不再出现重复浏览器职责的“最近在看”", !document.querySelector("#recentSection"));

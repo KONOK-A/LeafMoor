@@ -1127,6 +1127,7 @@ test("classify bounds and sanitizes text, omits item URLs and project IDs, and s
   const h = harness();
   const config = await activate(h, fixtureProfile, { bodyMode: "listed", bodyDomains: ["news.example.com"] });
   const items = h.model.prepare(sample, [project, { id: "another-project-id", name: "General", note: "me@example.com" }]).candidates;
+  items[0].groupName = "Kitchen https://notes.example.com/private";
   const item = {
     ...sample,
     title: "Banana bread https://private.example.com/path?session=abcd",
@@ -1154,6 +1155,9 @@ test("classify bounds and sanitizes text, omits item URLs and project IDs, and s
   assert.equal(message.page.hostname, "news.example.com");
   assert.equal(Array.from(message.page.body).length <= 6000, true);
   assert.deepEqual(message.candidates.map(candidate => candidate.alias), ["p1", "p2"]);
+  assert.equal(message.candidates[0].groupName, "Kitchen [URL]");
+  assert.equal(Object.hasOwn(message.candidates[1], "groupName"), false);
+  assert.match(call.payload.messages[0].content, /groupName.*classify into a specific project/i);
 
   await h.model.classify(config, { ...sample, url: "https://sub.news.example.com/path" }, items, body);
   assert.equal(Object.hasOwn(JSON.parse(h.calls.at(-1).payload.messages[1].content).page, "body"), false);

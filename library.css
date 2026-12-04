@@ -177,7 +177,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 .project-nav.active :is(.inbox-icon, .all-icon) {
   background: transparent;
 }
-.inbox-icon svg.nav-art-icon,
+.inbox-icon .nav-art-icon,
 .all-icon svg.nav-art-icon { width: 29px; height: 29px; fill: none; stroke: none; }
 .inbox-body { display: grid; min-width: 0; }
 /* 注意优先级：.project-nav strong 也会命中 .inbox-title，所以这里要写两级才盖得住 */
@@ -262,8 +262,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
   border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
 }
 .group-toggle[aria-expanded="true"] .group-chevron { transform: rotate(45deg); }
-.group-art { flex: none; width: 21px; height: 21px; }
-[data-theme="dark"] .group-art .group-base { fill: #ba8969; }
+.group-art { display: block; flex: none; width: 21px; height: 21px; background: var(--group-mark) center / contain no-repeat; }
 .project-group[data-group=""] .group-art { filter: grayscale(1); opacity: .74; }
 .group-copy { display: grid; min-width: 0; gap: 2px; line-height: 1.45; }
 .group-name, .group-current, .group-member-name, .group-member-source, .group-destinations .folder-menu-item span {
@@ -314,7 +313,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 .lod-panel:has(.group-art) .lod-head { align-items: center; gap: 11px; }
 .lod-panel:has(.group-art) .lod-copy { padding-top: 0; }
 .lod-icon:has(.group-art) { width: 34px; height: 34px; border: 0; background: transparent; }
-.lod-icon svg.group-art { width: 34px; height: 34px; stroke: none; }
+.lod-icon .group-art { width: 34px; height: 34px; }
 .lod-panel:has(.group-art) .lod-input { background: var(--card); padding: 9px 12px; }
 .lod-panel:has(.group-art) .lod-input:focus {
   outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
@@ -360,6 +359,8 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 .group-selection-summary, .group-error { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .group-transfers::before { content: " · "; }
 .group-error { margin: 0 0 10px; color: var(--accent-ink); }
+.new-project-group { min-width: 0; cursor: pointer; }
+.lod-field:has(.new-project-group) + .group-error { margin: 8px 0 0; }
 .lod-panel:has(.group-art) .lod-foot { padding-top: 14px; border-top-color: var(--hairline); }
 @media (max-height: 610px) {
   .lod-panel:has(.group-art) { gap: 12px; padding-block: 16px 0; }
@@ -1016,7 +1017,7 @@ select:hover { border-color: var(--card-line); }
     grid-template-columns: 24px minmax(0,1fr) auto; min-height: 40px; margin: 0; gap: 6px; padding: 5px 7px;
   }
   .inbox-icon, .all-icon { width: 24px; height: 24px; border-radius: 7px; }
-  .inbox-icon svg.nav-art-icon, .all-icon svg.nav-art-icon { width: 18px; height: 18px; }
+  .inbox-icon .nav-art-icon, .all-icon svg.nav-art-icon { width: 18px; height: 18px; }
   .inbox-hint, .sidebar-slogan { display: none; }
   .projects-section.is-visible { grid-column: 1 / -1; margin: 0; }
   .project-list {

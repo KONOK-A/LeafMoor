@@ -4,6 +4,7 @@
   const BATCHES = "leafMoorAIJobBatches";
   const ITEMS = "leafMoorItems";
   const PROJECTS = "leafMoorProjects";
+  const PROJECT_GROUPS = "leafMoorProjectGroups";
   const GENERATION = "leafMoorCollectionGeneration";
   const CONFIG_REVISION = "leafMoorAIRevision";
   const PREVIEWS = "leafMoorAIWritingPreviews";
@@ -599,6 +600,16 @@
     return model().prepare(evidenceItem(item), projects);
   }
 
+  async function addCandidateGroupNames(candidates, projectById) {
+    if (!candidates.some(({ id }) => projectById.get(id)?.groupId)) return candidates;
+    const stored = await localStore.get(PROJECT_GROUPS);
+    const names = new Map((stored[PROJECT_GROUPS] || []).map(group => [group.id, group.name]));
+    return candidates.map(candidate => {
+      const groupName = names.get(projectById.get(candidate.id)?.groupId);
+      return groupName ? { ...candidate, groupName } : candidate;
+    });
+  }
+
   function finishWriting(state, job, details = {}) {
     const status = job.writingApplied ? "written" : details.status || "writing_skipped";
     const code = job.writingApplied ? details.writtenCode : details.code || "NO_WRITING_EVIDENCE";
@@ -738,12 +749,13 @@
       const evidence = text || materials.images || materials.captionText ? "body" : "metadata";
       const definitions = new Map(await Promise.all(candidates.map(async candidate =>
         [candidate.id, await definitionInput(candidate)])));
+      const routingCandidates = await addCandidateGroupNames(candidates, state.projectById);
       const requestOptions = { bodySource: source, ...materials, ...(writingRequested && { write: true, ...options }) };
       transition(state, job, "sent", { evidence, materials: materialsForReview(body, requestOptions) });
       await save(state);
       // Persist the dispatch intent before invoking the provider. Only await it outside the collection writer.
       const outcome = Promise.resolve()
-        .then(() => model().classify(state.config, page, candidates, text, controller.signal, requestOptions))
+        .then(() => model().classify(state.config, page, routingCandidates, text, controller.signal, requestOptions))
         .then(answer => ({ answer }), error => ({ error }));
       return { definitions, evidenceById, evidenceId, outcome, writingRequested, fields, route: candidates.length > 0 };
     });

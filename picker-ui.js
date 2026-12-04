@@ -17,11 +17,11 @@
 
   // 新建项目：默认走后台的 CREATE_PROJECT；
   // 调用方也可以自己传 onCreateProject 覆盖（比如扩展页想顺带刷新本地列表）。
-  async function defaultCreateProject(name) {
+  async function defaultCreateProject(name, groupId) {
     let response = null;
-    try { response = await chrome.runtime.sendMessage({ type: "CREATE_PROJECT", name }); }
+    try { response = await chrome.runtime.sendMessage({ type: "CREATE_PROJECT", name, ...(groupId && { groupId }) }); }
     catch { /* 上下文失效时安静失败 */ }
-    return response?.project || null;
+    return response;
   }
 
   function safeRuntimeUrl(path) {
@@ -33,35 +33,46 @@
     const data = options || {};
     const isPopover = !!data.anchor;
     const quickMove = isPopover && data.quickMove === true;
+    const scope = data.pickerScope || (isPopover ? "move" : "save");
+    const navigate = scope === "navigate";
+    const canCreate = !navigate && scope !== "pack" && (!quickMove || typeof data.onCreateProject === "function");
     const language = data.language === "en" || (!data.language && document.documentElement.lang === "en") ? "en" : "zh-CN";
     const copy = language === "en" ? {
-      projects: "Choose a project", newProject: "New project name", cancel: "Cancel", moveTitle: "Move this save to which project?",
-      saveTitle: "Add to which project?", saveSingleTitle: "Add this page to which project?",
-      singleSaved: "This page is already added — confirming will move it to the selected project", singleNew: "Choose a project to add this page",
+      projects: "Choose a project", newProject: "New project name", cancel: "Cancel", close: "Close", moveTitle: "Move to project",
+      saveTitle: "Save to project", singleSaved: "Already saved. This will move it to the selected project.",
       singleWriting: "AI will draft a title and summary with one request at most. Your provider may charge for it.",
       saveAndDraft: (name) => `Add to “${name}” and draft`,
-      createAndDraft: (name) => `Create “${name}” and draft`, reload: "Review updated plan",
-      batchSaved: (total, saved) => `${total} tabs, including ${saved} already added — confirming will move them to the selected project`,
-      batchNew: (total) => `${total} tabs — choose a project to start adding them`, pages: (n) => `View the ${n} pages to be added`,
-      newMove: "Type a new project name and press Enter to move", newSave: "Type a new project name and press Enter to add", inbox: "Inbox",
-      processing: "Working…", createMove: (name) => `Create “${name}” and move`, createSave: (name) => `Create “${name}” and add`,
+      createAndDraft: "Create and draft", reload: "Review updated plan",
+      batchSaved: (total, saved) => `${saved} of ${total} tabs are already saved and will move to the selected project.`,
+      pages: (n) => `View ${n} pages`,
+      processing: "Working…", createMove: "Create and move", createSave: "Create and save",
       moveTo: (name) => `Move to “${name}”`, saveTo: (name) => `Add to “${name}”`, createFailed: "Couldn’t create the project. Try again.",
-      justSaveTo: (name) => `Just add to “${name}”`, justCreateSave: (name) => `Create “${name}” and just add`,
-      failed: "Something went wrong. Try again."
+      justSaveTo: (name) => `Just add to “${name}”`, justCreateSave: "Create and save only",
+      failed: "Something went wrong. Try again.", ungrouped: "Ungrouped", recent: "Recently used",
+      clearSearch: "Clear search", search: "Find projects or groups", noMatches: "No matching projects", create: "New project",
+      name: "Project name", createNamed: name => `Create “${name}”`, group: "Group", back: "Back to projects", noProject: "Choose a project",
+      missing: "The selected project is no longer available. Choose another project.",
+      missingGroup: "This group is no longer available. Choose another group.",
+      duplicate: "A project with this name belongs to a different group. Select it in the project list.",
+      openGroup: name => `Switch to ${name}`
     } : {
-      projects: "选择项目", newProject: "新建项目名称", cancel: "取消", moveTitle: "把这篇放到哪个项目？",
-      saveTitle: "添加到哪个项目？", saveSingleTitle: "把这个网页添加到哪个项目？",
-      singleSaved: "这个网页已经添加过——确认后会一并移进你选的项目", singleNew: "选好项目后就会添加这个网页",
+      projects: "选择项目", newProject: "新建项目名称", cancel: "取消", close: "关闭", moveTitle: "移动到项目",
+      saveTitle: "收藏到项目", singleSaved: "此网页已收藏，确认后将移到所选项目。",
       singleWriting: "AI 会为网页拟写标题和摘要，最多发送 1 次请求，服务商可能计费。",
       saveAndDraft: (name) => `添加到「${name}」并拟写`,
-      createAndDraft: (name) => `新建「${name}」并拟写`, reload: "查看更新后的方案",
-      batchSaved: (total, saved) => `共 ${total} 个标签页，其中 ${saved} 个已经添加过——确认后会一并移进你选的项目`,
-      batchNew: (total) => `共 ${total} 个标签页，选好项目后就会开始添加`, pages: (n) => `查看将要添加的 ${n} 个网页`,
-      newMove: "输入新项目名，回车直接移入", newSave: "输入新项目名，回车直接添加进去", inbox: "等待整理",
-      processing: "正在处理…", createMove: (name) => `新建「${name}」并移入`, createSave: (name) => `新建「${name}」并添加`,
+      createAndDraft: "创建并拟写", reload: "查看更新后的方案",
+      batchSaved: (total, saved) => `共 ${total} 个标签页，已收藏的 ${saved} 个也会移到所选项目。`,
+      pages: (n) => `查看 ${n} 个网页`,
+      processing: "正在处理…", createMove: "创建并移入", createSave: "创建并收藏",
       moveTo: (name) => `移动到「${name}」`, saveTo: (name) => `添加到「${name}」`, createFailed: "新建项目失败，请重试。",
-      justSaveTo: (name) => `仅添加到「${name}」`, justCreateSave: (name) => `新建「${name}」并仅添加`,
-      failed: "操作失败，请重试。"
+      justSaveTo: (name) => `仅添加到「${name}」`, justCreateSave: "创建并仅收藏",
+      failed: "操作失败，请重试。", ungrouped: "未分组", recent: "最近使用",
+      clearSearch: "清空搜索", search: "搜索项目或分组", noMatches: "没有匹配的项目", create: "新建项目",
+      name: "项目名称", createNamed: name => `新建「${name}」`, group: "所属分组", back: "返回项目列表", noProject: "选择项目",
+      missing: "所选项目已不可用，请重新选择。",
+      missingGroup: "所选分组已不可用，请重新选择。",
+      duplicate: "已有同名项目属于其他分组，请从列表中选择。",
+      openGroup: name => `切换到「${name}」`
     };
 
     closeActivePicker?.();
@@ -73,12 +84,40 @@
     const prefersDark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     const dark = themeSetting === "dark" || (themeSetting !== "light" && prefersDark);
 
-    let folders = Array.isArray(data.folders) ? data.folders.slice() : [];
+    const availableFolders = entries => Array.isArray(entries) ? entries.filter(folder => folder && !folder.archived) : [];
+    let folders = availableFolders(data.folders);
+    let groups = Array.isArray(data.groups) ? data.groups : [];
+    let recent = Array.isArray(data.recentProjectIds) ? data.recentProjectIds : [];
     const pages = Array.isArray(data.pages) ? data.pages : [];
     const savedCount = Number(data.savedCount) || 0;
     let selected = typeof data.selected === "string" ? data.selected : "";
+    let creating = false;
+    let destinationGroup = "";
+    const covers = new Map();
+    const rowsById = new Map();
     let busy = false;
     let closed = false;
+
+    // 侧栏和全屏都能移动收藏，各自保留展开习惯。地址参数不影响同一入口。
+    const foldKey = `leafMoorPickerFolded:${window.location.pathname}:${scope}`;
+    const folded = new Set([...groups.map(group => group.id), ""]);
+    try {
+      const saved = JSON.parse(localStorage.getItem(foldKey) || "null");
+      if (Array.isArray(saved)) {
+        folded.clear();
+        for (const id of saved) if (typeof id === "string") folded.add(id);
+      }
+    } catch { /* 存储不可用时本次打开仍可折叠分组 */ }
+    const groupFor = folder => groups.find(group => group.id === folder?.groupId)?.id || "";
+    const selectedFolder = () => folders.find(folder => folder.id === selected);
+    const ordinaryProject = id => Boolean(id) && (scope !== "pack" || id !== "all");
+    if (ordinaryProject(selected) && selectedFolder()) folded.delete(groupFor(selectedFolder()));
+    else if (data.defaultGroupId !== undefined) folded.delete(data.defaultGroupId || "");
+    let browsedGroup;
+    let previousScroll = 0;
+    const groupArt = safeRuntimeUrl("group-mark.svg");
+    const groupIcon = groupArt && (groupArt + (dark ? "#night" : ""));
+    const inboxIcon = safeRuntimeUrl("inbox-mark.svg");
 
     const host = document.createElement("div");
     host.id = "leafmoor-folder-picker";
@@ -97,7 +136,7 @@
     const brandIcon = safeRuntimeUrl("icon128.png");
     const brandHtml = isPopover
       ? ""
-      : `<div class="lon-brand">${brandIcon ? `<img class="lon-logo" src="${brandIcon}" width="34" height="34" alt="" />` : ""}LeafMoor</div>`;
+      : `<div class="lon-brand">${brandIcon ? `<img class="lon-logo" src="${brandIcon}" width="34" height="34" alt="" />` : ""}<span>LeafMoor</span></div>`;
 
     const root = document.createElement("div");
     root.className = "lon-root" + (isPopover ? " lon-popover" : "");
@@ -106,8 +145,17 @@
       <div class="lon-backdrop"></div>
       <div class="lon-panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="leafmoor-picker-title">
         <header>
-          ${brandHtml}
-          <h2 class="lon-title" id="leafmoor-picker-title"></h2>
+          <div class="lon-heading">
+            <button type="button" class="lon-create-back" aria-label="${copy.back}" title="${copy.back}" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4m5-5-5 5 5 5"/></svg>
+            </button>
+            ${brandHtml}
+            <h2 class="lon-title" id="leafmoor-picker-title"></h2>
+            <button type="button" class="lon-close" aria-label="${copy.close}" title="${copy.close}" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+            </button>
+          </div>
+          <p class="lon-source" hidden></p>
           <p class="lon-summary" aria-live="polite"></p>
         </header>
         <details class="lon-pages">
@@ -115,10 +163,31 @@
           <ul class="lon-page-list"></ul>
         </details>
         <div class="lon-box">
-          <div class="lon-folders" role="radiogroup" aria-label="${copy.projects}">
-            <div class="lon-folder-list"></div>
+          <div class="lon-search" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4 4"></path></svg>
+            <input type="search" placeholder="${copy.search}" aria-label="${copy.search}" autocomplete="off" />
+            <button type="button" class="lon-clear-search" aria-label="${copy.clearSearch}" title="${copy.clearSearch}" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+            </button>
           </div>
-          <input class="lon-new-input" maxlength="28" placeholder="" aria-label="${copy.newProject}" />
+          <div class="lon-choices" role="radiogroup" aria-label="${copy.projects}">
+            <div class="lon-fixed-projects"></div>
+            <div class="lon-folders">
+              <div class="lon-recent" hidden></div>
+              <div class="lon-folder-list"></div>
+              <div class="lon-empty" hidden>
+                ${groupIcon ? `<img src="${groupIcon}" alt="" width="34" height="34" />` : ""}
+                <p role="status">${copy.noMatches}</p>
+              </div>
+            </div>
+          </div>
+          <div class="lon-create-slot" hidden>
+            <button type="button" class="lon-create-toggle" hidden><span aria-hidden="true">+</span><span class="lon-create-label"></span></button>
+          </div>
+          <div class="lon-create">
+            <label><span>${copy.name}</span><input class="lon-new-input" maxlength="28" placeholder="" autocomplete="off" /></label>
+            <label class="lon-create-group" hidden><span>${copy.group}</span><select></select></label>
+          </div>
         </div>
         <div class="lon-ai-options" hidden>
           <button type="button" class="lon-writing"></button>
@@ -136,12 +205,27 @@
 
     const $ = (selector) => root.querySelector(selector);
     const panel = $(".lon-panel");
+    const footer = $(".lon-foot");
+    const closeBtn = $(".lon-close");
     const summaryEl = $(".lon-summary");
     const pageDetails = $(".lon-pages");
     const pagesLabel = $(".lon-pages-label");
     const pageList = $(".lon-page-list");
     const folderList = $(".lon-folder-list");
+    const fixedProjects = $(".lon-fixed-projects");
+    const choices = $(".lon-choices");
+    const folderScroll = $(".lon-folders");
+    const searchWrap = $(".lon-search");
+    const searchInput = $(".lon-search input");
+    const clearSearch = $(".lon-clear-search");
+    const recentList = $(".lon-recent");
+    const empty = $(".lon-empty");
     const newInput = $(".lon-new-input");
+    const newGroup = $(".lon-create-group select");
+    const createPanel = $(".lon-create");
+    const createSlot = $(".lon-create-slot");
+    const toggleCreate = $(".lon-create-toggle");
+    const cancelCreate = $(".lon-create-back");
     const confirmBtn = $(".lon-primary");
     const reloadBtn = $(".lon-reload");
     const cancelBtn = $(".lon-foot .lon-ghost");
@@ -159,27 +243,20 @@
     }
 
     // 标题 / 摘要 / 页面清单：浮层（改卡片项目）和整屏弹窗（收藏网页）文案不同。
-    if (isPopover) {
-      $(".lon-title").textContent = data.titleText || copy.moveTitle;
-      summaryEl.textContent = "";
-      pageDetails.hidden = true;
-    } else {
-      const single = pages.length <= 1;
-      // 整屏弹窗的默认标题；单篇收藏时再换成更具体的那句。
-      $(".lon-title").textContent = copy.saveTitle;
-      if (single) {
-        $(".lon-title").textContent = copy.saveSingleTitle;
-        summaryEl.textContent = savedCount > 0 ? copy.singleSaved : data.writeSingle ? copy.singleWriting : copy.singleNew;
-        pageDetails.hidden = pages.length === 0;
-        pageDetails.open = pages.length === 1;
-      } else {
-        summaryEl.textContent = savedCount > 0 ? copy.batchSaved(pages.length, savedCount) : copy.batchNew(pages.length);
+    const pickerTitle = data.titleText || (isPopover ? copy.moveTitle : copy.saveTitle);
+    pageDetails.hidden = isPopover || pages.length <= 1;
+    if (!isPopover) {
+      if (pages.length === 1) {
+        const source = $(".lon-source");
+        source.textContent = pages[0].title || pages[0].url;
+        source.title = source.textContent;
+        source.hidden = !source.textContent;
       }
+      if (savedCount) summaryEl.textContent = pages.length > 1 ? copy.batchSaved(pages.length, savedCount) : copy.singleSaved;
+      else if (data.writeSingle) summaryEl.textContent = copy.singleWriting;
     }
-    pagesLabel.textContent = pages.length === 1
-      ? (language === "en" ? "Page to add" : "要添加的网页")
-      : copy.pages(pages.length);
-    pages.forEach((page, index) => {
+    pagesLabel.textContent = copy.pages(pages.length);
+    if (!pageDetails.hidden) pages.forEach((page, index) => {
       const li = document.createElement("li");
       const no = document.createElement("span");
       no.className = "lon-page-no";
@@ -192,35 +269,31 @@
       pageList.append(li);
     });
 
-    // 侧栏只选已有项目。长列表复用输入框搜索，搜索词不能进入新建项目流程。
+    const filterText = () => searchInput.value.trim().toLocaleLowerCase();
     if (quickMove) {
       root.classList.add("lon-quick-move");
-      confirmBtn.hidden = true;
-      newInput.type = "search";
-      newInput.removeAttribute("maxlength");
-      newInput.placeholder = language === "en" ? "Search projects" : "搜索项目";
-      newInput.setAttribute("aria-label", newInput.placeholder);
-      newInput.hidden = folders.length <= 6;
-      $(".lon-box").prepend(newInput);
-      if (folders.length === 1) {
+      closeBtn.hidden = false;
+      if (!navigate && !canCreate && scope !== "pack" && folders.length === 1) {
         summaryEl.textContent = language === "en" ? "Create your first project in the library." : "还没有项目，可到收藏库新建。";
       }
-    } else {
-      newInput.placeholder = isPopover ? copy.newMove : copy.newSave;
     }
+    newInput.placeholder = copy.newProject;
 
-    // 输入框里写下的新项目名（空 = 用上面选中的那个项目）。
-    const pendingNewName = () => quickMove ? "" : newInput.value.trim();
-    const selectedName = () => {
-      if (!selected) return copy.inbox;
-      return folders.find((folder) => folder.id === selected)?.name || copy.inbox;
-    };
+    const pendingNewName = () => creating ? newInput.value.trim() : "";
+    const selectedName = () => selectedFolder()?.name || "";
+    const hasChoice = () => Boolean(pendingNewName()) || (!creating && Boolean(selectedFolder()) &&
+      (!filterText() || visibleProjectRows().some(button => button.dataset.project === selected)));
     const applyLabel = () => {
-      const name = pendingNewName();
       const add = data.writeSingle ? copy.saveAndDraft : data.writing ? copy.justSaveTo : copy.saveTo;
       const create = data.writeSingle ? copy.createAndDraft : data.writing ? copy.justCreateSave : copy.createSave;
+      const valid = hasChoice();
+      confirmBtn.disabled = busy || !valid;
+      confirmBtn.hidden = !reloadBtn.hidden || (quickMove && !creating);
+      footer.hidden = quickMove && !creating && reloadBtn.hidden;
+      writing.disabled = !valid;
       if (busy) confirmBtn.textContent = copy.processing;
-      else if (name) confirmBtn.textContent = isPopover ? copy.createMove(name) : create(name);
+      else if (creating) confirmBtn.textContent = isPopover ? copy.createMove : create;
+      else if (!valid) confirmBtn.textContent = copy.noProject;
       else confirmBtn.textContent = isPopover ? copy.moveTo(selectedName()) : add(selectedName());
     };
 
@@ -249,6 +322,18 @@
     }
 
     function renderFolderIcon(icon, folder) {
+      if (folder.id === "" && inboxIcon) {
+        const mark = document.createElement("img");
+        mark.className = "lon-special-icon";
+        mark.alt = "";
+        mark.src = inboxIcon;
+        icon.replaceChildren(mark);
+        return;
+      }
+      if (scope === "pack" && folder.id === "all") {
+        icon.innerHTML = '<svg class="lon-calendar" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f0c58e" d="M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path fill="#fff6e5" d="M5 9h14v10H5Z"/><path fill="#cf572f" d="M3 7V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1Z"/><path stroke="#8e5735" stroke-width="1.6" stroke-linecap="round" d="M7.5 3v3m9-3v3"/><path fill="#ad5635" d="M7.5 11h2v2h-2zm3.5 0h2v2h-2zm3.5 0h2v2h-2zm-7 4h2v2h-2zm3.5 0h2v2h-2z"/></svg>';
+        return;
+      }
       if (!isSafeCoverSource(folder.cover)) {
         icon.replaceChildren(makePlaceholder(folder.name));
         return;
@@ -259,84 +344,283 @@
       img.src = folder.cover;
       img.alt = "";
       img.loading = "lazy";
-      img.addEventListener("error", () => icon.replaceChildren(makePlaceholder(folder.name)));
+      img.addEventListener("error", () => {
+        if (img.parentNode === icon) icon.replaceChildren(makePlaceholder(folder.name));
+      });
       icon.replaceChildren(img);
     }
 
     function setFolderCovers(coverByProject) {
       if (closed) return;
-      folders.forEach((folder, index) => {
-        if (!coverByProject.has(folder.id)) return;
-        const updated = { ...folder, cover: coverByProject.get(folder.id) };
-        folders[index] = updated;
-        renderFolderIcon(folderList.children[index].querySelector(".lon-folder-icon"), updated);
-      });
+      for (const [id, cover] of coverByProject) covers.set(id, cover);
+      const byId = new Map(folders.map(folder => [folder.id, folder]));
+      // 搜索时暂时移出列表的项目也可能收到迟到的封面。
+      for (const row of [...rowsById.values(), ...recentList.querySelectorAll(".lon-recent-item")]) {
+        const id = row.dataset.project ?? row.dataset.recent;
+        if (coverByProject.has(id)) renderFolderIcon(row.querySelector(".lon-folder-icon"), folderWithCover(byId.get(id)));
+      }
     }
 
+    const folderWithCover = folder => folder.cover || !covers.has(folder.id) ? folder : { ...folder, cover: covers.get(folder.id) };
+    const projectRows = () => [...choices.querySelectorAll(".lon-folder")];
+    const visibleProjectRows = () => projectRows().filter(row => !row.closest("[hidden]"));
+
     const applySelection = () => {
-      const visible = [...folderList.children].filter(button => !button.hidden);
+      const visible = visibleProjectRows();
       const tabStop = visible.find(button => button.dataset.project === selected) || visible[0];
-      [...folderList.children].forEach((button, index) => {
-        const checked = folders[index].id === selected;
+      for (const button of projectRows()) {
+        const checked = button.dataset.project === selected;
         button.classList.toggle("is-selected", checked);
         button.setAttribute("aria-checked", String(checked));
         button.tabIndex = button === tabStop ? 0 : -1;
-      });
+      }
+      for (const button of recentList.querySelectorAll(".lon-recent-item")) {
+        button.setAttribute("aria-pressed", String(button.dataset.recent === selected));
+      }
       applyLabel();
     };
 
     const selectFolder = (id) => {
-      if (busy || closed) return;
-      if (!quickMove) newInput.value = "";
+      if (busy || closed || !folders.some(folder => folder.id === id)) return;
       selected = id;
+      browsedGroup = groupFor(selectedFolder());
+      if (summaryEl.dataset.error) {
+        delete summaryEl.dataset.error;
+        summaryEl.textContent = initialSummary;
+      }
       applySelection();
     };
 
-    const renderFolders = () => {
-      folderList.replaceChildren();
-      folders.forEach((folder) => {
-        const button = document.createElement("button");
-        button.type = "button";
+    const initialSummary = summaryEl.textContent;
+    const changeNotice = message => {
+      summaryEl.dataset.error = message ? "1" : "";
+      summaryEl.textContent = message || initialSummary;
+    };
+
+    function projectRow(folder, recentChoice = false) {
+      if (!recentChoice && rowsById.has(folder.id)) return rowsById.get(folder.id);
+      const button = document.createElement("button");
+      button.type = "button";
+      if (recentChoice) {
+        button.className = "lon-recent-item";
+        button.dataset.recent = folder.id;
+      } else {
         button.className = "lon-folder";
         button.dataset.project = folder.id;
+        rowsById.set(folder.id, button);
         button.setAttribute("role", "radio");
+      }
+      const icon = document.createElement("span");
+      icon.className = "lon-folder-icon";
+      renderFolderIcon(icon, folderWithCover(folder));
+      const name = document.createElement("span");
+      name.className = "lon-folder-name";
+      name.textContent = folder.name;
+      name.title = folder.name;
+      const tick = document.createElement("span");
+      tick.className = "lon-folder-tick";
+      tick.textContent = "✓";
+      tick.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "lon-folder-label";
+      label.append(name);
+      button.append(icon, label);
 
-        const icon = document.createElement("span");
-        icon.className = "lon-folder-icon";
-        renderFolderIcon(icon, folder);
-        const name = document.createElement("span");
-        name.className = "lon-folder-name";
-        name.textContent = folder.name;
+      if (recentChoice) {
+        const groupName = groups.find(group => group.id === folder.groupId)?.name;
+        if (groupName || groups.length) {
+          const detail = document.createElement("small");
+          detail.className = "lon-folder-context";
+          detail.textContent = groupName || copy.ungrouped;
+          label.append(detail);
+        }
+        button.title = [...label.children].map(part => part.textContent).join(" · ");
+      } else if (folder.count !== undefined) {
         const count = document.createElement("strong");
         count.className = "lon-folder-count";
         count.textContent = String(folder.count || 0);
-        const tick = document.createElement("span");
-        tick.className = "lon-folder-tick";
-        tick.textContent = "✓";
-        button.append(icon, name, count, tick);
+        button.append(count);
+      }
+      if (!recentChoice) button.append(tick);
 
-        button.addEventListener("click", () => {
-          selectFolder(folder.id);
-          if (quickMove) void submitSelection();
-        });
-        if (!quickMove) button.addEventListener("dblclick", () => {
-          selectFolder(folder.id);
-          submitSelection();
-        });
-        folderList.append(button);
+      button.addEventListener("click", () => {
+        if (busy || closed) return;
+        selectFolder(folder.id);
+        if (quickMove) void submitSelection();
       });
+      if (!quickMove) button.addEventListener("dblclick", () => {
+        selectFolder(folder.id);
+        void submitSelection();
+      });
+      return button;
+    }
+
+    function renderRecent(foldersById, query) {
+      recentList.replaceChildren();
+      recentList.hidden = true;
+      if (navigate || query) return;
+      const used = [...new Set(recent)].flatMap(id => {
+        const folder = id && (scope !== "pack" || id !== "all") && foldersById.get(id);
+        return folder ? [folder] : [];
+      }).slice(0, 3);
+      if (!used.length) return;
+      recentList.hidden = false;
+      recentList.style.setProperty("--recent-count", used.length);
+      const label = document.createElement("p");
+      label.className = "lon-recent-label";
+      label.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.4"/><path d="M10 5.7V10l3 2"/></svg>';
+      label.append(copy.recent);
+      recentList.append(label, ...used.map(folder => projectRow(folder, true)));
+    }
+
+    function projectGroup(group, projects, query) {
+      const section = document.createElement("section");
+      section.className = "lon-project-group";
+      const ariaGroup = group.id ? "custom-" + group.id : "ungrouped";
+      const children = document.createElement("div");
+      children.className = "lon-group-projects";
+      children.id = `lon-project-group-${ariaGroup}`;
+      children.setAttribute("role", "group");
+      children.setAttribute("aria-label", group.name);
+      children.append(...projects.map(folder => projectRow(folder)));
+      const heading = document.createElement("div");
+      heading.className = "lon-group-heading";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "lon-group-toggle";
+      toggle.dataset.group = group.id;
+      toggle.setAttribute("aria-controls", children.id);
+      toggle.title = group.name;
+      const chevron = document.createElement("span");
+      chevron.className = "lon-group-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      const title = document.createElement("strong");
+      title.className = "lon-group-name";
+      title.textContent = group.name;
+      const count = document.createElement("span");
+      count.className = "lon-group-count";
+      count.textContent = String(projects.length);
+      toggle.append(chevron);
+      if (groupIcon) {
+        const icon = document.createElement("img");
+        icon.className = "lon-group-icon";
+        icon.alt = "";
+        icon.src = groupIcon;
+        if (!group.id) icon.classList.add("is-muted");
+        toggle.append(icon);
+      }
+      toggle.append(title, count);
+      heading.append(toggle);
+      if (navigate && typeof data.onPickGroup === "function" && !query) {
+        const jump = document.createElement("button");
+        jump.type = "button";
+        jump.className = "lon-group-jump";
+        jump.dataset.group = group.id;
+        const target = data.groupJumpTarget?.(group.id, projects[0]);
+        jump.title = copy.openGroup(target?.name || group.name);
+        jump.setAttribute("aria-label", jump.title);
+        jump.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4"/></svg>';
+        if (target) {
+          const hint = document.createElement("span");
+          hint.textContent = target.name;
+          jump.prepend(hint);
+        }
+        jump.addEventListener("click", () => void submitSelection(() => data.onPickGroup(group.id || null)));
+        heading.append(jump);
+      }
+      section.append(heading, children);
+      const applyFold = () => {
+        children.hidden = !query && folded.has(group.id);
+        toggle.setAttribute("aria-expanded", String(!children.hidden));
+      };
+      toggle.addEventListener("click", () => {
+        if (busy || query) return;
+        if (folded.has(group.id)) {
+          folded.delete(group.id);
+          browsedGroup = group.id;
+        } else folded.add(group.id);
+        try { localStorage.setItem(foldKey, JSON.stringify([...folded])); } catch { /* 只记住本次选择 */ }
+        applyFold();
+        applySelection();
+        if (!children.hidden) {
+          const bottom = children.firstElementChild.getBoundingClientRect().bottom;
+          folderScroll.scrollTop += Math.max(0, bottom - folderScroll.getBoundingClientRect().bottom);
+        }
+        if (isPopover) queuePosition();
+      });
+      // 搜索期间匹配项保持展开，原折叠状态在清空时恢复。
+      if (query) toggle.disabled = true;
+      applyFold();
+      return section;
+    }
+
+    const renderFolders = () => {
+      const query = filterText();
+      // 列表缩短时保持搜索框和确认按钮的位置。小列表仍可随匹配项展开。
+      if (!query) choices.style.height = "";
+      else if (!choices.style.height && choices.offsetHeight >= 140) choices.style.height = choices.offsetHeight + "px";
+      const matches = text => text.toLocaleLowerCase().includes(query);
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]));
+      folderList.replaceChildren();
+      fixedProjects.replaceChildren();
+      const specials = scope === "pack" ? ["all", ""] : [""];
+      for (const id of specials) {
+        const folder = foldersById.get(id);
+        if (folder && matches(folder.name)) fixedProjects.append(projectRow(folder));
+      }
+      renderRecent(foldersById, query);
+
+      const byGroup = new Map(groups.map(group => [group.id, []]));
+      byGroup.set("", []);
+      for (const folder of folders) {
+        if (specials.includes(folder.id)) continue;
+        byGroup.get(byGroup.has(folder.groupId) ? folder.groupId : "").push(folder);
+      }
+      for (const group of [...groups, { id: "", name: copy.ungrouped }]) {
+        const projects = byGroup.get(group.id).filter(folder => matches(folder.name) || (groups.length && matches(group.name)));
+        if (!projects.length) continue;
+        projects.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+        if (groups.length) folderList.append(projectGroup(group, projects, query));
+        else folderList.append(...projects.map(folder => projectRow(folder)));
+      }
+      searchWrap.hidden = creating || (!query && !navigate && !groups.length && folders.length <= 6);
+      clearSearch.hidden = !searchInput.value;
+      choices.hidden = creating;
+      empty.hidden = !query || Boolean(fixedProjects.childElementCount || folderList.childElementCount);
+      folderScroll.hidden = !folderList.childElementCount && recentList.hidden && empty.hidden;
+      $(".lon-title").textContent = creating ? copy.create : pickerTitle;
+      cancelCreate.hidden = !creating;
+      createSlot.hidden = toggleCreate.hidden = creating || !canCreate;
+      // 搜索落空时把同一个入口放到提示下方，保留底部空间，避免搜索框随弹窗移动。
+      const createParent = empty.hidden ? createSlot : empty;
+      if (toggleCreate.parentElement !== createParent) createParent.append(toggleCreate);
+      const suggestion = suggestedName();
+      toggleCreate.title = suggestion ? copy.createNamed(suggestion) : copy.create;
+      $(".lon-create-label").textContent = toggleCreate.title;
+      createPanel.hidden = !creating || !canCreate;
       applySelection();
     };
 
+    let placement;
     const positionPanel = () => {
       if (!data.anchor.isConnected) { close(); return; }
       const rect = data.anchor.getBoundingClientRect();
       const pw = panel.offsetWidth || 360;
-      const ph = panel.offsetHeight || 360;
-      // 优先放在按钮下方；放不下就翻到上方。水平方向贴着按钮左缘并夹在视口内。
-      let top = rect.bottom + 8;
-      if (top + ph > window.innerHeight - 8) top = rect.top - ph - 8;
-      if (top < 8) top = 8;
+      // 展开分组或过滤列表时保持搜索框位置。仅在锚点或可用空间变化时重新选边。
+      const anchor = [rect.top, rect.bottom, window.innerHeight, pw].join("/");
+      if (placement?.anchor !== anchor) {
+        panel.style.maxHeight = "";
+        const height = panel.offsetHeight || 360;
+        const below = window.innerHeight - rect.bottom - 16;
+        const above = rect.top - 16;
+        // 两侧都放不下时允许覆盖锚点，给标签包等小窗口留出完整的分组列表。
+        const down = below >= height || (above < height && below >= above);
+        const desired = down ? rect.bottom + 8 : rect.top - height - 8;
+        const room = Math.min(window.innerHeight - 16, Math.max(height, 360));
+        placement = { anchor, top: Math.max(8, Math.min(desired, window.innerHeight - room - 8)) };
+        panel.style.maxHeight = `${Math.min(560, window.innerHeight - placement.top - 8)}px`;
+      }
+      const top = placement.top;
       const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - pw - 8));
       panel.style.top = `${top}px`;
       panel.style.left = `${left}px`;
@@ -368,38 +652,116 @@
       }
     };
 
-    // 输入框里写了新项目名 → 先建项目，再应用进去。
+    function renderCreateGroups() {
+      newGroup.replaceChildren(new Option(copy.ungrouped, ""));
+      for (const group of groups) newGroup.add(new Option(group.name, group.id));
+      if (destinationGroup && !groups.some(group => group.id === destinationGroup)) {
+        const missing = new Option(copy.missingGroup, destinationGroup);
+        missing.disabled = true;
+        newGroup.add(missing);
+      }
+      newGroup.value = destinationGroup;
+      newGroup.parentElement.hidden = !groups.length && !destinationGroup;
+    }
+
+    function suggestedName() {
+      const name = searchInput.value.trim();
+      return !empty.hidden && name.length <= newInput.maxLength ? name : "";
+    }
+
+    function setCreating(value) {
+      if (busy || !canCreate) return;
+      creating = value;
+      if (value) {
+        previousScroll = folderScroll.scrollTop;
+        const preferred = browsedGroup ?? (ordinaryProject(selected) && selectedFolder() ? groupFor(selectedFolder()) : data.defaultGroupId);
+        destinationGroup = groups.some(group => group.id === preferred) ? preferred : "";
+        renderCreateGroups();
+      }
+      newInput.value = value ? suggestedName() : "";
+      changeNotice("");
+      renderFolders();
+      if (!value) folderScroll.scrollTop = previousScroll;
+      const backTarget = filterText() ? searchInput : toggleCreate;
+      (value ? newInput : backTarget).focus({ preventScroll: true });
+      if (isPopover) queuePosition();
+    }
+
+    function updateProjects(next = {}) {
+      if (closed) return;
+      const active = shadow.activeElement;
+      const previousGroup = groupFor(selectedFolder());
+      const top = folderScroll.scrollTop;
+      if (next.folders !== undefined) {
+        rowsById.clear();
+        folders = availableFolders(next.folders);
+      }
+      if (Array.isArray(next.groups)) groups = next.groups;
+      if (Array.isArray(next.recentProjectIds)) recent = next.recentProjectIds;
+      const currentGroup = groupFor(selectedFolder());
+      if (currentGroup !== previousGroup) {
+        folded.delete(currentGroup);
+        browsedGroup = undefined;
+      }
+      if (selected && !selectedFolder() && !creating) changeNotice(copy.missing);
+      if (summaryEl.textContent === copy.missing && selectedFolder()) changeNotice("");
+      if (creating) renderCreateGroups();
+      renderFolders();
+      folderScroll.scrollTop = top;
+      // 即便复用了按钮，移出 DOM 再插回也会丢掉焦点。
+      if (active && shadow.activeElement !== active) {
+        const routes = [
+          [".lon-folder", "project"], [".lon-recent-item", "recent"], [".lon-group-toggle", "group"], [".lon-group-jump", "group"]
+        ];
+        const [selector, key] = routes.find(([selector]) => active.matches(selector)) || [];
+        const replacement = selector && [...choices.querySelectorAll(selector)].find(element =>
+          element.dataset[key] === active.dataset[key] && !element.closest("[hidden]") && !element.disabled);
+        (replacement || (!searchWrap.hidden ? searchInput : panel)).focus({ preventScroll: true });
+      }
+      if (isPopover) queuePosition();
+    }
+
+    // 新建和应用归属共用一次确认。
     const resolveProjectId = async () => {
       const name = pendingNewName();
-      if (!name) return { ok: true, projectId: selected || null };
+      if (!name) return hasChoice() ? { ok: true, projectId: selected || null } : { ok: false, error: copy.missing };
+      const groupId = destinationGroup || null;
+      if (groupId && !groups.some(group => group.id === groupId)) return { ok: false, error: copy.missingGroup };
       const create = data.onCreateProject || defaultCreateProject;
-      let project = null;
-      try { project = await create(name); } catch { /* 调用方失效时留在浮层里显示失败 */ }
+      let response = null;
+      try { response = await create(name, groupId); } catch { /* 调用方失效时留在浮层里显示失败 */ }
       if (closed) return { ok: false };
+      if (response?.ok === false) return { ok: false, error: response.error || copy.createFailed };
+      const project = response?.project || response;
       if (!project || !project.id) return { ok: false, error: copy.createFailed };
+      if (project.archived) return { ok: false, error: copy.missing };
+      if ((project.groupId || null) !== groupId) return { ok: false, error: copy.duplicate };
       if (!folders.some((folder) => folder.id === project.id)) {
-        folders = [...folders, { id: project.id, name: project.name, count: 0 }];
+        folders = [...folders, { ...project, count: 0 }];
       }
+      creating = false;
       newInput.value = "";
+      searchInput.value = "";
       selected = project.id;
+      browsedGroup = groupFor(project);
+      folded.delete(browsedGroup);
       renderFolders();
       return { ok: true, projectId: project.id };
     };
 
-    const submitSelection = async () => {
+    const submitSelection = async (pickGroup) => {
       if (busy || closed || !reloadBtn.hidden) return;
       busy = true;
       const submitter = shadow.activeElement;
       if (submitter === confirmBtn) panel.focus({ preventScroll: true });
-      confirmBtn.disabled = true;
       applyLabel();
-      const target = await resolveProjectId();
+      const target = pickGroup ? { ok: true } : await resolveProjectId();
       if (closed) return;
       if (!target.ok) {
         busy = false;
         confirmBtn.disabled = false;
         applyLabel();
-        summaryEl.textContent = target.error;
+        changeNotice(target.error);
         if (shadow.activeElement === panel && submitter === confirmBtn) confirmBtn.focus({ preventScroll: true });
         if (isPopover) queuePosition();
         return;
@@ -408,7 +770,7 @@
       // 留在浮层里说明原因，让用户再操作一次；其余情况（成功 / 没返回值）直接关掉。
       let result;
       try {
-        result = data.onPick ? await data.onPick(target.projectId, selectedName()) : null;
+        result = pickGroup ? await pickGroup() : await data.onPick?.(target.projectId, selectedName());
       } catch (error) {
         result = { ok: false, error: (error && error.message) || copy.failed };
       }
@@ -417,10 +779,11 @@
         busy = false;
         confirmBtn.disabled = false;
         applyLabel();
-        if (result.error) summaryEl.textContent = result.error;
+        if (result.error) changeNotice(result.error);
         if (result.code === "AI_CONFIG_CHANGED" && data.reloadPlan) {
           confirmBtn.hidden = true;
           reloadBtn.hidden = false;
+          footer.hidden = false;
           reloadBtn.focus({ preventScroll: true });
         } else if (shadow.activeElement === panel && submitter === confirmBtn) {
           confirmBtn.focus({ preventScroll: true });
@@ -445,15 +808,17 @@
       // Shadow root 内的键盘操作不触发收藏库背后的快捷键。
       event.stopPropagation();
       if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        cancel();
-        return;
-      }
       const target = event.composedPath()[0];
       const active = panel.contains(target) ? target : shadow.activeElement;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (creating) setCreating(false);
+        else if ((active === searchInput || active === clearSearch) && searchInput.value) resetSearch();
+        else cancel();
+        return;
+      }
       if (event.key === "Tab") {
-        const controls = [...panel.querySelectorAll("button, input, summary")]
+        const controls = [...panel.querySelectorAll("button, input, select, summary")]
           .filter((control) => control.getAttribute("tabindex") !== "-1" && !control.disabled && !control.closest("[hidden]"));
         const index = controls.indexOf(shadow.activeElement);
         const next = event.shiftKey
@@ -465,11 +830,11 @@
       }
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const radio = active?.matches(".lon-folder");
-      const searching = quickMove && active === newInput;
+      const searching = active === searchInput;
       if ((radio && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) ||
           (searching && ["ArrowUp", "ArrowDown", "Enter"].includes(event.key))) {
         event.preventDefault();
-        const choices = [...folderList.children].filter(button => !button.hidden);
+        const choices = visibleProjectRows();
         if (busy || !choices.length) return;
         const index = choices.indexOf(active);
         const step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
@@ -478,31 +843,43 @@
           : (index + step + choices.length) % choices.length;
         selectFolder(choices[next].dataset.project);
         choices[next].focus();
-        if (event.key === "Enter" && choices.length === 1) submitSelection();
+        if (event.key === "Enter" && quickMove && choices.length === 1) void submitSelection();
       } else if (event.key === "Enter" && (active === newInput || active === panel || radio)) {
         event.preventDefault();
-        submitSelection();
+        void submitSelection();
       }
     }
 
-    newInput.addEventListener("input", () => {
+    function updateSearch() {
       if (busy) return;
-      if (!quickMove) { applyLabel(); return; }
-      const query = newInput.value.trim().toLowerCase();
-      const choices = [...folderList.children];
-      choices.forEach((button, index) => { button.hidden = !folders[index].name.toLowerCase().includes(query); });
-      summaryEl.textContent = choices.some(button => !button.hidden) ? ""
-        : language === "en" ? "No matching projects" : "没有匹配的项目";
-      applySelection();
+      renderFolders();
+      folderScroll.scrollTop = 0;
+      if (isPopover) queuePosition();
+    }
+    function resetSearch() {
+      if (busy) return;
+      searchInput.value = "";
+      updateSearch();
+      searchInput.focus({ preventScroll: true });
+    }
+    clearSearch.addEventListener("click", resetSearch);
+    searchInput.addEventListener("input", updateSearch);
+    newInput.addEventListener("input", applyLabel);
+    newGroup.addEventListener("change", () => {
+      destinationGroup = newGroup.value;
+      changeNotice("");
     });
-    confirmBtn.addEventListener("click", submitSelection);
+    toggleCreate.addEventListener("click", () => setCreating(true));
+    cancelCreate.addEventListener("click", () => setCreating(false));
+    confirmBtn.addEventListener("click", () => void submitSelection());
     reloadBtn.addEventListener("click", () => data.reloadPlan?.());
     cancelBtn.addEventListener("click", cancel);
+    closeBtn.addEventListener("click", cancel);
     alternative.addEventListener("click", () => {
       if (!busy && !closed) data.alternative?.open();
     });
     writing.addEventListener("click", () => {
-      if (busy || closed || !data.writing) return;
+      if (busy || closed || !data.writing || !hasChoice()) return;
       data.writing.open(pendingNewName() || selectedName(), async () => {
         const target = await resolveProjectId();
         return target.ok ? data.writing.confirm(target.projectId) : target;
@@ -521,11 +898,23 @@
     closeActivePicker = close;
     if (isPopover) positionPanel();
     if (!closed) {
-      panel.focus({ preventScroll: true });
-      if (quickMove) folderList.querySelector(".is-selected")?.scrollIntoView?.({ block: "nearest" });
+      // 桌面快速切换可直接打字。触屏保持键盘收起，收藏确认保留回车提交。
+      const typeAhead = quickMove && !searchWrap.hidden && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+      (typeAhead ? searchInput : panel).focus({ preventScroll: true });
+      revealSelection();
     }
 
-    return { close, setFolderCovers };
+    return { close, setFolderCovers, updateProjects };
+
+    function revealSelection() {
+      if (recentList.querySelector('[aria-pressed="true"]')) return;
+      const button = folderList.querySelector(".lon-folder.is-selected");
+      if (!button || button.closest("[hidden]")) return;
+      const scroll = folderScroll.getBoundingClientRect();
+      const row = button.getBoundingClientRect();
+      if (row.top < scroll.top) folderScroll.scrollTop += row.top - scroll.top;
+      else if (row.bottom > scroll.bottom) folderScroll.scrollTop += row.bottom - scroll.bottom;
+    }
   }
 
   function buildStyle() {
@@ -594,16 +983,31 @@
         overflow-y: auto; overscroll-behavior-y: contain; outline: none;
       }
       .lon-panel > * { flex-shrink: 0; }
+      .lon-root [hidden] { display: none !important; }
       .lon-panel ::selection { background: var(--lon-soft-accent); color: var(--lon-focus); }
 
-      .lon-brand { display: flex; align-items: center; gap: 9px; color: var(--lon-ink); font-size: 15px; font-weight: 720; letter-spacing: -.25px; }
+      .lon-brand { display: contents; }
+      .lon-brand span { order: 1; color: var(--lon-muted); font-size: 13px; font-weight: 650; letter-spacing: -.2px; }
+      .lon-create-back:not([hidden]) + .lon-brand img { display: none; }
       .lon-logo {
-        display: block; width: 34px; height: 34px; border-radius: 23%;
+        display: block; width: 30px; height: 30px; border-radius: 23%;
         box-shadow: 0 3px 9px -4px rgb(43 34 24 / 22%);
       }
-      .lon-title { margin: 12px 0 0; font-size: 20px; font-weight: 740; letter-spacing: -.35px; line-height: 1.35; color: var(--lon-ink); }
+      .lon-title { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 740; letter-spacing: -.35px; line-height: 1.35; color: var(--lon-ink); }
+      .lon-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .lon-close {
+        flex: none; width: 30px; height: 30px; display: grid; place-items: center; margin: -3px -3px 0 0; padding: 0;
+        border: 0; border-radius: 7px; background: transparent; color: var(--lon-muted); cursor: pointer;
+      }
+      .lon-close:hover { background: var(--lon-soft); color: var(--lon-ink); }
+      :is(.lon-close, .lon-group-jump, .lon-create-back) svg {
+        flex: none;
+        width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .lon-source { margin: 9px 0 0; color: var(--lon-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .lon-summary { margin: 7px 0 0; color: var(--lon-muted); font-size: 13px; line-height: 1.65; }
       .lon-summary:empty { display: none; }
+      .lon-summary[data-error="1"] { color: var(--lon-focus); }
 
       .lon-pages { border: 1px solid var(--lon-line); border-radius: 10px; background: var(--lon-soft); padding: 11px 13px; }
       .lon-pages[hidden] { display: none; }
@@ -616,21 +1020,45 @@
       .lon-page-no { flex: none; min-width: 15px; color: var(--lon-subtle); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
       .lon-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lon-ink); opacity: .82; }
 
-      .lon-box { display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+      .lon-panel > .lon-box { display: flex; flex: 0 1 auto; flex-direction: column; gap: 9px; min-height: 0; }
+      .lon-box > * { flex-shrink: 0; }
+      .lon-search {
+        min-height: 36px; display: flex; align-items: center; gap: 9px;
+        padding: 0 10px; border: 1px solid var(--lon-line); border-radius: 9px; background: var(--lon-soft);
+      }
+      .lon-search:focus-within, .lon-new-input:focus {
+        border-color: var(--lon-focus); background: var(--lon-field);
+        box-shadow: 0 0 0 3px var(--lon-soft-accent);
+      }
+      .lon-search svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--lon-muted); stroke-width: 1.6; stroke-linecap: round; }
+      .lon-search input {
+        width: 100%; min-width: 0; padding: 7px 0; border: 0; outline: none; background: transparent;
+        color: var(--lon-ink); font: inherit; font-size: 13px;
+      }
+      .lon-search input::-webkit-search-cancel-button { display: none; }
+      .lon-clear-search {
+        display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-right: -6px;
+        border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+      }
+      .lon-clear-search:hover { background: var(--lon-soft-hover); }
+      .lon-search input::placeholder { color: var(--lon-subtle); }
+      .lon-box > .lon-choices { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+      .lon-fixed-projects { flex: none; margin-bottom: 4px; }
+      .lon-fixed-projects:empty { display: none; }
       .lon-folders {
-        max-height: min(218px, 42dvh); overflow: auto; overscroll-behavior-y: contain;
+        flex: 1 1 auto; min-height: 44px; max-height: min(274px, 42dvh); overflow: auto; overscroll-behavior-y: contain;
         padding: 3px; margin: -3px;
       }
       .lon-folder-list { display: flex; flex-direction: column; gap: 4px; }
-      .lon-folder {
+      .lon-folder, .lon-recent-item {
         display: flex; align-items: center; gap: 11px; width: 100%;
         border: 1px solid transparent; border-radius: 10px; padding: 8px 10px;
         background: transparent; color: var(--lon-ink);
         font-family: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
         transition: background-color var(--motion-fast, 120ms);
       }
-      .lon-folder:hover { background: var(--lon-soft); }
-      .lon-folder:active { background: var(--lon-soft-hover); }
+      :is(.lon-folder, .lon-recent-item):hover { background: var(--lon-soft); }
+      :is(.lon-folder, .lon-recent-item):active { background: var(--lon-soft-hover); }
       .lon-folder.is-selected {
         background: var(--lon-selected);
         color: var(--lon-on-selected);
@@ -639,15 +1067,89 @@
       }
       .lon-folder-icon { display: block; flex: none; width: 30px; height: 30px; border-radius: 7px; overflow: hidden; }
       .lon-folder-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .lon-special-icon, .lon-calendar { width: 100%; height: 100%; display: block; }
       .lon-folder-ph {
         width: 100%; height: 100%; display: grid; place-items: center;
         background: var(--lon-soft); color: var(--lon-ink); font-size: 13px; font-weight: 660;
       }
       .lon-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; }
+      .lon-folder-label { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; }
+      .lon-folder-context { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lon-muted); font-size: 11px; }
       .lon-folder-count { flex: none; color: var(--lon-subtle); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
       .lon-folder.is-selected .lon-folder-count { color: var(--lon-muted); }
       .lon-folder-tick { flex: none; width: 14px; color: inherit; font-size: 13px; font-weight: 800; opacity: 0; }
       .lon-folder.is-selected .lon-folder-tick { color: var(--lon-focus); opacity: 1; }
+      .lon-recent {
+        display: grid; grid-template-columns: repeat(var(--recent-count), minmax(0, 1fr)); gap: 6px;
+        padding: 9px 0 12px; margin-bottom: 5px; border-bottom: 1px solid var(--lon-line);
+        container-type: inline-size;
+      }
+      .lon-recent-label {
+        grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; margin: 0 0 1px 2px;
+        color: var(--lon-muted); font-size: 11.5px; font-weight: 620;
+      }
+      .lon-recent-label svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; }
+      .lon-recent-item { min-width: 0; min-height: 36px; gap: 7px; padding: 7px 8px; border-color: var(--lon-line); border-radius: 9px; }
+      .lon-recent-item[aria-pressed="true"] {
+        color: var(--lon-focus); background: var(--lon-soft-accent);
+        border-color: color-mix(in srgb, var(--lon-focus) 38%, var(--lon-line));
+      }
+      .lon-recent-item .lon-folder-icon { width: 22px; height: 22px; border-radius: 5px; }
+      .lon-recent-item .lon-folder-label { flex-direction: column; align-items: stretch; gap: 2px; line-height: 1.35; }
+      .lon-recent-item .lon-folder-name { flex: none; font-size: 13px; }
+      @container (max-width: 350px) {
+        .lon-recent-item .lon-folder-icon { display: none; }
+      }
+      .lon-group-heading { display: flex; align-items: stretch; gap: 2px; }
+      .lon-group-toggle, .lon-group-jump, .lon-create-toggle, .lon-create-back {
+        display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 8px;
+        border: 0; border-radius: 7px; background: transparent; color: var(--lon-muted); font: inherit; cursor: pointer;
+      }
+      .lon-group-toggle { flex: 1; min-width: 0; text-align: left; }
+      .lon-group-jump { flex: none; max-width: 41%; justify-content: center; min-width: 32px; gap: 4px; font-size: 12px; }
+      .lon-group-jump span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lon-group-heading:has([aria-expanded="true"]) .lon-group-jump span { display: none; }
+      :is(.lon-group-toggle, .lon-group-jump, .lon-create-toggle, .lon-create-back):hover:not(:disabled) {
+        background: var(--lon-soft); color: var(--lon-ink);
+      }
+      .lon-group-toggle:disabled { color: var(--lon-muted); cursor: default; opacity: 1; }
+      .lon-group-icon { display: block; width: 19px; height: 19px; }
+      .lon-group-icon.is-muted { filter: grayscale(1); opacity: .75; }
+      .lon-group-chevron {
+        flex: none; width: 6px; height: 6px; margin-inline: 1px 2px; border: solid currentColor;
+        border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+      }
+      .lon-group-toggle[aria-expanded="true"] .lon-group-chevron { transform: rotate(45deg); }
+      .lon-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--lon-ink); }
+      .lon-group-count {
+        flex: none; margin-left: auto; padding-inline: 5px; border-radius: 5px;
+        color: var(--lon-muted); font-variant-numeric: tabular-nums; font-size: 11px; background: var(--lon-soft);
+      }
+      .lon-group-heading:has(.lon-group-jump) .lon-group-count { margin-left: 0; }
+      .lon-group-projects { margin-left: 11px; border-left: 1px solid var(--lon-line); padding-left: 7px; }
+      .lon-group-projects .lon-folder { gap: 8px; min-height: 36px; padding: 5px 8px; }
+      .lon-group-projects .lon-folder-icon { width: 24px; height: 24px; border-radius: 6px; }
+      .lon-empty {
+        display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+        min-height: 100%; padding: 12px 0; gap: 9px; color: var(--lon-muted); font-size: 13px;
+      }
+      .lon-empty p { margin: 0; }
+      .lon-empty .lon-create-toggle { background: var(--lon-soft-accent); padding-inline: 12px; }
+      .lon-empty .lon-create-toggle:hover { color: var(--lon-focus); background: var(--lon-soft-hover); }
+      @media (max-height: 480px) { .lon-empty img { display: none; } }
+
+      .lon-create-slot { min-height: 32px; }
+      .lon-create-toggle { max-width: 100%; color: var(--lon-focus); font-size: 13px; font-weight: 650; }
+      .lon-create-toggle span:first-child { font-size: 18px; line-height: 1; }
+      .lon-create-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lon-create { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+      .lon-create label { display: grid; gap: 6px; min-width: 0; color: var(--lon-ink); font-size: 13px; }
+      .lon-create label span { font-weight: 650; }
+      .lon-create-group select {
+        min-width: 0; min-height: 38px; padding: 7px 10px; border: 1px solid var(--lon-line); border-radius: 10px;
+        background: var(--lon-field); color: var(--lon-ink); font: inherit;
+      }
+      .lon-heading .lon-create-back { margin-left: -5px; color: var(--lon-ink); }
 
       .lon-new-input {
         width: 100%; border: 1px solid var(--lon-line); border-radius: 10px; padding: 10px 12px;
@@ -655,12 +1157,14 @@
         font-family: inherit; font-size: 13px; outline: none;
       }
       .lon-new-input::placeholder { color: var(--lon-subtle); }
-      .lon-new-input:focus { outline: 2px solid var(--lon-focus); outline-offset: -2px; background: var(--lon-field); }
-      .lon-panel :is(button, summary):focus-visible { outline: 2px solid var(--lon-focus); outline-offset: 1px; }
+      .lon-panel :is(button, summary, select):focus-visible { outline: 2px solid var(--lon-focus); outline-offset: 1px; }
 
       .lon-hint { margin: 0; color: var(--lon-subtle); font-size: 11.5px; text-align: center; }
       .lon-foot, .lon-ai-options { display: flex; gap: 10px; }
-      .lon-foot { padding-top: 14px; border-top: 1px solid var(--lon-line); }
+      .lon-foot {
+        position: sticky; bottom: 0; z-index: 1; padding-top: 14px;
+        border-top: 1px solid var(--lon-line); background: var(--lon-card);
+      }
       .lon-ai-options[hidden] { display: none; }
       .lon-foot button, .lon-ai-options button {
         border-radius: 10px; padding: 10px; font-family: inherit; font-size: 13.5px; cursor: pointer;
@@ -693,15 +1197,13 @@
         border-radius: 15px;
         max-height: min(560px, calc(100vh - 16px));
       }
-      /* 浮层没有品牌标识那一行了，标题的上边距是当初用来跟它拉开距离的，一起收掉，
-         否则顶部会白留 12px。 */
       .lon-root.lon-popover .lon-title { margin-top: 0; }
       .lon-root.lon-quick-move .lon-panel { padding: 16px; gap: 12px; }
-      .lon-quick-move [hidden] { display: none !important; }
       .lon-quick-move .lon-folders { max-height: min(360px, 60dvh); }
       .lon-quick-move .lon-foot { padding-top: 0; border: 0; }
       .lon-quick-move .lon-foot button { min-height: 32px; padding: 6px; }
       @media (prefers-reduced-motion: no-preference) {
+        .lon-group-chevron { transition: transform 130ms ease-out; }
         .lon-root:not(.is-immediate) .lon-panel {
           transition: opacity 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1);
         }
@@ -715,8 +1217,19 @@
         .lon-panel { gap: 12px; padding: 18px 16px 14px; border-radius: 14px; }
         .lon-title { font-size: 18px; }
       }
+      @media (max-height: 540px) {
+        .lon-panel { gap: 9px; padding-block: 13px 11px; scrollbar-width: thin; }
+        .lon-logo { width: 25px; height: 25px; }
+        .lon-title { font-size: 17px; }
+        .lon-summary { font-size: 12px; line-height: 1.45; }
+        .lon-box { gap: 6px; }
+        .lon-fixed-projects .lon-folder { padding-block: 5px; }
+        .lon-folders { min-height: 36px; }
+        .lon-foot { padding-top: 8px; }
+        .lon-foot button, .lon-ai-options button { min-height: 36px; padding: 7px; font-size: 12px; }
+      }
       @media (prefers-reduced-motion: reduce) {
-        .lon-folder, .lon-foot button, .lon-ai-options button { transition: none; }
+        .lon-folder, .lon-recent-item, .lon-foot button, .lon-ai-options button { transition: none; }
       }
     `;
   }

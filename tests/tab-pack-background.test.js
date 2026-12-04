@@ -9,6 +9,8 @@ const PENDING_KEY = "leafMoorPendingTabPacks";
 const WATCHES_KEY = "leafMoorTabPackCloseWatches";
 const ITEMS_KEY = "leafMoorItems";
 const PROJECTS_KEY = "leafMoorProjects";
+const GROUPS_KEY = "leafMoorProjectGroups";
+const RECENT_KEY = "leafMoorRecentProjectIds";
 const extensionUrl = (file) => `chrome-extension://fixture/${file}`;
 const readScript = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 
@@ -120,7 +122,13 @@ test("context menu captures ordered web tabs privately and closes only safe tabs
     sourceTab(5, "", { pendingUrl: "https://example.test/next" }),
     sourceTab(6, "https://example.test/dragged"), sourceTab(7, "chrome://settings"), extraWindowTab
   ]);
-  browser.local[PROJECTS_KEY] = [{ id: "work", name: "Work" }, { id: "archived", name: "Archived", archived: true }];
+  browser.local[PROJECTS_KEY] = [
+    { id: "work", name: "Work", groupId: "tools", pinned: true },
+    { id: "notes", name: "Notes" },
+    { id: "archived", name: "Archived", archived: true }
+  ];
+  browser.local[GROUPS_KEY] = [{ id: "tools", name: "Tools", collapsed: true }];
+  browser.local[RECENT_KEY] = ["archived", "notes", "deleted"];
   browser.removeErrors.add(6);
   await new Promise(resolve => setImmediate(resolve));
   const menu = browser.menus.find(item => item.id === "leafmoor-save-tab-pack");
@@ -134,7 +142,11 @@ test("context menu captures ordered web tabs privately and closes only safe tabs
   assert.deepEqual(Object.keys(preview.tabs[0]).sort(), ["title", "url"]);
   assert.deepEqual(Array.from(preview.tabs, tab => tab.title), ["Tab 1", "Tab 2", "Tab 3", "Tab 4", "https://example.test/next", "Tab 6"]);
   assert.equal(preview.tabs[4].url, "https://example.test/next");
-  assert.deepEqual(Array.from(preview.projects, project => project.id), ["work"]);
+  assert.deepEqual(Array.from(preview.projects, project => project.id), ["work", "notes"]);
+  assert.equal(preview.projects[0].groupId, "tools");
+  assert.equal(preview.projects[0].pinned, true);
+  assert.deepEqual(structuredClone(preview.groups), [{ id: "tools", name: "Tools" }]);
+  assert.deepEqual(Array.from(preview.recentProjectIds), ["notes"]);
   assert.match(preview.dateName, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal((await browser.request("GET_TAB_PACK", { ...picker, frameId: 1 })).ok, false);
   assert.equal((await browser.request("GET_TAB_PACK", { ...picker, tab: { ...picker.tab, id: 99 } })).ok, false);
@@ -151,6 +163,7 @@ test("context menu captures ordered web tabs privately and closes only safe tabs
   assert.equal(item.title, "Collected tabs");
   assert.equal(item.url, "");
   assert.equal(item.projectId, "work");
+  assert.deepEqual(browser.operations[0].patch[RECENT_KEY], ["work", "notes"]);
   assert.equal(item.status, "unread");
   assert.equal(item.read, false);
   assert.deepEqual(item.tabs, structuredClone(preview.tabs));
@@ -199,6 +212,7 @@ test("date project and suffix are assigned together, storage failure is retryabl
   assert.equal(project.aiEligible, false, "only newly created date projects opt out of AI");
   assert.equal(browser.local[PROJECTS_KEY].length, 1);
   assert.equal(project.name, dateName);
+  assert.equal(browser.local[RECENT_KEY], undefined, "automatic date projects stay out of recent uses");
   assert.deepEqual(browser.local[ITEMS_KEY].map(item => item.title), [`${dateName}-02`, `${dateName}-01`]);
   assert.ok(browser.local[ITEMS_KEY].every(item => item.projectId === project.id));
   assert.deepEqual(browser.operations.map(operation => operation.type), ["persist", "create", "remove", "persist"]);

@@ -300,7 +300,26 @@
           <span id="itemCount"></span>
         </div>
       </div>
-      <div id="projectFilters" class="project-filters" role="group" data-i18n-aria-label="projectCategories" aria-label="项目分类"></div>
+      <div id="projectNavigation" class="project-navigation">
+        <button id="projectInbox" class="project-filter project-inbox" type="button" aria-pressed="false" hidden
+          data-i18n-title="inbox" data-i18n-aria-label="inbox" title="等待整理" aria-label="等待整理">
+          <img src="inbox-mark.svg" width="18" height="18" alt="" />
+        </button>
+        <button id="projectGroupSwitch" class="project-filter project-group-switch" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+          <span class="project-group-mark" aria-hidden="true"></span>
+          <img src="inbox-mark.svg" width="18" height="18" alt="" />
+          <span class="project-name"></span>
+          <svg class="project-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
+        </button>
+        <button id="projectNavToggle" class="project-nav-toggle" type="button" hidden
+          aria-controls="projectInbox projectGroupSwitch" aria-expanded="true" aria-label="收起等待整理和分组">
+          <svg class="project-divider" viewBox="0 0 20 22" aria-hidden="true">
+            <path d="M15 2v18"/><path d="m9 7-4 4 4 4"/>
+          </svg>
+          <svg class="project-expand" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>
+        </button>
+        <div id="projectFilters" class="project-filters" role="group" data-i18n-aria-label="projectCategories" aria-label="项目分类"></div>
+      </div>
 
       <section id="emptyState" class="empty" hidden>
         <img class="empty-icon" src="icon128.png" alt="" />
@@ -346,6 +365,9 @@
           <button class="restore-tab-pack" type="button"></button>
           <button class="view-tab-pack" type="button" aria-haspopup="dialog"></button>
           <select class="tab-pack-project" aria-label="所属项目"></select>
+          <button class="tab-pack-project tab-pack-group-project" type="button" aria-haspopup="dialog" hidden>
+            <span></span><svg class="project-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
+          </button>
         </div>
         <!-- 和全屏界面同一颗按钮：文字直接写清「标为已读 / 标为未读」（文字由 JS 填） -->
         <button class="read-toggle" aria-label="标为已读" title="标为已读"></button>

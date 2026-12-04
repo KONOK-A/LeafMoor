@@ -69,12 +69,13 @@ const PAGES = [
   const rows = [...shadow.querySelectorAll(".lon-folder")];
   check("列出了全部项目（含等待整理）", rows.length === 3, rows.map((r) => r.querySelector(".lon-folder-name").textContent).join(" / "));
   check("创建项目的输入框位于独立区域，项目列表滚动时保持可见",
-    rows.every(row => q(".lon-folders").contains(row)) && !q(".lon-folders").contains(q(".lon-new-input")));
+    rows.every(row => q(".lon-choices").contains(row)) && !q(".lon-choices").contains(q(".lon-new-input")) &&
+    q(".lon-fixed-projects").contains(rows[0]));
   check("每行显示各自已收藏数量", rows[0].querySelector(".lon-folder-count").textContent === "3" && rows[1].querySelector(".lon-folder-count").textContent === "18");
   check("默认选中传入的项目", rows[1].classList.contains("is-selected") && rows[1].getAttribute("aria-checked") === "true");
   check("确认按钮写明了要存进的项目", q(".lon-primary").textContent === "添加到「工作」", q(".lon-primary").textContent);
-  check("页面清单按顺序列出、并标注数量", shadow.querySelectorAll(".lon-page-list li").length === 2 && /将要添加的 2 个网页/.test(q(".lon-pages-label").textContent));
-  check("标题与说明文案都在", q(".lon-title").textContent === "添加到哪个项目？" && /共 2 个标签页/.test(q(".lon-summary").textContent));
+  check("页面清单按顺序列出、并标注数量", shadow.querySelectorAll(".lon-page-list li").length === 2 && /查看 2 个网页/.test(q(".lon-pages-label").textContent));
+  check("标题清楚、普通收藏无需额外说明", q(".lon-title").textContent === "收藏到项目" && !q(".lon-summary").textContent);
   check("浅色主题下没有打深色标记", !q(".lon-root").hasAttribute("data-dark"));
   check("列出了取消按钮", q(".lon-ghost").textContent === "取消");
 
@@ -109,6 +110,7 @@ const PAGES = [
   console.log("\n── 交互：写了新项目名 → 回车一步新建并收藏 ──");
   const shadowNow = () => document.getElementById("leafmoor-folder-picker").shadowRoot;
   const typeNew = (shadowRoot, name) => {
+    shadowRoot.querySelector(".lon-create-toggle").click();
     const field = shadowRoot.querySelector(".lon-new-input");
     field.value = name;
     field.dispatchEvent(new window.Event("input", { bubbles: true, composed: true }));
@@ -116,8 +118,8 @@ const PAGES = [
   };
 
   const newField = typeNew(shadow, "  临时收藏  ");
-  check("按钮实时变成「新建「临时收藏」并添加」", q(".lon-primary").textContent === "新建「临时收藏」并添加", q(".lon-primary").textContent);
-  check("不再需要单独的「新建」按钮", !q(".lon-new-btn"));
+  check("新建按钮说明创建后会收藏", q(".lon-primary").textContent === "创建并收藏", q(".lon-primary").textContent);
+  check("新建和收藏共用一次确认", !q(".lon-primary").disabled && q(".lon-create-toggle").hidden);
 
   newField.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true, cancelable: true }));
   await tick(20);
@@ -131,7 +133,7 @@ const PAGES = [
   console.log("\n── 交互：点「收藏」按钮 = 同样一步完成 ──");
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
   typeNew(shadowNow(), "灵感库");
-  check("按钮提示跟着输入框走", shadowNow().querySelector(".lon-primary").textContent === "新建「灵感库」并添加", shadowNow().querySelector(".lon-primary").textContent);
+  check("输入名称后保持简短的确认文案", shadowNow().querySelector(".lon-primary").textContent === "创建并收藏", shadowNow().querySelector(".lon-primary").textContent);
   shadowNow().querySelector(".lon-primary").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   await tick(20);
   const created2 = sent.filter((m) => m.type === "CREATE_PROJECT").at(-1);
@@ -139,10 +141,11 @@ const PAGES = [
   check("并收藏到新建的项目里", sent.filter((m) => m.type === "CONFIRM_BATCH_SAVE").at(-1)?.projectId === "new-folder-1");
   await tick(300);
 
-  console.log("\n── 交互：改选项目会丢掉没提交的新名字 ──");
+  console.log("\n── 交互：返回项目列表会丢掉没提交的新名字 ──");
   window.__overlay({ theme: "light", selected: "work", folders: FOLDERS, pages: PAGES });
   const pickShadow = shadowNow();
   typeNew(pickShadow, "临时想法");
+  pickShadow.querySelector(".lon-create-back").click();
   pickShadow.querySelectorAll(".lon-folder")[1].dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   check("点了项目就清空输入框", pickShadow.querySelector(".lon-new-input").value === "");
   check("按钮回到「添加到「工作」」", pickShadow.querySelector(".lon-primary").textContent === "添加到「工作」", pickShadow.querySelector(".lon-primary").textContent);
@@ -177,12 +180,12 @@ const PAGES = [
   };
 
   const sumWithSaved = openLayer({ savedCount: 2 });
-  check("知道有几篇已添加过时，会说明「一并移进所选项目」", /其中 2 个已经添加过/.test(sumWithSaved) && /移进你选的项目/.test(sumWithSaved), sumWithSaved);
+  check("知道有几篇已添加过时，会说明「一并移进所选项目」", /已收藏的 2 个/.test(sumWithSaved) && /移到所选项目/.test(sumWithSaved), sumWithSaved);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
   const sumPlain = openLayer({});
-  check("没有已添加的页面时，用普通说法", /选好项目后就会开始添加/.test(sumPlain), sumPlain);
+  check("没有已添加的页面时，不重复展示说明", !sumPlain, sumPlain);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
@@ -194,15 +197,14 @@ const PAGES = [
   };
 
   const singleShadow = openSingle({});
-  check("标题改成「把这个网页添加到哪个项目？」", singleShadow.querySelector(".lon-title").textContent === "把这个网页添加到哪个项目？", singleShadow.querySelector(".lon-title").textContent);
-  check("说明文案不再提「标签页」", /选好项目后就会添加这个网页/.test(singleShadow.querySelector(".lon-summary").textContent), singleShadow.querySelector(".lon-summary").textContent);
-  check("确认窗口显示单篇收藏的标题", singleShadow.querySelector(".lon-pages").open && singleShadow.querySelector(".lon-page-title").textContent === "文章一");
+  check("单篇收藏也使用简洁的统一标题", singleShadow.querySelector(".lon-title").textContent === "收藏到项目", singleShadow.querySelector(".lon-title").textContent);
+  check("单篇标题直接显示，无需展开清单", singleShadow.querySelector(".lon-pages").hidden && singleShadow.querySelector(".lon-source").textContent === "文章一");
   check("项目列表和确认按钮照常可用", singleShadow.querySelectorAll(".lon-folder").length === 3 && singleShadow.querySelector(".lon-primary").textContent === "添加到「工作」", singleShadow.querySelector(".lon-primary").textContent);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
   const singleSaved = openSingle({ savedCount: 1 });
-  check("这个网页已添加过时，会说明确认后搬进所选项目", /这个网页已经添加过/.test(singleSaved.querySelector(".lon-summary").textContent), singleSaved.querySelector(".lon-summary").textContent);
+  check("这个网页已添加过时，会说明确认后搬进所选项目", /此网页已收藏/.test(singleSaved.querySelector(".lon-summary").textContent), singleSaved.querySelector(".lon-summary").textContent);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await tick(300);
 
@@ -226,7 +228,7 @@ const PAGES = [
     !popShadow.querySelector(".lon-brand") && !/LeafMoor/.test(popShadow.querySelector(".lon-panel").innerHTML),
     popShadow.querySelector(".lon-panel").innerHTML.slice(0, 80));
   check("浮层的标题还在（不然不知道这个浮层是干嘛的）",
-    popShadow.querySelector(".lon-title").textContent === "把这篇放到哪个项目？",
+    popShadow.querySelector(".lon-title").textContent === "移动到项目",
     popShadow.querySelector(".lon-title").textContent);
   check("浮层的项目列表与按钮照常可用",
     popShadow.querySelectorAll(".lon-folder").length === 3 &&

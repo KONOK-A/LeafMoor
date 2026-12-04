@@ -111,6 +111,13 @@ async function verifyProjectGroups() {
     "moving into an empty unpinned lane preserves flat order");
   assert.equal(project("third").groupId, a.id);
   assert.equal(group(a.id).collapsed, false);
+  const { project: created } = await ctx.createProject("Reading sample", a.id);
+  assert.equal(created.groupId, a.id);
+  const existing = await ctx.createProject("Reading sample", b.id);
+  assert.equal(existing.project.id, created.id);
+  assert.equal(existing.project.groupId, a.id, "a same-name project keeps its group");
+  assert.equal((await ctx.createProject("Invalid group project", "missing")).error, "invalidGroup");
+  assert.equal(store.leafMoorProjects.some(p => p.name === "Invalid group project"), false);
   await ctx.updateProject("second", { archived: true });
   assert.equal(project("second").groupId, b.id, "archiving retains group membership for restoration");
 
@@ -240,6 +247,21 @@ async function verifyProjectGroups() {
   assert.equal(store.leafMoorItems[0].githubText, "Original README");
   await ctx.mutateItems({ operation: "update", ids: ["repo"], patch: { url: "https://example.org/other" } });
   assert.equal(store.leafMoorItems[0].githubText, undefined);
+  store.leafMoorItems = [page("a"), page("b")];
+  const move = {
+    operation: "update", ids: ["a", "b"], patch: { projectId: null },
+    expectedMove: { generation: store.leafMoorCollectionGeneration, projects: [null, null] }
+  };
+  const otherWindow = ctx.mutateItems({ operation: "update", ids: ["a"], patch: { projectId: "work" } });
+  const staleMove = ctx.mutateItems(move);
+  await otherWindow;
+  assert.equal((await staleMove).error, "moveSelectionChanged");
+  assert.equal(store.leafMoorItems[0].projectId, "work");
+  assert.equal(store.leafMoorItems[1].aiRevision, undefined, "the stale batch was rejected as a whole");
+  move.expectedMove.projects[0] = "work";
+  assert.equal((await ctx.mutateItems(move)).affected, 2);
+  move.expectedMove.generation = "old-collection";
+  assert.equal((await ctx.mutateItems(move)).error, "moveSelectionChanged");
   await verifyProjectGroups();
   console.log('PASS 删除原子提交、封面/排序/阅读标记清理、并发添加/修改、失败保留与重试');
 })().catch(error => { console.error(error); process.exitCode = 1; });

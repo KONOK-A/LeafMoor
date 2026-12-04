@@ -387,7 +387,7 @@
       .filter(project => project && !project.archived && project.aiEligible !== false);
   }
 
-  function renderJob(job, { item, projectFor, onAction, onProjectChange, selectedProjectId, compact = false,
+  function renderJob(job, { item, projectFor, groupNameFor = () => "", onAction, onProjectChange, selectedProjectId, compact = false,
     disabled = false, onEdit, onManualMove, writingReady = false }) {
     const row = element("article", "ai-job");
     row.dataset.aiJob = job.id;
@@ -415,7 +415,10 @@
     const classification = job.classificationStatus || job.status;
     const target = job.targetId && projectFor(job.targetId);
     if (target && ["applied", "suggested"].includes(classification)) {
-      row.append(element("p", "ai-target", t(classification === "applied" ? "aiMovedTo" : "aiSuggestedProject", { name: target.name })));
+      const label = element("p", "ai-target", t(classification === "applied" ? "aiMovedTo" : "aiSuggestedProject", { name: target.name }));
+      const groupName = groupNameFor(target);
+      if (groupName) label.append(element("span", "ai-target-group", ` · ${groupName}`));
+      row.append(label);
     }
     const quick = job.intent === "quick-write";
     const move = item?.aiWriting?.projectMove;
@@ -466,7 +469,8 @@
         select.append(placeholder);
       }
       for (const project of targets) {
-        const option = element("option", "", project.name);
+        const groupName = groupNameFor(project);
+        const option = element("option", "", groupName ? `${project.name} · ${groupName}` : project.name);
         option.value = project.id;
         select.append(option);
       }

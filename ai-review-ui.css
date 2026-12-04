@@ -29,6 +29,7 @@
 .ai-job p, .ai-job h3 { margin: 0; }
 .ai-job .ai-meta, .ai-job .ai-reason, .ai-job .ai-target { margin-top: 4px; }
 .ai-job .ai-target { font-weight: 650; }
+.ai-target-group { color: var(--field-text); font-size: .92em; font-weight: 500; }
 .ai-meta { color: var(--field-text); font-size: .92em; }
 .ai-job .ai-actions { margin-top: 12px; }
 .ai-alternative {

@@ -191,14 +191,14 @@
 
   function getPreview(message, sender) {
     return withPendingPack(message, sender, async pack => {
-      const stored = await localStore.get([STORAGE_KEY, PROJECTS_KEY, SETTINGS_KEY]);
-      const settings = stored[SETTINGS_KEY] || {};
-      const projects = (stored[PROJECTS_KEY] || []).filter(project => !project.archived);
+      const { settings, items, destinations } = await readProjectDirectory();
+      const [inbox, ...projects] = destinations.folders;
       return {
-        ok: true, dateName: pack.dateName, suggestedTitle: defaultTitle(pack.dateName, stored[STORAGE_KEY] || []),
+        ok: true, dateName: pack.dateName, suggestedTitle: defaultTitle(pack.dateName, items),
         language: settings.language === "en" ? "en" : "zh-CN",
+        theme: settings.theme || "light",
         tabs: pack.tabs.map(({ url, title }) => ({ url, title })),
-        projects: projects.map(({ id, name }) => ({ id, name }))
+        projects, inboxCount: inbox.count, groups: destinations.groups, recentProjectIds: destinations.recentProjectIds
       };
     });
   }
@@ -236,7 +236,7 @@
 
   function saveConfirmedPack(message, sender) {
     return withPendingPack(message, sender, async (pack, packs, token) => {
-      const stored = await localStore.get([STORAGE_KEY, PROJECTS_KEY]);
+      const stored = await localStore.get([STORAGE_KEY, PROJECTS_KEY, RECENT_PROJECT_IDS_KEY]);
       const items = stored[STORAGE_KEY] || [];
       const projects = stored[PROJECTS_KEY] || [];
       const selected = message.projectId;
@@ -268,9 +268,11 @@
       delete packs[token];
       await writePendingPacks(packs);
       try {
-        await localStore.set({
+        const write = {
           [STORAGE_KEY]: [item, ...items], ...(created ? { [PROJECTS_KEY]: [...projects, project] } : {})
-        });
+        };
+        if (selected && project) rememberProjectUse(write, projects, stored[RECENT_PROJECT_IDS_KEY], project.id);
+        await localStore.set(write);
       } catch (error) {
         packs[token] = pack;
         await writePendingPacks(packs).catch(() => {});

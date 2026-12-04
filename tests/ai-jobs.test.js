@@ -316,18 +316,26 @@ test("auto applies only with unique current evidence and permits atomic review, 
   assert.equal((await worker.request("AI_REVIEW_STATE")).associations["no-evidence"].suppressed, true);
 });
 
-test("grouping a destination while AI is classifying preserves the result", async () => {
+test("classification uses each candidate's group without invalidating the result on a group change", async () => {
   const gate = defer();
-  const worker = makeWorker({ autoApply: true, execute: () => gate.promise, store: { [keys.projects]: [project()] } });
+  const worker = makeWorker({ autoApply: true, execute: () => gate.promise,
+    store: { [keys.projects]: [project(), project("other", "Other")] } });
+  const { group: original } = await worker.changeGroup({ operation: "create", name: "Research", addIds: ["work"] });
+  await worker.changeGroup({ operation: "create", name: "Empty group" });
   await worker.saveNew([item("grouped")]);
-  await until(() => worker.calls.length === 1, "dispatch before assigning the destination to a group");
-  const { group } = await worker.changeGroup({ operation: "create", name: "Research", addIds: ["work"] });
+  await until(() => worker.calls.length === 1, "dispatch the grouped candidate");
+  assert.deepEqual(clone(worker.calls[0].candidates.map(({ id, groupName }) => [id, groupName || ""])),
+    [["work", "Research"], ["other", ""]]);
+  await worker.changeGroup({ operation: "rename", id: original.id, name: "Renamed" });
+  const { group } = await worker.changeGroup({ operation: "create", name: "New group", addIds: ["work"] });
   await worker.changeGroup({ operation: "collapse", id: group.id, collapsed: true });
   gate.resolve(answer());
   await until(() => status(worker, "grouped") === "applied", "grouping alone should not invalidate the project");
   assert.equal(worker.store[keys.items][0].projectId, "work");
   assert.equal(worker.store[keys.projects][0].groupId, group.id);
   assert.equal(worker.calls.length, 1);
+  assert.equal(JSON.stringify(jobs(worker)).includes("Research"), false,
+    "suggestions don't persist a snapshot of the group name");
 });
 
 test("manual move ABA, target changes, deletion, and clear reject old responses", async () => {
@@ -1456,9 +1464,12 @@ test("a named-project auto-write never moves the page and preserves a user move 
   const gate = defer();
   const worker = makeWorker({ autoWrite: true, autoApply: true, execute: () => gate.promise,
     store: { [keys.projects]: [project(), project("handpicked"), project("second-choice")] } });
+  await worker.changeGroup({ operation: "create", name: "Research", addIds: ["handpicked"] });
+  worker.reads.length = 0;
   await worker.saveNew([item("filed", { projectId: "handpicked" })], {}, undefined, false, { filed: "write-only" });
   await until(() => worker.calls.length === 1, "writing-only request was sent");
   assert.equal(worker.calls[0].candidates.length, 0);
+  assert.equal(worker.reads.some(keys => keys.includes("leafMoorProjectGroups")), false);
   await worker.mutate("filed", { projectId: "second-choice" });
   gate.resolve(writingAnswer());
   await until(() => status(worker, "filed") === "written", "the manual move doesn't discard valid writing");

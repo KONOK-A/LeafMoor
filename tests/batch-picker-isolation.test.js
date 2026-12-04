@@ -14,12 +14,17 @@ const store = {
 };
 const session = {};
 let rejectJobWrite = false;
+let rejectItemWrite = false;
 const createStorage = (data) => ({
   async get(keys) {
     const selected = typeof keys === "string" ? [keys] : keys || Object.keys(data);
     return structuredClone(Object.fromEntries(selected.filter((key) => Object.hasOwn(data, key)).map((key) => [key, data[key]])));
   },
   async set(patch) {
+    if (rejectItemWrite && patch.leafMoorItems) {
+      rejectItemWrite = false;
+      throw new Error("Storage quota exceeded");
+    }
     if (rejectJobWrite && patch.leafMoorAIJobs) {
       rejectJobWrite = false;
       throw new Error("Storage quota exceeded");
@@ -127,6 +132,7 @@ async function awaitRecord(url) {
   const deadline = Date.now() + 1000;
   while (!store.leafMoorItems.length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(store.leafMoorItems.map((item) => [item.url, item.projectId]), [[tabs[0].url, "work"]]);
+  assert.deepEqual(store.leafMoorRecentProjectIds, ["work"]);
 
   await start(tabs[0]);
   const closed = opened.at(-1);
@@ -503,5 +509,66 @@ async function awaitRecord(url) {
   assert.equal((await request("CONFIRM_BATCH_SAVE", unavailablePicker, { mode: "plain" })).ok, true);
   await awaitRecord(unavailableBatchTab.url);
   assert.equal(staged.length, noTasksBefore);
+
+  store.leafMoorProjectGroups = [{ id: "research", name: "Research", collapsed: true }];
+  store.leafMoorProjects.push(
+    { id: "sample", name: "Sample", groupId: "research", pinned: true },
+    { id: "archived", name: "Archived", archived: true }
+  );
+  store.leafMoorRecentProjectIds = ["sample", "archived", "sample", "missing", "work"];
+  store.leafMoorLastProjectId = "work";
+  const groupedTab = sample(64, "grouped-save");
+  await start(groupedTab);
+  const groupedPicker = opened.at(-1);
+  const grouped = (await request("GET_BATCH_PICKER", groupedPicker)).payload;
+  assert.deepEqual(structuredClone(grouped.groups), [{ id: "research", name: "Research" }]);
+  assert.deepEqual(structuredClone(grouped.recentProjectIds), ["sample", "work"]);
+  assert.deepEqual(structuredClone(grouped.folders.find(({ id }) => id === "sample")), {
+    id: "sample", name: "Sample", count: 0, groupId: "research", pinned: true
+  });
+  assert.equal(grouped.selected, "work", "recent use does not change the remembered default");
+  assert.equal((await request("CREATE_PROJECT", groupedPicker, {
+    name: "An invalid destination", groupId: "missing"
+  })).error, "invalidGroup");
+  const { project: created } = await request("CREATE_PROJECT", groupedPicker, {
+    name: "From the picker", groupId: "research"
+  });
+  assert.equal(created.groupId, "research");
+  const updatedDestinations = (await request("GET_BATCH_PICKER", groupedPicker, { projectsOnly: true })).payload;
+  assert.equal(updatedDestinations.pages, undefined);
+  assert.equal(updatedDestinations.ai, undefined);
+  assert(updatedDestinations.folders.some(folder => folder.id === created.id));
+  assert.equal((await request("CONFIRM_BATCH_SAVE", groupedPicker, { projectId: "research" })).code, "PROJECT_UNAVAILABLE");
+  assert.equal((await request("CONFIRM_BATCH_SAVE", groupedPicker, { projectId: created.id })).ok, true);
+  await awaitRecord(groupedTab.url);
+  assert.equal(store.leafMoorItems.find(({ url }) => url === groupedTab.url).projectId, created.id);
+  assert.equal(store.leafMoorLastProjectId, created.id);
+  assert.deepEqual(store.leafMoorRecentProjectIds, [created.id, "sample", "work"]);
+
+  rejectItemWrite = true;
+  const failedTab = sample(65, "rejected-save");
+  assert.equal((await context.runBatchSave({ tabs: [failedTab], explicit: true, projectId: "work" })).ok, false);
+  assert(!store.leafMoorItems.some(({ url }) => url === failedTab.url));
+  assert.equal(store.leafMoorLastProjectId, created.id);
+  assert.deepEqual(store.leafMoorRecentProjectIds, [created.id, "sample", "work"]);
+
+  const itemId = store.leafMoorItems.find(({ url }) => url === groupedTab.url).id;
+  await context.mutateItems({ operation: "update", ids: [itemId], patch: { projectId: "work" } });
+  assert.deepEqual(store.leafMoorRecentProjectIds, ["work", created.id, "sample"]);
+  assert.equal(store.leafMoorLastProjectId, created.id, "moving pages cannot change the default for future saves");
+  rejectJobWrite = true;
+  const fallbackTab = sample(66, "grouped-save-with-ai-fallback");
+  const fallback = await context.runBatchSave({
+    tabs: [fallbackTab], explicit: true, projectId: "sample", aiIntent: "write-only",
+    aiBatch: { batchId: "fixture-fallback", total: 1 }
+  });
+  assert.equal(fallback.ok, true);
+  assert.equal(store.leafMoorItems.find(({ url }) => url === fallbackTab.url).projectId, "sample");
+  assert.equal(store.leafMoorLastProjectId, "sample");
+  assert.deepEqual(store.leafMoorRecentProjectIds, ["sample", "work", created.id]);
+  await context.updateProject("work", { archived: true });
+  assert.deepEqual(store.leafMoorRecentProjectIds, ["sample", created.id]);
+  await context.deleteProject(created.id);
+  assert.deepEqual(store.leafMoorRecentProjectIds, ["sample"]);
   console.log("PASS 收藏批次独立、扩展窗口校验、重复确认、关闭窗口清理和 AI 保存回退");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

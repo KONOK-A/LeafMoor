@@ -31,10 +31,47 @@ async function readFolderCovers(folders) {
   const close = () => window.close();
   const reloadPlan = () => window.location.reload();
   const send = (type, fields) => chrome.runtime.sendMessage({ type, batchId, ...fields });
+  let picker;
+  let projectRevision = 0;
+  let listening = true;
+  let refreshing = false;
+  const projectKeys = ["leafMoorProjects", "leafMoorProjectGroups", "leafMoorRecentProjectIds"];
+  const syncProjects = async () => {
+    const revision = ++projectRevision;
+    if (!picker || !listening) return;
+    refreshing = true;
+    const response = await send("GET_BATCH_PICKER", { projectsOnly: true }).catch(() => null);
+    if (!listening || revision !== projectRevision) return;
+    refreshing = false;
+    if (!response?.ok) return;
+    picker.updateProjects?.(response.payload);
+    const covers = await readFolderCovers(response.payload.folders).catch(() => null);
+    if (covers && listening && revision === projectRevision) picker.setFolderCovers(covers);
+  };
+  const onStorageChanged = (changes, area) => {
+    if (area !== "local" || !projectKeys.some(key => changes[key])) return;
+    if (!picker || refreshing || changes.leafMoorProjects) {
+      void syncProjects();
+      return;
+    }
+    // 分组和最近使用的变化不影响篇数或封面，直接更新目录，避免重新读取收藏库。
+    const update = {};
+    if (changes.leafMoorProjectGroups) {
+      update.groups = (changes.leafMoorProjectGroups.newValue || []).map(({ id, name }) => ({ id, name }));
+    }
+    if (changes.leafMoorRecentProjectIds) update.recentProjectIds = changes.leafMoorRecentProjectIds.newValue || [];
+    picker.updateProjects(update);
+  };
+  function stopListening() {
+    listening = false;
+    chrome.storage.onChanged?.removeListener?.(onStorageChanged);
+  }
+  chrome.storage.onChanged?.addListener(onStorageChanged);
 
   let response;
   try { response = await send("GET_BATCH_PICKER"); } catch {}
   if (!response?.ok) {
+    stopListening();
     document.documentElement.lang = response?.language || "zh-CN";
     status.textContent = response?.error || "无法读取待收藏的网页，请重新发起收藏。";
     closeButton.textContent = response?.language === "en" ? "Close" : "关闭";
@@ -105,6 +142,7 @@ async function readFolderCovers(folders) {
             reload.hidden = false;
             reload.focus();
           }
+          if (result?.code === "PROJECT_UNAVAILABLE") void syncProjects();
         }
       } catch {
         error.textContent = failure;
@@ -146,6 +184,7 @@ async function readFolderCovers(folders) {
       dialog.showModal();
     };
     if (only) {
+      stopListening();
       open();
       return;
     }
@@ -158,21 +197,37 @@ async function readFolderCovers(folders) {
       };
     }
   }
-  const picker = window.openFolderPicker({
+  picker = window.openFolderPicker({
     ...payload,
+    pickerScope: "save",
+    defaultGroupId: payload.folders.find(folder => folder.id === payload.selected)?.groupId,
     alternative,
     writing,
     reloadPlan,
-    onCreateProject: async (name) => (await send("CREATE_PROJECT", { name }))?.project,
+    onCreateProject: async (name, groupId) => {
+      const result = await send("CREATE_PROJECT", { name, ...(groupId !== undefined && { groupId }) });
+      if (result?.error === "invalidGroup") {
+        void syncProjects();
+        return { ok: false, error: en
+          ? "This group is no longer available. Choose another group."
+          : "该分组已不可用，请重新选择。" };
+      }
+      return result?.project || result;
+    },
     onPick: async (projectId) => {
       const result = await send("CONFIRM_BATCH_SAVE", { projectId });
       if (result?.ok) close();
+      if (result?.code === "PROJECT_UNAVAILABLE") void syncProjects();
       return result || {
         ok: false,
         error: failure
       };
     },
-    onCancel: cancelBatch
+    onCancel: cancelBatch,
+    onClose: stopListening
   });
-  readFolderCovers(payload.folders).then(picker.setFolderCovers).catch(() => {});
+  if (projectRevision) void syncProjects();
+  else readFolderCovers(payload.folders).then((covers) => {
+    if (listening && !projectRevision) picker.setFolderCovers(covers);
+  }).catch(() => {});
 })();

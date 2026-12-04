@@ -22,7 +22,7 @@ module.exports = function install(window) {
     MUTATE_ITEMS: message => context.mutateItems(message),
     MIGRATE_COLLECTION: message => context.migrateCollectionItems(message.withDates === true),
     DELETE_PROJECT: message => context.deleteProject(message.id),
-    CREATE_PROJECT: message => context.createProject(message.name),
+    CREATE_PROJECT: message => context.createProject(message.name, message.groupId),
     UPDATE_PROJECT: message => context.updateProject(message.id, message.patch),
     TOGGLE_PROJECT_PIN: message => context.toggleProjectPin(message.id),
     REORDER_PROJECTS: message => context.reorderProjects(message.ids),

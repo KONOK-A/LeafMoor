@@ -26,6 +26,7 @@
   --accent-button-hover: #a43312;
   --selected-shadow: inset 3px 0 var(--accent), 0 1px 2px rgb(55 46 34 / 5%), 0 5px 14px -9px rgb(55 46 34 / 18%);
 
+  --group-mark: url("group-mark.svg");
   --shore: url("library-shore.svg");
   --shore-beacon: url("library-shore.svg#beacon");
   --shore-viaduct: url("library-shore.svg#viaduct");
@@ -86,6 +87,7 @@
   --accent-soft: #42291e;
   --selected-shadow: inset 3px 0 var(--accent);
 
+  --group-mark: url("group-mark.svg#night");
   --shore: url("library-shore.svg#night");
   --shore-beacon: url("library-shore.svg#night-beacon");
   --shore-viaduct: url("library-shore.svg#night-viaduct");
