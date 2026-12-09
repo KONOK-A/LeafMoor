@@ -872,6 +872,27 @@ function resetCurrentPage() {
   resetCurrentThumb();
 }
 
+function setOverflowTitle(element, value) {
+  if (!element) return;
+  const text = value == null ? "" : String(value);
+  if (element.dataset.overflowTitle !== text) {
+    element.dataset.overflowTitle = text;
+    if (element.hasAttribute("title")) element.removeAttribute("title");
+  }
+}
+
+document.addEventListener("pointerover", (event) => {
+  const el = event.target?.closest?.("[data-overflow-title]");
+  if (!el) return;
+  const text = el.dataset.overflowTitle || "";
+  const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+  if (clipped && text) {
+    if (el.title !== text) el.title = text;
+  } else if (el.hasAttribute("title")) {
+    el.removeAttribute("title");
+  }
+});
+
 // 当前页按钮始终绑定实际网址匹配的收藏。
 function syncSaveButtonState(saved, awaitingStorage = false) {
   if (currentSavedItem?.id !== saved?.id) currentProjectPicker?.close();
@@ -885,7 +906,9 @@ function syncSaveButtonState(saved, awaitingStorage = false) {
   if (isSaved && status.textContent === tr("pickerOpened")) status.textContent = "";
   const label = tr(isSaved ? "currentAdded" : "saveCurrent");
   saveButton.querySelector(".save-label").textContent = label;
-  saveButton.title = canMove ? tr("organizeSavedPage", { name: projectName(saved.projectId) }) : label;
+  saveButton.title = canMove
+    ? tr("organizeSavedPage", { name: projectName(saved.projectId) })
+    : (isSaved ? label : tr("saveCurrentHint"));
   saveButton.setAttribute("aria-label", saveButton.title);
   if (canMove) saveButton.setAttribute("aria-haspopup", "dialog");
   else saveButton.removeAttribute("aria-haspopup");
@@ -1097,10 +1120,32 @@ document.querySelector("#openLibrary").addEventListener("click", async () => {
     else status.textContent = tr("libraryOpenFailed");
   }
 });
-document.querySelector("#searchInput").addEventListener("input", (event) => {
+const searchInput = document.querySelector("#searchInput");
+const searchClear = document.querySelector("#searchClear");
+function syncSearchClear() {
+  if (searchClear) searchClear.hidden = !searchInput?.value;
+}
+searchInput?.addEventListener("input", (event) => {
+  syncSearchClear();
   cancelCurrentLocate();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { query = event.target.value.trim().toLowerCase(); render(); }, 90);
+});
+searchClear?.addEventListener("click", () => {
+  if (!searchInput?.value && !query) return;
+  clearTimeout(searchTimer);
+  if (searchInput) searchInput.value = "";
+  query = "";
+  syncSearchClear();
+  cancelCurrentLocate();
+  render();
+  searchInput?.focus();
+});
+searchInput?.closest(".search")?.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("input, button")) {
+    event.preventDefault();
+    searchInput.focus();
+  }
 });
 
 // 新一轮按下属于正常点击，排序结束的保护只过滤旧手势派发的点击。
@@ -2003,8 +2048,8 @@ function renderProjectFilters({ scrollLeft = projectFilters.scrollLeft, revealAc
     const selected = activeProject === choice.id;
     button.classList.toggle("active", selected);
     if (button.getAttribute("aria-pressed") !== String(selected)) button.setAttribute("aria-pressed", String(selected));
-    if (button.title !== choice.name) button.title = choice.name;
     setText(button.firstElementChild, choice.name);
+    setOverflowTitle(button.firstElementChild, choice.name);
     setText(button.lastElementChild, choice.count);
     if (container.children[index] !== button) container.insertBefore(button, container.children[index] || null);
   });
@@ -2285,7 +2330,7 @@ function updateItemCard(article, item) {
     readToggle.classList.toggle("is-on", item.status === "done");
     setText(readToggle, readToggleLabel(item.status));
     readToggle.setAttribute("aria-label", readToggleLabel(item.status));
-    readToggle.title = readToggleLabel(item.status);
+    if (readToggle.hasAttribute("title")) readToggle.removeAttribute("title");
   }
   // 卡片 DOM 是复用的，不同步的话改完标题/摘要会一直显示旧文字。
   setText(article.querySelector("h2"), item.title || (pack ? tr("tabPack") : ""));

@@ -363,10 +363,12 @@
     const width = document.documentElement.clientWidth;
     const height = document.documentElement.clientHeight;
     const left = Math.min(Math.max(bounds.right - menu.offsetWidth, 8), Math.max(8, width - menu.offsetWidth - 8));
-    const top = bounds.bottom + menu.offsetHeight + 6 <= height - 8
-      ? bounds.bottom + 6 : Math.max(8, bounds.top - menu.offsetHeight - 6);
+    const opensBelow = bounds.bottom + menu.offsetHeight + 6 <= height - 8;
+    const top = opensBelow ? bounds.bottom + 6 : Math.max(8, bounds.top - menu.offsetHeight - 6);
+    const originX = Math.max(0, Math.min(menu.offsetWidth, (bounds.left + bounds.right) / 2 - left));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
+    menu.style.transformOrigin = `${originX}px ${opensBelow ? "top" : "bottom"}`;
     const options = { signal: abort.signal };
     document.addEventListener("pointerdown", (event) => {
       if (!menu.contains(event.target)) close();

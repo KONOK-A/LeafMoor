@@ -113,10 +113,10 @@
 
       /* 「正在打开…」提示条。注意 [hidden]：浏览器自带的隐藏规则敌不过我们自己写的
          display，必须显式写一条，否则「1.2 秒后才亮出来」会失效（一直显示）。 */
-      #bootTip { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; color: var(--muted, var(--boot-muted)); font-size: 11px; }
+      #bootTip { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; color: var(--muted, var(--boot-muted)); font-size: 11.5px; }
       #bootTip[hidden] { display: none; }
-      #bootTipTime { color: var(--muted, var(--boot-muted)); font-size: 10px; font-variant-numeric: tabular-nums; }
-      #bootTipHint { display: block; color: var(--muted, var(--boot-muted)); font-size: 10px; line-height: 1.6; }
+      #bootTipTime { color: var(--muted, var(--boot-muted)); font-size: 11px; font-variant-numeric: tabular-nums; }
+      #bootTipHint { display: block; color: var(--muted, var(--boot-muted)); font-size: 11px; line-height: 1.6; }
       #bootTip .boot-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #ec5c30); }
     </style>
 
@@ -284,10 +284,13 @@
       </section>
 
       <section id="refreshActivity" class="refresh-activity" hidden></section>
-      <label class="search">
+      <div class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15.5 15.5 21 21"/></svg>
         <input id="searchInput" type="search" data-i18n-aria-label="search" aria-label="搜索收藏" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
-      </label>
+        <button id="searchClear" class="search-clear" type="button" data-i18n-aria-label="clearSearch" data-i18n-title="clearSearch" aria-label="清空搜索" title="清空搜索" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
 
       <div class="filter-row">
         <div class="filters" role="group" data-i18n-aria-label="filterNav" aria-label="筛选">
@@ -296,7 +299,7 @@
           <button class="filter" type="button" aria-pressed="false" data-filter="all" data-i18n="all">全部</button>
         </div>
         <div class="filter-info">
-          <a id="openAIWriting" class="ai-history-link" href="library.html?aiRecords=1" target="_blank" rel="noopener" data-i18n="aiRecords" hidden>AI 记录</a>
+          <a id="openAIWriting" class="ai-history-link" href="library.html?aiRecords=1" target="_blank" rel="noopener" data-i18n="aiRecords" data-i18n-title="aiRecordsHint" title="查看进行中的 AI 任务、待确认建议与可撤销记录" hidden>AI 记录</a>
           <span id="itemCount"></span>
         </div>
       </div>
@@ -312,7 +315,7 @@
           <svg class="project-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
         </button>
         <button id="projectNavToggle" class="project-nav-toggle" type="button" hidden
-          aria-controls="projectInbox projectGroupSwitch" aria-expanded="true" aria-label="收起导航">
+          aria-controls="projectInbox projectGroupSwitch" aria-expanded="true" aria-label="收起分组导航">
           <svg class="project-divider" viewBox="0 0 20 22" aria-hidden="true">
             <path d="M15 2v18"/><path d="m9 7-4 4 4 4"/>
           </svg>
@@ -370,7 +373,7 @@
           </button>
         </div>
         <!-- 和全屏界面同一颗按钮：文字直接写清「标为已读 / 标为未读」（文字由 JS 填） -->
-        <button class="read-toggle" aria-label="标为已读" title="标为已读"></button>
+        <button class="read-toggle" aria-label="标为已读"></button>
         <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20"/></svg>
         </button>

@@ -242,6 +242,26 @@
       writing.textContent = data.writing.label;
     }
 
+    const setOverflowTitle = (element, value) => {
+      if (!element) return;
+      const text = value == null ? "" : String(value);
+      if (element.dataset.overflowTitle !== text) {
+        element.dataset.overflowTitle = text;
+        if (element.hasAttribute("title")) element.removeAttribute("title");
+      }
+    };
+    panel.addEventListener("pointerover", (event) => {
+      const el = event.target?.closest?.("[data-overflow-title]");
+      if (!el) return;
+      const text = el.dataset.overflowTitle || "";
+      const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+      if (clipped && text) {
+        if (el.title !== text) el.title = text;
+      } else if (el.hasAttribute("title")) {
+        el.removeAttribute("title");
+      }
+    });
+
     // 标题 / 摘要 / 页面清单：浮层（改卡片项目）和整屏弹窗（收藏网页）文案不同。
     const pickerTitle = data.titleText || (isPopover ? copy.moveTitle : copy.saveTitle);
     pageDetails.hidden = isPopover || pages.length <= 1;
@@ -249,7 +269,7 @@
       if (pages.length === 1) {
         const source = $(".lon-source");
         source.textContent = pages[0].title || pages[0].url;
-        source.title = source.textContent;
+        setOverflowTitle(source, source.textContent);
         source.hidden = !source.textContent;
       }
       if (savedCount) summaryEl.textContent = pages.length > 1 ? copy.batchSaved(pages.length, savedCount) : copy.singleSaved;
@@ -416,7 +436,7 @@
       const name = document.createElement("span");
       name.className = "lon-folder-name";
       name.textContent = folder.name;
-      name.title = folder.name;
+      setOverflowTitle(name, folder.name);
       const tick = document.createElement("span");
       tick.className = "lon-folder-tick";
       tick.textContent = "✓";
@@ -432,9 +452,9 @@
           const detail = document.createElement("small");
           detail.className = "lon-folder-context";
           detail.textContent = groupName || copy.ungrouped;
+          setOverflowTitle(detail, detail.textContent);
           label.append(detail);
         }
-        button.title = [...label.children].map(part => part.textContent).join(" · ");
       } else if (folder.count !== undefined) {
         const count = document.createElement("strong");
         count.className = "lon-folder-count";
@@ -490,13 +510,13 @@
       toggle.className = "lon-group-toggle";
       toggle.dataset.group = group.id;
       toggle.setAttribute("aria-controls", children.id);
-      toggle.title = group.name;
       const chevron = document.createElement("span");
       chevron.className = "lon-group-chevron";
       chevron.setAttribute("aria-hidden", "true");
       const title = document.createElement("strong");
       title.className = "lon-group-name";
       title.textContent = group.name;
+      setOverflowTitle(title, group.name);
       const count = document.createElement("span");
       count.className = "lon-group-count";
       count.textContent = String(projects.length);
@@ -595,8 +615,10 @@
       const createParent = empty.hidden ? createSlot : empty;
       if (toggleCreate.parentElement !== createParent) createParent.append(toggleCreate);
       const suggestion = suggestedName();
-      toggleCreate.title = suggestion ? copy.createNamed(suggestion) : copy.create;
-      $(".lon-create-label").textContent = toggleCreate.title;
+      const createLabel = suggestion ? copy.createNamed(suggestion) : copy.create;
+      const createLabelEl = $(".lon-create-label");
+      createLabelEl.textContent = createLabel;
+      setOverflowTitle(createLabelEl, createLabel);
       createPanel.hidden = !creating || !canCreate;
       applySelection();
     };
@@ -1203,13 +1225,23 @@
       .lon-quick-move .lon-foot { padding-top: 0; border: 0; }
       .lon-quick-move .lon-foot button { min-height: 32px; padding: 6px; }
       @media (prefers-reduced-motion: no-preference) {
-        .lon-group-chevron { transition: transform 130ms ease-out; }
+        .lon-group-chevron { transition: transform var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)); }
+        .lon-root:not(.is-immediate, .lon-popover) .lon-backdrop {
+          transition: opacity var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
+        }
         .lon-root:not(.is-immediate) .lon-panel {
-          transition: opacity 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1);
+          transition: opacity var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)),
+            transform var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
         }
         @starting-style {
-          .lon-root:not(.is-immediate) .lon-panel { opacity: .75; transform: scale(.985); }
+          .lon-root:not(.is-immediate, .lon-popover) .lon-backdrop { opacity: 0; }
+          .lon-root:not(.is-immediate) .lon-panel { opacity: 0; transform: scale(.96); }
         }
+        .lon-foot button, .lon-ai-options button {
+          transition: background-color var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)),
+            scale 120ms var(--ease-out, cubic-bezier(.23,1,.32,1));
+        }
+        :is(.lon-foot button, .lon-ai-options button):active:not(:disabled) { scale: .97; }
       }
 
       @media (max-width: 460px) {

@@ -24,6 +24,11 @@
   --accent-soft: #fff0e9;
   --accent-button: #bf401b;
   --accent-button-hover: #a43312;
+  --danger: #b52d27;
+  --danger-soft: #fff0ee;
+  --danger-button: #ac2e26;
+  --danger-hover: #8d241e;
+  --danger-tint: rgb(181 45 39 / 10%);
   --selected-shadow: inset 3px 0 var(--accent), 0 1px 2px rgb(55 46 34 / 5%), 0 5px 14px -9px rgb(55 46 34 / 18%);
 
   --group-mark: url("group-mark.svg");
@@ -85,6 +90,13 @@
   --accent: #ff7849;
   --accent-ink: #ff9c73;
   --accent-soft: #42291e;
+  --accent-button: #e05b32;
+  --accent-button-hover: #f26c42;
+  --danger: #ff8e80;
+  --danger-soft: #452827;
+  --danger-button: #c93d35;
+  --danger-hover: #de4d44;
+  --danger-tint: rgb(255 110 90 / 16%);
   --selected-shadow: inset 3px 0 var(--accent);
 
   --group-mark: url("group-mark.svg#night");

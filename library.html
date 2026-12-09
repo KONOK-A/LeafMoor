@@ -29,12 +29,15 @@
       <div class="workspace">
         <div class="library-rail">
           <header class="library-tools">
-            <a class="brand" id="homeBrand" href="#" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LeafMoor 首页" title="LeafMoor 首页"><img class="brand-icon" src="icon128.png" width="40" height="40" alt="" />LeafMoor</a>
-            <label class="search">
+            <a class="brand" id="homeBrand" href="#" data-i18n-aria-label="home" data-i18n-title="homeHint" aria-label="LeafMoor 首页" title="回到全部项目首页"><img class="brand-icon" src="icon128.png" width="40" height="40" alt="" />LeafMoor</a>
+            <div class="search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15.5 15.5 21 21"/></svg>
-              <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
+              <input id="searchInput" type="search" data-i18n-aria-label="search" aria-label="搜索收藏" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
+              <button id="searchClear" class="search-clear" type="button" data-i18n-aria-label="clearSearch" data-i18n-title="clearSearch" aria-label="清空搜索" title="清空搜索" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
               <kbd aria-hidden="true">Ctrl K</kbd>
-            </label>
+            </div>
           </header>
           <div id="railResize" role="separator" aria-orientation="vertical" aria-controls="projectSidebar" tabindex="0"
                aria-label="调整项目栏宽度" data-i18n-aria-label="railResize" data-i18n-title="railResizeHint"></div>
@@ -42,7 +45,7 @@
             <!-- 「待整理」单独占一块，钉在侧栏最上面：它不是一个普通筛选项，
                  而是一个待办——有东西堆在这里就该去归位。有内容时整块高亮。
                  仍然带 .project-nav，所以点击切换、拖收藏进来归类的行为都照旧。 -->
-            <button class="project-nav inbox-card" data-project="unfiled">
+            <button class="project-nav inbox-card" data-project="unfiled" data-i18n-title="inboxHintTooltip" title="尚未归入项目的网页；也可直接拖卡片进来">
               <span class="inbox-icon">
                 <img class="nav-art-icon" src="inbox-mark.svg" alt="" aria-hidden="true" />
               </span>
@@ -78,7 +81,7 @@
                 <button id="findProject" type="button" aria-expanded="false" aria-controls="projectSearchBar" data-i18n-title="groupFind" data-i18n-aria-label="groupFind" title="搜索项目或分组" aria-label="搜索项目或分组">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
                 </button>
-                <button id="newGroup" type="button" data-i18n-title="newGroup" data-i18n-aria-label="newGroup" title="新建分组" aria-label="新建分组">
+                <button id="newGroup" type="button" data-i18n-aria-label="newGroup" aria-label="新建分组">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newGroup">新建分组</span>
                 </button>
               </div>
@@ -92,8 +95,8 @@
               <div id="projectList" class="project-list"></div>
             </div>
             <div class="sidebar-footer">
-              <button id="openArchive" class="sidebar-setting" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.75h16a1 1 0 0 1 1 1v3.5H3v-3.5a1 1 0 0 1 1-1ZM5 8.5v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10M9.5 12.3h5"/></svg><span data-i18n="archive">归档</span></button>
-              <button id="openSettings" class="sidebar-setting" type="button" title="设置" aria-label="设置">
+              <button id="openArchive" class="sidebar-setting" type="button" data-i18n-title="archiveHint" title="查看已归档的项目（里面的网页不会被删除）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.75h16a1 1 0 0 1 1 1v3.5H3v-3.5a1 1 0 0 1 1-1ZM5 8.5v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10M9.5 12.3h5"/></svg><span data-i18n="archive">归档</span></button>
+              <button id="openSettings" class="sidebar-setting" type="button" aria-label="设置">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"/></svg>
                 <span data-i18n="settings">设置</span>
               </button>
@@ -120,7 +123,7 @@
             <h2><a id="readingTitle" target="_blank" rel="noreferrer" aria-haspopup="dialog"></a></h2>
             <p class="reading-summary"></p>
             <div class="reading-actions">
-              <button type="button" class="reading-open">
+              <button type="button" class="reading-open" data-i18n-title="readingOpenHint" title="切回已打开的标签页，或重新打开并联动侧栏">
                 <span data-i18n="resumeReading">继续阅读</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
               </button>
@@ -149,12 +152,12 @@
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
                 <span data-i18n="newProjectButton">新建项目</span>
               </button>
-              <button id="selectMode" type="button" class="select-mode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4H6a2 2 0 0 0-2 2v3.5m10.5-5.5H18a2 2 0 0 1 2 2v3.5M20 14.5V18a2 2 0 0 1-2 2h-3.5M9.5 20H6a2 2 0 0 1-2-2v-3.5m4-2.4 2.7 2.7 5.4-5.6"/></svg><span data-i18n="select">选择</span></button>
-              <button id="openAIReview" type="button" class="select-mode" data-i18n="aiRecords" aria-haspopup="dialog" hidden>AI 记录</button>
+              <button id="selectMode" type="button" class="select-mode" aria-pressed="false" data-i18n-title="selectHint" title="批量标记已读、移动项目、AI 整理或删除"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4H6a2 2 0 0 0-2 2v3.5m10.5-5.5H18a2 2 0 0 1 2 2v3.5M20 14.5V18a2 2 0 0 1-2 2h-3.5M9.5 20H6a2 2 0 0 1-2-2v-3.5m4-2.4 2.7 2.7 5.4-5.6"/></svg><span data-i18n="select">选择</span></button>
+              <button id="openAIReview" type="button" class="select-mode" data-i18n="aiRecords" data-i18n-title="aiRecordsHint" title="查看进行中的 AI 任务、待确认建议与可撤销记录" aria-haspopup="dialog" hidden>AI 记录</button>
               <!-- 全部项目固定是图板视图，待整理 / 单个项目是卡片视图，不再需要手动切换 -->
               <div class="sort-control">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16m-3.6-3.7L7 20l3.6-3.7M12 6h9m-9 4h7m-7 4h5"/></svg>
-                <select id="sortSelect" data-i18n-aria-label="sortAria" aria-label="排序方式">
+                <select id="sortSelect" data-i18n-aria-label="sortAria" data-i18n-title="sortHint" aria-label="排序方式" title="切换排序方式；拖动卡片会自动切到自定义顺序">
                   <option value="newest" data-i18n="sortNewest">最近添加</option>
                   <option value="oldest" data-i18n="sortOldest">最早添加</option>
                   <option value="source" data-i18n="sortSource">按来源</option>
@@ -184,10 +187,10 @@
               <button id="bulkSelectAll" type="button" data-i18n="selectAll">全选</button>
               <button id="bulkRead" type="button" data-i18n="markDone">标为已读</button>
               <button id="bulkUnread" type="button" data-i18n="markUnread">标为未读</button>
-              <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow">在新窗口打开</button>
+              <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow" data-i18n-title="bulkOpenWindowHint" title="把所选网页一次性在新的浏览器窗口中打开">在新窗口打开</button>
               <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
-              <button id="bulkAIWrite" type="button" data-i18n="aiReview" aria-haspopup="dialog" hidden>AI 整理</button>
-              <button id="bulkRefresh" type="button" data-i18n="refreshBookmarks" aria-haspopup="dialog" hidden>刷新网页资料</button>
+              <button id="bulkAIWrite" type="button" data-i18n="aiReview" data-i18n-title="bulkAIWriteHint" title="用 AI 批量拟写标题摘要或推荐所属项目" aria-haspopup="dialog" hidden>AI 整理</button>
+              <button id="bulkRefresh" type="button" data-i18n="refreshBookmarks" data-i18n-title="bulkRefreshHint" title="重新抓取所选网页的标题、摘要与封面图，不消耗 AI 额度" aria-haspopup="dialog" hidden>刷新网页资料</button>
               <button id="bulkFillXPost" type="button" data-i18n="xPostFill" data-i18n-title="xPostFillHelp" hidden>补全 X 原文</button>
               <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移到项目" aria-haspopup="dialog">
                 <span data-i18n="moveTo">移到…</span>
@@ -217,6 +220,9 @@
           <button class="edit" data-i18n-title="editItemAria" data-i18n-aria-label="editItemAria" title="编辑标题和摘要" aria-label="编辑标题和摘要">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20"/></svg>
           </button>
+          <button class="open-direct" type="button" data-i18n-title="itemOpenDirectHint" data-i18n-aria-label="itemOpenPage" title="直接打开网页（按住 Ctrl/⌘ 在新标签页打开）" aria-label="打开网页">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </button>
           <button class="ai-quick-write" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5c.5 4.7 2.8 7 7.5 7.5-4.7.5-7 2.8-7.5 7.5C9.5 12.8 7.2 10.5 2.5 10 7.2 9.5 9.5 7.2 10 2.5Zm8.5 11.2c.27 2.15 1.65 3.53 3.8 3.8-2.15.27-3.53 1.65-3.8 3.8-.27-2.15-1.65-3.53-3.8-3.8 2.15-.27 3.53-1.65 3.8-3.8Z"/></svg></button>
           <button class="delete" data-i18n-title="deleteSave" data-i18n-aria-label="deleteSave" title="删除网页" aria-label="删除网页">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M9 6V4.4Q9 3 10.4 3h3.2Q15 3 15 4.4V6M5.5 7l.9 12a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-12M10 10.5v6.8m4-6.8v6.8"/></svg>
@@ -233,7 +239,7 @@
               <select class="project-select" data-i18n-aria-label="projectMembership" aria-label="所属项目"></select>
               <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
             </span>
-            <button class="read-toggle" data-i18n-title="readStateAria" title="切换阅读状态"></button>
+            <button class="read-toggle" data-i18n-aria-label="readStateAria" aria-label="切换阅读状态"></button>
             <button class="restore-tab-pack" type="button" hidden></button>
           </footer>
         </div>
@@ -244,7 +250,7 @@
     <template id="boardTemplate">
       <article class="board-card">
         <div class="board-cover" data-count="0"></div>
-        <button class="board-edit" type="button" data-i18n-title="editProjectAria" data-i18n-aria-label="editProjectAria" title="编辑项目简介" aria-label="编辑项目简介">
+        <button class="board-edit" type="button" data-i18n-title="editProjectAria" data-i18n-aria-label="editProjectAria" title="编辑项目信息与封面" aria-label="编辑项目信息与封面">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20"/></svg>
         </button>
         <div class="board-body">

@@ -139,8 +139,20 @@ main > .collection-heading::after {
   padding: 9px 10px; transition: border-color .15s, box-shadow .15s;
 }
 .search:focus-within { border-color: var(--accent-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 14%, transparent); }
-.search svg { width: 17px; fill: none; stroke: var(--muted); stroke-linecap: round; stroke-width: 1.8; }
+.search > svg { flex: none; width: 17px; fill: none; stroke: var(--muted); stroke-linecap: round; stroke-width: 1.8; }
 .search input { min-width: 0; flex: 1; border: 0; outline: 0; padding: 0 8px; background: transparent; font-size: 13px; color: var(--ink); }
+.search input[type="search"]::-webkit-search-cancel-button,
+.project-search input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-clear {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.search-clear[hidden] { display: none; }
+.search-clear:hover { background: var(--btn-soft); color: var(--ink); }
+.search-clear:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.search-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.search:has(.search-clear:not([hidden])) kbd { display: none; }
 kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color: var(--subtle); background: var(--field-soft); font-size: 10px; }
 .workspace { display: grid; grid-template-columns: var(--rail) minmax(0,1fr); margin: auto; }
 .project-sidebar {
@@ -316,7 +328,10 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 .lod-icon .group-art { width: 34px; height: 34px; }
 .lod-panel:has(.group-art) .lod-input { background: var(--card); padding: 9px 12px; }
 .lod-panel:has(.group-art) .lod-input:focus {
-  outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 2px solid transparent; border-color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+@media (forced-colors: active) {
+  .lod-panel:has(.group-art) .lod-input:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
 }
 .group-members { min-width: 0; }
 .group-member-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 650; color: var(--ink); }
@@ -371,7 +386,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 }
 @media (prefers-reduced-motion: no-preference) {
   .project-tools button, .group-toggle, .group-more, .group-select-visible, .group-member, .group-member input {
-    transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out;
+    transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
   }
   .project-tools button:active, .group-more:active, .group-select-visible:active { background-color: var(--btn-soft-hover); }
 }
@@ -480,8 +495,8 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
   overflow-y: auto; overscroll-behavior: contain;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .folder-menu { transition: opacity 120ms var(--ease-out); }
-  @starting-style { .folder-menu { opacity: .82; } }
+  .folder-menu { transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
+  @starting-style { .folder-menu { opacity: 0; transform: scale(.96); } }
 }
 .folder-menu-item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; background: var(--btn-soft); }
 .folder-menu-title {
@@ -497,10 +512,9 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color
 }
 .folder-menu-item:hover { background: var(--btn-soft); color: var(--ink); }
 .folder-menu-item svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.folder-menu-item.danger { color: #d94841; }
-.folder-menu-item.danger:hover { background: rgba(217,72,65,.1); color: #c93a2c; }
-[data-theme="dark"] .folder-menu-item.danger { color: #ff8272; }
-[data-theme="dark"] .folder-menu-item.danger:hover { background: rgba(255,110,90,.16); color: #ff9b8c; }
+.folder-menu-item.danger { color: var(--danger); }
+.folder-menu-item.danger:hover { background: var(--danger-tint); color: var(--danger-hover); }
+[data-theme="dark"] .folder-menu-item.danger:hover { color: var(--danger); }
 
 main { container: library / inline-size; min-width: 0; padding: 32px var(--gutter) 120px; }
 .collection-bar {
@@ -540,13 +554,18 @@ select:hover { border-color: var(--card-line); }
   position: relative; display: flex; flex-direction: column; overflow: hidden; min-width: 0;
   border: 1px solid var(--card-line); border-radius: 16px;
   background: var(--card); box-shadow: var(--shadow-sm);
-  transition: border-color var(--motion-fast) ease;
+  transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
 }
-/* 指针在卡片边缘移动时，点击目标和文字保持原位。 */
+/* 指针在卡片边缘移动时，点击目标和文字保持原位；用轻阴影与封面内微缩放传达可点击感。 */
 @media (hover: hover) and (pointer: fine) {
   .grid:not(.is-reordering, .selecting) .card:hover {
     border-color: color-mix(in srgb, var(--ink) 26%, transparent);
+    box-shadow: var(--shadow-md);
   }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .card .cover img { transition: transform 200ms var(--ease-out); }
+  .grid:not(.is-reordering, .selecting) .card:hover .cover img { transform: scale(1.02); }
 }
 /* 整张卡片的普通点击会显示详情，因此静止时用点击指针；
    只有真正进入拖拽后才变成抓取手势，避免“显示手掌却点了没反应”。 */
@@ -568,7 +587,7 @@ select:hover { border-color: var(--card-line); }
 .card.drag-preview { position: fixed; z-index: -1; top: 0; left: -10000px; margin: 0; pointer-events: none; opacity: 1; transform: none; box-shadow: 0 14px 30px rgba(33,29,20,.16); }
 /* 拖拽时仅对让位的卡片执行位置过渡。 */
 .is-reordering > :is(.card, .board-card),
-.shell .is-reordering :is(.edit, .delete, .board-edit, .ai-quick-write) {
+.shell .is-reordering :is(.edit, .delete, .open-direct, .board-edit, .ai-quick-write) {
   /* 让位时始终由网格接收放下事件，避免滑过指针的子元素中断原生 drop。 */
   pointer-events: none;
 }
@@ -653,7 +672,7 @@ select:hover { border-color: var(--card-line); }
 .card .project-select:is(:hover, :focus-visible) { background-color: var(--field-soft); border-color: var(--line); color: var(--ink); }
 .card .project-select option { background: var(--field); color: var(--ink); }
 .restore-tab-pack { flex: none; }
-.edit svg, .delete svg { width: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
+.edit svg, .delete svg, .open-direct svg { width: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
 
 /* 右侧的 AI 操作始终贴齐封面边缘。按钮间的空隙仍可点击封面。 */
 .card-tools {
@@ -661,7 +680,8 @@ select:hover { border-color: var(--card-line); }
   display: grid; grid-auto-flow: column; gap: 6px; justify-items: end;
   pointer-events: none;
 }
-.card :is(.edit, .delete), .card .ai-quick-write:not([hidden]) {
+.card-tools [hidden] { display: none; }
+.card :is(.edit, .delete, .open-direct:not([hidden])), .card .ai-quick-write:not([hidden]) {
   position: static; display: grid; place-items: center;
   width: 30px; height: 30px; padding: 0; border: 1px solid var(--hairline); border-radius: 9px;
   background: var(--card); color: var(--field-text); box-shadow: var(--shadow-sm);
@@ -674,18 +694,20 @@ select:hover { border-color: var(--card-line); }
   box-shadow: 0 1px 3px rgb(25 19 12 / .12), 0 3px 12px rgb(25 19 12 / .10);
 }
 .card .ai-quick-write[data-ai-phase]:hover { background: var(--accent-soft); color: var(--accent-ink); }
-/* 给正在读书签留出整行，编辑和删除仅在其下方出现。 */
-.card.is-current .card-tools .ai-quick-write[data-ai-phase] { grid-area: 1 / 1 / 2 / 3; }
-.card.is-current .card-tools:has([data-ai-phase]) .edit { grid-area: 2 / 2; }
+/* 给正在读书签留出整行，编辑、直达与删除仅在其下方出现。 */
+.card.is-current .card-tools .ai-quick-write[data-ai-phase] { grid-area: 1 / 1 / 2 / 4; }
 .card.is-current .card-tools:has([data-ai-phase]) .delete { grid-area: 2 / 1; }
+.card.is-current .card-tools:has([data-ai-phase]) .edit { grid-area: 2 / 2; }
+.card.is-current .card-tools:has([data-ai-phase]) .open-direct { grid-area: 2 / 3; }
 .card :is(.edit, .ai-quick-write):hover { color: var(--field-text); background: var(--field-soft); }
-.card .delete:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.card .open-direct:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.card .delete:hover { background: var(--danger-button); border-color: var(--danger-button); color: #fff; }
 @media (hover: hover) and (pointer: fine) {
-  .card :is(.edit, .delete) { opacity: 0; pointer-events: none; }
-  .card:hover .edit, .edit:focus-visible, .card:hover .delete, .delete:focus-visible { opacity: 1; pointer-events: auto; }
+  .card :is(.edit, .delete, .open-direct) { opacity: 0; pointer-events: none; }
+  .card:hover .edit, .edit:focus-visible, .card:hover .open-direct, .open-direct:focus-visible, .card:hover .delete, .delete:focus-visible { opacity: 1; pointer-events: auto; }
 }
-.card :is(.edit, .delete):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-.edit svg, .delete svg, .card .ai-quick-write svg { width: 17px; height: 17px; stroke-width: 1.75; }
+.card :is(.edit, .delete, .open-direct):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.edit svg, .delete svg, .open-direct svg, .card .ai-quick-write svg { width: 17px; height: 17px; stroke-width: 1.75; }
 .grid.selecting .card-tools { display: none; }
 .ai-writing-activity { margin-bottom: 16px; }
 /* 已读时轻微淡化封面，保留标题可读性。 */
@@ -914,8 +936,9 @@ select:hover { border-color: var(--card-line); }
 .empty-icon { display: block; width: 76px; height: 76px; margin: auto; padding: 0; border-radius: 23%; object-fit: contain; background: transparent; box-shadow: var(--shadow-sm); }
 .empty h2 { margin: 20px 0 8px; font-family: Georgia, "Songti SC", serif; font-size: 28px; font-weight: 500; }
 .empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
-.toast { position: fixed; z-index: 45; right: 25px; bottom: 25px; transform: translateY(8px); border-radius: 14px; padding: 12px 16px; background: var(--toast-bg); color: #fff; font-size: 12px; box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--motion-panel) var(--ease-out), transform var(--motion-panel) var(--ease-out); }
+.toast { position: fixed; z-index: 45; right: 25px; bottom: 25px; transform: translateY(8px); border-radius: 14px; padding: 12px 16px; background: var(--toast-bg); color: #fff; font-size: 12px; box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: opacity var(--motion-panel) var(--ease-out), transform var(--motion-panel) var(--ease-out), bottom var(--motion-panel) var(--ease-out); }
 .toast.show { transform: translateY(0); opacity: 1; }
+body:has(.bulk-bar.is-open) .toast:not(.pill-toast) { bottom: 92px; }
 /* 全屏页按 Alt+1 / Alt+2 的说明提示：复用网页上「已收藏」通知的真实位置与外观。
    只给这类快捷键说明加 pill-toast，项目管理等普通 toast 仍留在右下角。 */
 .toast.pill-toast {
@@ -1049,7 +1072,7 @@ select:hover { border-color: var(--card-line); }
 .select-mode.active { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .grid.selecting .card { cursor: pointer; }
 .grid.selecting .card:hover { transform: none; }
-.grid.selecting .card :is(.read-toggle, .delete, .restore-tab-pack, .view-tab-pack) { visibility: hidden; }
+.grid.selecting .card :is(.read-toggle, .delete, .open-direct, .restore-tab-pack, .view-tab-pack) { visibility: hidden; }
 .grid.selecting .project-field .chevron { display: none; }
 .grid.selecting .project-select { padding-right: 9px; }
 .select-badge {
@@ -1058,6 +1081,10 @@ select:hover { border-color: var(--card-line); }
   background: rgba(255,255,255,.92); box-shadow: 0 3px 10px rgba(0,0,0,.18);
   border: 1.5px solid rgba(0,0,0,.06); cursor: pointer;
   transition: background-color var(--motion-fast), border-color var(--motion-fast);
+}
+[data-theme="dark"] .select-badge {
+  background: rgb(38 38 34 / 82%);
+  border-color: rgb(255 248 230 / 28%);
 }
 .grid.selecting .select-badge { display: grid; }
 .select-badge:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -1118,16 +1145,21 @@ select:hover { border-color: var(--card-line); }
 @media (max-width: 640px) {
   .bulk-bar { flex-direction: column; align-items: stretch; }
   .bulk-count { height: 28px; justify-content: center; }
+  body:has(.bulk-bar.is-open) .toast:not(.pill-toast) { bottom: 148px; }
+}
+[data-theme="dark"] .bulk-bar {
+  background: var(--toast-bg);
+  border-color: rgb(255 248 230 / 16%);
 }
 
 .sidebar-setting.active { background: var(--selected-paper); color: var(--selected-ink); box-shadow: var(--selected-shadow); }
 
 /* 按下时给出局部反馈，松手可立即反向。筛选、菜单和正文不参与缩放。 */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.board-create, .detail-open, .detail-close, .select-mode, .read-toggle, .delete, .edit, .board-edit, .card .ai-quick-write) {
+  :is(.board-create, .detail-open, .detail-close, .select-mode, .read-toggle, .delete, .edit, .open-direct, .board-edit, .card .ai-quick-write) {
     transition: scale 120ms var(--ease-out), opacity 110ms var(--ease-out), background-color var(--motion-fast), color var(--motion-fast);
   }
-  :is(.board-create, .detail-open, .detail-close, .select-mode, .read-toggle, .delete, .edit, .board-edit, .card .ai-quick-write):active:not(:disabled) { scale: .96; }
+  :is(.board-create, .detail-open, .detail-close, .select-mode, .read-toggle, .delete, .edit, .open-direct, .board-edit, .card .ai-quick-write):active:not(:disabled) { scale: .96; }
 }
 /* Tab 到达时操作和焦点框必须在同一帧可见，不能等鼠标悬停的淡入结束。 */
 .shell button:focus-visible, .card .ai-quick-write:focus-visible,

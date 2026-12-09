@@ -154,6 +154,8 @@
     busy = value;
     for (const control of form.elements) control.disabled = value;
     save.disabled = busy || !selectedProject();
+    if (value) save.setAttribute("aria-busy", "true");
+    else save.removeAttribute("aria-busy");
   }
   cancel.addEventListener("click", async () => {
     if (busy) return;

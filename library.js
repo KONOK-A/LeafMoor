@@ -123,6 +123,7 @@ if (/Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platfo
 const template = document.querySelector("#cardTemplate");
 const boardTemplate = document.querySelector("#boardTemplate");
 const searchInput = document.querySelector("#searchInput");
+const searchClear = document.querySelector("#searchClear");
 const sortSelect = document.querySelector("#sortSelect");
 const toast = document.querySelector("#toast");
 const itemDetails = document.querySelector("#itemDetails");
@@ -248,12 +249,34 @@ function collectionName() {
   return projectFor(activeProject)?.name || tr("allProjectsOverview");
 }
 
+function setOverflowTitle(element, value) {
+  if (!element) return;
+  const text = value == null ? "" : String(value);
+  if (element.dataset.overflowTitle !== text) {
+    element.dataset.overflowTitle = text;
+    if (element.hasAttribute("title")) element.removeAttribute("title");
+  }
+}
+
+document.addEventListener("pointerover", (event) => {
+  const el = event.target?.closest?.("[data-overflow-title]");
+  if (!el) return;
+  const text = el.dataset.overflowTitle || "";
+  const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 ||
+    getComputedStyle(el).fontSize === "0px";
+  if (clipped && text) {
+    if (el.title !== text) el.title = text;
+  } else if (el.hasAttribute("title")) {
+    el.removeAttribute("title");
+  }
+});
+
 function syncCollectionTitle() {
   // 搜索范围会跨项目，清空后才回到左栏选中的项目。标签页继续沿用原来的命名。
   const name = collectionName();
   const label = query ? tr(activeProject === "archive" ? "archiveSearchResults" : "searchResults") : name;
   setText(collectionTitle, label);
-  if (collectionTitle.title !== label) collectionTitle.title = label;
+  setOverflowTitle(collectionTitle, label);
   const landscape = activeProject === "all" ? "lake" : activeProject === "unfiled" ? "beacon" :
     activeProject === "archive" ? "peaks" : printFor(activeProject, landscapes);
   if (heading.dataset.landscape !== landscape) heading.dataset.landscape = landscape;
@@ -331,12 +354,17 @@ function normalizeFilter(value) {
   return FILTER_VALUES.has(value) ? value : DEFAULT_FILTER;
 }
 
+function syncSearchClear() {
+  if (searchClear) searchClear.hidden = !searchInput?.value;
+}
+
 // 搜索是临时查看状态；切换项目或移动收藏后离开搜索结果，避免旧关键词继续过滤新页面。
 function clearSearch() {
   clearTimeout(searchTimer);
   if (query || searchInput?.value) changeSelectionContext();
   if (searchInput?.value) searchInput.value = "";
   query = "";
+  syncSearchClear();
 }
 // 把三个筛选按钮的高亮同步成当前的 filter。
 // 之前只有「点按钮」时才改高亮，另一边改了存储这边就对不上了，所以抽出来单独调。
@@ -433,6 +461,7 @@ async function init() {
   }
   libraryTabId = activeTabs[0]?.id || null;
   libraryWindowId = activeTabs[0]?.windowId || null;
+  syncSearchClear();
   render();
   renderProjects();
   if (launchedFromSidepanel) followExternalProject(activeProject);
@@ -1113,6 +1142,7 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 
 let searchTimer = null;
 searchInput.addEventListener("input", () => {
+  syncSearchClear();
   changeSelectionContext();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
@@ -1121,6 +1151,19 @@ searchInput.addEventListener("input", () => {
     query = next;
     render();
   }, 90);
+});
+searchClear?.addEventListener("click", () => {
+  if (!searchInput.value && !query) return;
+  clearSearch();
+  resetResultsScroll();
+  render();
+  searchInput.focus();
+});
+searchInput.closest(".search")?.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("input, button")) {
+    event.preventDefault();
+    searchInput.focus();
+  }
 });
 
 // 点左上角的 LeafMoor 标识 = 回「全屏首页」。
@@ -1155,6 +1198,10 @@ grid.addEventListener("click", (event) => {
   }
   if (event.target.closest(".delete")) deleteItem(item.id);
   else if (event.target.closest(".edit")) editItem(item);
+  else if (event.target.closest(".open-direct")) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) void openItemInNewTab(item);
+    else void openItem(item);
+  }
   else if (isTabPack(item)) {
     const preview = event.target.closest(".view-tab-pack");
     if (preview) window.LeafMoorTabPackPreview.open(item, preview);
@@ -1816,12 +1863,12 @@ function createBoardCard(group) {
 
   const name = fragment.querySelector(".board-open");
   name.textContent = group.name;
-  name.title = group.name;
+  setOverflowTitle(name, group.name);
   const note = boardNote(group);
   const noteEl = fragment.querySelector(".board-note");
   noteEl.textContent = note.text;
   noteEl.classList.toggle("is-auto", note.auto);
-  noteEl.title = note.text;
+  setOverflowTitle(noteEl, note.text);
   const meta = fragment.querySelector(".board-meta");
   const counts = collectionCounts(group.own || group.items);
   meta.textContent = boardMeta(counts);
@@ -2207,7 +2254,8 @@ function showCardProject(select, id, fallbackName) {
   const projectId = id || "";
   const name = projectFor(projectId)?.name || fallbackName || tr("inbox");
   select.dataset.projectId = projectId;
-  if (select.title !== name) select.title = name;
+  const tip = tr("changePageProject", { name });
+  if (select.title !== tip) select.title = tip;
   const selected = select.selectedOptions[0];
   if (select.options.length === 1 && selected?.value === projectId && selected.textContent === name) return;
   select.replaceChildren(new Option(name, projectId));
@@ -2266,7 +2314,7 @@ function updateCard(card, item) {
     const label = readToggleLabel(item.status);
     setText(readToggle, label);
     readToggle.setAttribute("aria-label", label);
-    if (readToggle.title !== label) readToggle.title = label;
+    setOverflowTitle(readToggle, label);
   }
   // 标题和摘要也能同步跟上：卡片是复用的 DOM（只在第一次出现时新建），
   // 不同步的话，改完标题、或重复收藏抓到更好的信息，卡片上会一直是旧文字。
@@ -2282,7 +2330,19 @@ function updateCard(card, item) {
     favicon.src = item.favicon;
   }
   // 修饰键直接走 href，因此链接本身也只能放 http/https。
-  const target = pack ? "" : safeTarget(item.url) || "#";
+  const validUrl = safeTarget(item.url);
+  const target = pack ? "" : validUrl || "#";
+  const openDirect = card.querySelector(".open-direct");
+  if (openDirect) {
+    const canOpen = !pack && Boolean(validUrl);
+    openDirect.hidden = !canOpen;
+    if (canOpen) {
+      const openTip = tr("itemOpenDirectHint");
+      const openLabel = tr("itemOpenPage");
+      if (openDirect.title !== openTip) openDirect.title = openTip;
+      if (openDirect.getAttribute("aria-label") !== openLabel) openDirect.setAttribute("aria-label", openLabel);
+    }
+  }
   const hint = pack ? "" : tr("itemCardClickHint");
   for (const link of card.querySelectorAll(".title-link, .cover-link")) {
     if (!target) link.removeAttribute("href");
@@ -2615,8 +2675,11 @@ function syncProjectNavigation() {
     const caption = header.querySelector(".group-current");
     caption.hidden = !foldedCurrent;
     setText(caption, foldedCurrent ? current.name : "");
-    toggle.title = header.querySelector(".group-name").textContent +
-      (foldedCurrent ? " · " + tr("groupCurrent") + " · " + current.name : "");
+    if (foldedCurrent) {
+      toggle.title = header.querySelector(".group-name").textContent + " · " + tr("groupCurrent") + " · " + current.name;
+    } else if (toggle.hasAttribute("title")) {
+      toggle.removeAttribute("title");
+    }
   }
   for (const button of document.querySelectorAll(".project-sidebar .project-nav, #openArchive")) {
     const active = (button.dataset.project || "archive") === activeProject;
@@ -2867,11 +2930,11 @@ function renderGroupMembers(host, choices, names, groupId, selected) {
     const thumb = projectThumb(project.name, projectCoverFor(project.id, projectContents.get(project.id) || []));
     thumb.setAttribute("aria-hidden", "true");
     const name = groupElement("span", "group-member-name", project.name);
-    name.title = project.name;
+    setOverflowTitle(name, project.name);
     row.append(thumb, name);
     if (moving) {
       const source = groupElement("small", "group-member-source", from);
-      source.title = from;
+      setOverflowTitle(source, from);
       row.append(source);
     }
     row.append(input);
@@ -2989,7 +3052,7 @@ function openMoveGroupMenu(project, trigger, x, y) {
     const option = menuItem(group.name, group.id === current ? "check" : "group", () => {
       if (group.id !== current) void moveProjectToGroup(project.id, group.id);
     });
-    option.title = group.name;
+    setOverflowTitle(option.querySelector("span") || option, group.name);
     if (group.id === current) option.setAttribute("aria-current", "true");
     menu.append(option);
   }
@@ -3006,10 +3069,11 @@ function makeGroupHeader(group, members, searching) {
   row.dataset.group = id;
   const toggle = groupElement("button", "group-toggle");
   toggle.type = "button";
-  toggle.title = name;
   toggle.setAttribute("aria-expanded", String(!collapsed));
   const copy = groupElement("span", "group-copy");
-  copy.append(groupElement("span", "group-name", name), groupElement("span", "group-current"));
+  const groupNameEl = groupElement("span", "group-name", name);
+  setOverflowTitle(groupNameEl, name);
+  copy.append(groupNameEl, groupElement("span", "group-current"));
   toggle.append(groupElement("span", "group-chevron"), groupArtwork(), copy);
   const count = groupElement("span", "group-count", members.length);
   count.title = tr("groupCount", { n: members.length });
@@ -3220,7 +3284,9 @@ function makeProjectRow(project, grouped) {
     const name = document.createElement("span");
     name.className = "project-name";
     name.textContent = project.name;
-    name.title = tr("projectTip", { name: project.name, pinned: project.pinned ? tr("pinnedPrefix") : "" });
+    const tip = tr("projectTip", { name: project.name, pinned: project.pinned ? tr("pinnedPrefix") : "" });
+    button.title = tip;
+    name.title = tip;
     button.append(name);
   }
 
@@ -3602,7 +3668,7 @@ function openFolderMenu(projectId, x, y, trigger) {
   const title = document.createElement("p");
   title.className = "folder-menu-title";
   title.textContent = project.name;
-  title.title = project.name;
+  setOverflowTitle(title, project.name);
   menu.append(
     title,
     // 置顶放在第一项：这是最常用的一步操作（把常用的项目挪到手边），
@@ -3633,8 +3699,10 @@ function openItemMenu(itemId, x, y, trigger) {
   const title = document.createElement("p");
   title.className = "folder-menu-title";
   const heading = (item.title || "").trim() || item.source || tr(pack ? "tabPack" : "itemFallback");
-  title.textContent = heading.length > 20 ? `${heading.slice(0, 20)}…` : heading;
-  title.title = heading;   // 标题被截短了，悬停能看到全名
+  const truncated = heading.length > 20;
+  title.textContent = truncated ? `${heading.slice(0, 20)}…` : heading;
+  if (truncated) title.title = heading;
+  else setOverflowTitle(title, heading);
   const picked = selectMode && selectedIds.has(item.id);
   // 普通卡片已有阅读状态和项目控件。横幅把这两项放进菜单。
   menu.append(

@@ -107,6 +107,17 @@
   font: inherit;
   font-size: 14px;
 }
+.ai-field select, .ai-language-row select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23726d64' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+  cursor: pointer;
+}
+[data-theme="dark"] .ai-field select,
+[data-theme="dark"] .ai-language-row select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23cfc9c0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
 
 .ai-field :is(input:not([type="checkbox"]), textarea, select):focus-visible,
 .ai-language-row select:focus-visible {
@@ -146,7 +157,8 @@
 .ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; }
 .setting-action.ai-primary { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
 .setting-action.ai-primary:hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); }
-.setting-action.ai-delete { color: var(--accent-ink); }
+.setting-action.ai-delete { color: var(--danger); }
+.setting-action.ai-delete:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
 .ai-group button:is(:disabled, [aria-disabled="true"]) { opacity: .6; cursor: default; }
 .ai-group .switch:has(input:is(:disabled, [aria-disabled="true"])) { opacity: .6; }
 .ai-group .switch:has(input:is(:disabled, [aria-disabled="true"])) .slider { cursor: default; }

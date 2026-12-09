@@ -17,15 +17,17 @@
   --lod-soft: var(--btn-soft, #f2f0eb);
   --lod-soft-hover: var(--btn-soft-hover, #eae7df);
   --lod-subtle: var(--subtle, #726d64);
-  --lod-danger: #b52d27;
-  --lod-danger-soft: #fff0ee;
-  --lod-danger-button: #ac2e26;
-  --lod-danger-hover: #8d241e;
+  --lod-danger: var(--danger, #b52d27);
+  --lod-danger-soft: var(--danger-soft, #fff0ee);
+  --lod-danger-button: var(--danger-button, #ac2e26);
+  --lod-danger-hover: var(--danger-hover, #8d241e);
 }
 .lod-root[hidden] { display: none; }
 [data-theme="dark"] .lod-root {
-  --lod-danger: #ff9387;
-  --lod-danger-soft: #452827;
+  --lod-danger: var(--danger, #ff8e80);
+  --lod-danger-soft: var(--danger-soft, #452827);
+  --lod-danger-button: var(--danger-button, #c93d35);
+  --lod-danger-hover: var(--danger-hover, #de4d44);
 }
 [data-theme="dark"] .lod-backdrop { background: rgba(0,0,0,.56); }
 .lod-root, .lod-root *, .lod-root *::before, .lod-root *::after { box-sizing: border-box; }
@@ -60,12 +62,23 @@
   overscroll-behavior-y: contain;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .lod-root:not(.keyboard-opened) .lod-backdrop {
+    transition: opacity var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
+  }
   .lod-root:not(.keyboard-opened) .lod-panel {
-    transition: opacity 150ms var(--ease-out, cubic-bezier(.23,1,.32,1)), transform 150ms var(--ease-out, cubic-bezier(.23,1,.32,1));
+    transition: opacity var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)),
+      transform var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1));
   }
   @starting-style {
-    .lod-root:not(.keyboard-opened) .lod-panel { opacity: .75; transform: scale(.985); }
+    .lod-root:not(.keyboard-opened) .lod-backdrop { opacity: 0; }
+    .lod-root:not(.keyboard-opened) .lod-panel { opacity: 0; transform: scale(.96); }
   }
+  .lod-foot button, .lod-cover-btn {
+    transition: background-color var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)),
+      border-color var(--motion-fast, 150ms) var(--ease-out, cubic-bezier(.23,1,.32,1)),
+      scale 120ms var(--ease-out, cubic-bezier(.23,1,.32,1));
+  }
+  :is(.lod-foot button, .lod-cover-btn):active:not(:disabled) { scale: .97; }
 }
 
 .lod-head { display: flex; align-items: flex-start; gap: 13px; }
@@ -159,14 +172,20 @@
   font-size: 13.5px;
   line-height: 1.62;
   outline: none;
-  transition: border-color var(--motion-fast, 120ms), background-color var(--motion-fast, 120ms);
+  transition: border-color var(--motion-fast, 150ms), background-color var(--motion-fast, 150ms), box-shadow var(--motion-fast, 150ms);
 }
 .lod-textarea { min-height: 96px; max-height: 38vh; resize: vertical; }
 .lod-input::placeholder, .lod-textarea::placeholder { color: var(--lod-subtle); }
 .lod-input:focus, .lod-textarea:focus {
-  outline: 2px solid var(--accent-ink, #a63816);
-  outline-offset: 1px;
+  border-color: var(--accent-ink, #a63816);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink, #a63816) 14%, transparent);
   background: var(--field, #fff);
+}
+.lod-input:focus-visible, .lod-textarea:focus-visible {
+  outline: 2px solid transparent;
+}
+@media (forced-colors: active) {
+  .lod-input:focus-visible, .lod-textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
 }
 
 /* ── 封面上传区：左边小预览，右边两个按钮 ── */
@@ -184,7 +203,7 @@
 .lod-cover-btn {
   border: 1px solid var(--lod-line); border-radius: 8px; padding: 7px 13px;
   background: var(--lod-soft); color: var(--lod-ink);
-  font-size: 12px; font-weight: 650; cursor: pointer; transition: background .15s, border-color .15s;
+  font-size: 12px; font-weight: 650; cursor: pointer; transition: background-color var(--motion-fast, 150ms), border-color var(--motion-fast, 150ms);
 }
 .lod-cover-btn:hover:not(:disabled) { background: var(--lod-soft-hover); }
 .lod-cover-btn:disabled { opacity: .45; cursor: default; }
@@ -205,10 +224,10 @@
   position: relative; flex: none; width: 54px; height: 38px; padding: 0;
   border: 1px solid var(--lod-line); border-radius: 9px; overflow: hidden;
   background: var(--lod-soft); cursor: pointer; font: inherit;
-  transition: border-color .15s, box-shadow .15s, opacity .15s;
+  transition: border-color var(--motion-fast, 150ms), box-shadow var(--motion-fast, 150ms), opacity var(--motion-fast, 150ms);
 }
 /* 没挑的暗一档：一眼能分清「已经在封面里」和「备选」。 */
-.lod-pick img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .58; transition: opacity .15s; }
+.lod-pick img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .58; transition: opacity var(--motion-fast, 150ms); }
 .lod-pick:hover { border-color: var(--lod-muted); }
 .lod-pick:hover img { opacity: 1; }
 .lod-pick.is-on { border-color: var(--primary, #c04621); box-shadow: 0 0 0 1px var(--primary, #c04621); }
