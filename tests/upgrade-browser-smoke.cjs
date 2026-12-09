@@ -210,7 +210,7 @@ async function run() {
     session = await launchBrowser(extension, profile, browser);
     assert.equal(session.id, id);
     assert.equal(await session.worker.evaluate(() => chrome.runtime.getManifest().name), "LeafMoor");
-    assert.equal(await session.worker.evaluate(() => chrome.runtime.getManifest().version), "2.0.0");
+    assert.equal(await session.worker.evaluate(() => chrome.runtime.getManifest().version), "2.1.0");
     assert.equal(await session.worker.evaluate(() => Boolean(globalThis.LeafMoorMaterials)), true);
     await session.worker.evaluate(() => globalThis.LeafMoorStorage.ready());
     const after = await session.context.newPage();

@@ -200,7 +200,7 @@ LeafMoor 不需要自己的账号。收藏和设置保存在当前浏览器配�
 
 - **打包扩展**时，用 Python 3 在仓库根目录运行 `python scripts/build-release.py`。脚本读取 [manifest.json](../manifest.json) 的版本号，按清单打包并检查文件，输出 `dist/LeafMoor-<版本号>.zip`。
 - **运行测试**需要 Node.js 和 `jsdom`。本项目用 Node.js 24 验证过。准备好依赖后，运行 `node --test --test-concurrency=1 tests/*.test.js`。这些依赖只用于开发。
-- 要在**浏览器中验证项目导航**，准备 Playwright 和 Chrome 或 Edge，打包后运行 `node tests/project-navigation-browser-smoke.cjs dist/LeafMoor-2.0.0.zip msedge`。按实际版本替换文件名，测试 Chrome 时将最后一个参数改为 `chrome`。
+- 要在**浏览器中验证项目导航**，准备 Playwright 和 Chrome 或 Edge，打包后运行 `node tests/project-navigation-browser-smoke.cjs dist/LeafMoor-2.1.0.zip msedge`。按实际版本替换文件名，测试 Chrome 时将最后一个参数改为 `chrome`。
 - 运行 `node tests/ai-quality.cjs` 可用模拟回答检查 **AI 分类**。显式添加 `--live` 会调用配置的真实服务，可能计费，具体参数见[测试脚本](../tests/ai-quality.cjs)。
 - 修改[图标源稿](../icon.svg)后，在装有 Playwright 的环境中运行 `node scripts/build-icons.cjs msedge` 生成扩展使用的图标。
 
