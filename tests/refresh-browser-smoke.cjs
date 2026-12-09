@@ -121,7 +121,7 @@ async function smoke(session, fixture) {
   const current = () => library.evaluate(async () => (await chrome.storage.local.get("leafMoorItems")).leafMoorItems[0]);
   const showSingle = async () => {
     await card.click({ button: "right" });
-    await library.getByRole("menuitem", { name: /refresh bookmark/i }).click();
+    await library.getByRole("menuitem", { name: /refresh page info/i }).click();
     await dialog.locator(".lod-ok").waitFor({ state: "visible" });
   };
   const waitRefresh = (otherId) => eventually("refresh completes", async () => {
@@ -130,7 +130,7 @@ async function smoke(session, fixture) {
   }, 22000);
 
   await showSingle();
-  assert.match(await dialog.locator(".lod-message").textContent(), /zero model requests/);
+  assert.match(await dialog.locator(".lod-message").textContent(), /No AI requests/);
   assert.equal(await dialog.locator('[data-field="rewrite"]').count(), 0);
   await dialog.locator(".lod-ok").click();
   const first = await waitRefresh(null);
@@ -161,7 +161,7 @@ async function smoke(session, fixture) {
   await dialog.locator('[data-field="background"]').check();
   assert.equal(await dialog.locator('[data-field="overwrite"]').isVisible(), true);
   assert.equal(await dialog.locator('[data-field="overwrite"]').isChecked(), false);
-  assert.match(await dialog.locator(".lod-message").textContent(), /Up to 1 model requests/);
+  assert.match(await dialog.locator(".lod-message").textContent(), /Up to 1 AI requests/);
   await dialog.locator(".lod-ok").click();
   const second = await waitRefresh(first.id);
   assert.equal(second.updated, 1);
@@ -206,7 +206,7 @@ async function smoke(session, fixture) {
   await failures.locator("summary").click();
   await failures.locator("li").waitFor();
   assert.equal(await failures.locator("li").count(), 1);
-  assert.match(await failures.locator("li").textContent(), /Original page 1.*redirected page/);
+  assert.match(await failures.locator("li").textContent(), /Original page 1.*Page redirected/);
   const leaked = await library.evaluate(async url => (await chrome.tabs.query({})).filter(tab => tab.url === url).length,
     new URL("/redirected-page", fixture.url).href);
   assert.equal(leaked, 1, "the unverified redirect is left open while the next bookmark completes");

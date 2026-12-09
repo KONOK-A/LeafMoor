@@ -70,7 +70,7 @@ async function exercise({ context, id, worker }, endpoint, screenshots) {
   await guide.locator(".lon-guide-skip").click();
   await guide.waitFor({ state: "hidden" });
   await listTip.waitFor();
-  assert.match(await listTip.innerText(), /Click a card.*Double-click/);
+  assert.match(await listTip.innerText(), /Click a card.*double-click/i);
   await screenshot("library-tip");
   await listTip.getByRole("button", { name: "Got it" }).focus();
   await library.keyboard.press("Enter");
@@ -112,7 +112,7 @@ async function exercise({ context, id, worker }, endpoint, screenshots) {
 
   await openDetails(cached);
   await deepTip.waitFor();
-  assert.match(await deepTip.innerText(), /Captions are available.*timestamps/);
+  assert.match(await deepTip.innerText(), /Captions found.*timestamps/);
   assert.equal(await details.locator(".detail-reading").evaluate(node => node === document.activeElement), true);
   await screenshot("video-tip");
 

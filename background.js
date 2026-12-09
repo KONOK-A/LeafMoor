@@ -64,7 +64,7 @@ let actionFeedbackUntil = 0;
 async function resetActionAppearance() {
   if (Date.now() < actionFeedbackUntil) return;
   const en = await usesEnglish();
-  const baseTitle = en ? "Open the LeafMoor side panel" : "打开 LeafMoor 侧栏";
+  const baseTitle = en ? "Open LeafMoor side panel" : "打开 LeafMoor 侧栏";
   await chrome.action?.setBadgeText?.({ text: "" });
   await chrome.action?.setTitle?.({ title: baseTitle });
 }
@@ -126,7 +126,7 @@ async function setOmniboxDefault(text = "") {
   const value = escapeOmniboxText(String(text || "").trim());
   const description = value
     ? (en ? `Search LeafMoor for <match>${value}</match>` : `在 LeafMoor 中搜索 <match>${value}</match>`)
-    : (en ? "Search your LeafMoor pages" : "搜索 LeafMoor 网页");
+    : (en ? "Search your LeafMoor saves" : "搜索 LeafMoor 收藏");
   await chrome.omnibox.setDefaultSuggestion({ description }).catch(() => {});
 }
 
@@ -207,8 +207,8 @@ function setupContextMenus() {
     const stored = await workerStore.get(SETTINGS_KEY).catch(() => ({}));
     const language = stored[SETTINGS_KEY]?.language === "en" ? "en" : "zh-CN";
     const titles = language === "en"
-      ? { page: "Add this page to LeafMoor", all: "Add all tabs in this window to LeafMoor", pack: "Save window as a tab pack" }
-      : { page: "添加此页面到 LeafMoor", all: "添加本窗口所有标签页到 LeafMoor", pack: "打包本窗口标签页" };
+      ? { page: "Save this page to LeafMoor", all: "Save all tabs in this window to LeafMoor", pack: "Save window as a tab pack" }
+      : { page: "收藏此页面到 LeafMoor", all: "收藏本窗口所有标签页到 LeafMoor", pack: "打包本窗口标签页" };
     await new Promise((resolve) => {
       try {
         chrome.contextMenus.removeAll(() => {
@@ -229,7 +229,7 @@ function setupContextMenus() {
     create({ id: MENU_SAVE_PAGE, title: titles.page, contexts: ["page", "action"] });
     create({ id: MENU_SAVE_ALL, title: titles.all, contexts: ["page", "action"] });
     if (stored[SETTINGS_KEY]?.askFolderOnBatch === false && await globalThis.LeafMoorAIRouter?.isReady()) {
-      const title = language === "en" ? "Add and organize all tabs with AI" : "添加本窗口所有标签页并用 AI 整理";
+      const title = language === "en" ? "Save & organize all tabs with AI" : "收藏本窗口所有标签页并用 AI 整理";
       create({ id: MENU_SAVE_ALL_AI, title, contexts: ["page", "action"] });
     }
     create({ id: MENU_SAVE_TAB_PACK, title: titles.pack, contexts: ["page", "action"] });
@@ -431,7 +431,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           message.url === tab.url && message.windowId === tab.windowId &&
           (!tab.pendingUrl || tab.pendingUrl === tab.url));
         if (!tab?.id || !isWebUrl(tab.url) || !matchesSnapshot) {
-          sendResponse({ ok: false, error: (await usesEnglish()) ? "The current page can’t be added" : "当前页面无法添加" });
+          sendResponse({ ok: false, error: (await usesEnglish()) ? "This page can’t be saved" : "当前页面无法收藏" });
           return;
         }
         const result = await quickSave(tab, message.source || "panel");
@@ -525,10 +525,10 @@ async function quickSave(tab, source = "shortcut") {
     lastAiSkipped: saved.aiSkipped || 0
   }, generation);
   const message = saved.refreshed
-    ? (en ? "Page details updated" : "已更新网页信息")
+    ? (en ? "Page info updated" : "已更新网页资料")
     : saved.duplicated
-      ? (en ? "This page is already added" : "这个网页已经添加过了")
-      : (en ? "Page added" : "已添加网页");
+      ? (en ? "Already saved" : "这篇已经收藏过了")
+      : (en ? "Saved" : "已收藏");
   await notifyTab(tab, message, "", saved.firstPage && source !== "panel" ? generation : undefined);
   // 把结果回传，好让侧边栏 / 工具栏小窗口的按钮显示正确的字样。
   return {
@@ -559,8 +559,8 @@ async function showLibraryCommandNotice(tab, command) {
   if (!String(tab.url || "").startsWith(libraryUrl)) return false;
   const en = await usesEnglish();
   const message = command === "toggle-translation"
-    ? (en ? "You’re in LeafMoor. Open the page you want to translate, then press Alt+2." : "当前是 LeafMoor，请打开需要翻译的网页后再按 Alt+2")
-    : (en ? "You’re in LeafMoor. Open the page you want to add, then press Alt+1." : "当前是 LeafMoor，请先打开想添加的网页，再按 Alt+1");
+    ? (en ? "You’re in LeafMoor — switch to a web page, then press Alt+2 to translate." : "当前在 LeafMoor 里，切到要翻译的网页再按 Alt+2")
+    : (en ? "You’re in LeafMoor — switch to a web page, then press Alt+1 to save." : "当前在 LeafMoor 里，切到想收藏的网页再按 Alt+1");
   try {
     const response = await chrome.runtime.sendMessage({
       type: "SHOW_LIBRARY_NOTICE",
@@ -583,7 +583,7 @@ async function reportFailure(error) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id && isWebUrl(tab.url)) {
-      await showPagePills(tab.id, [en ? "Couldn’t add the page. Try again." : "添加网页失败，请重试"]);
+      await showPagePills(tab.id, [en ? "Couldn’t save this page. Try again." : "收藏失败，请重试"]);
     }
   } catch {
     // 页面不支持注入时只保留角标提示。
@@ -609,7 +609,7 @@ async function showPagePills(tabId, messages, expectedUrl) {
   const [injection] = await chrome.scripting.executeScript({
     target: { tabId },
     func: globalThis.LeafMoorPagePills.render,
-    args: [shown, overflow, en ? `${overflow} more added` : `还有 ${overflow} 篇已添加`, expectedUrl || ""]
+    args: [shown, overflow, en ? `${overflow} more saved` : `还有 ${overflow} 篇已收藏`, expectedUrl || ""]
   });
   return injection?.result === true;
 }
@@ -939,7 +939,7 @@ async function askFolderThenSave({ tabs, source = "shortcut", activeTab = null, 
     return { ok: true, pending: true, tabCount: targets.length };
   } catch {
     const en = await usesEnglish();
-    const error = en ? "Couldn’t open the project picker. Try again." : "没能打开项目选择窗口，请重试";
+    const error = en ? "Couldn’t open the project picker. Try again." : "没能打开项目选择框，请重试";
     await recordDiag({ lastStage: "选择窗口未打开", lastStageAt: Date.now(), lastError: error, lastErrorAt: Date.now() }, generation);
     await showActionError();
     await notifyTab(activeTab, error, "skip");
@@ -966,7 +966,7 @@ async function pickerUnavailable() {
   const en = await usesEnglish();
   return {
     ok: false,
-    error: en ? "This selection has expired. Start the save again." : "这次选择已失效，请重新发起收藏。",
+    error: en ? "This selection expired — start saving again." : "这次选择已失效，重新发起收藏吧。",
     language: en ? "en" : "zh-CN"
   };
 }
@@ -1041,13 +1041,13 @@ async function confirmBatchSave(batchId, sender, { projectId, mode }, onAccepted
   if (!claimed) return pickerUnavailable();
   if (claimed.unavailableProject) {
     return { ok: false, code: "PROJECT_UNAVAILABLE", error: (await usesEnglish())
-      ? "This project is no longer available. Choose another project."
-      : "该项目已不可用，请重新选择。" };
+      ? "That project is gone. Pick another."
+      : "刚才选的项目已经不在了，换一个吧。" };
   }
   if (claimed.staleApproval) {
     return { ok: false, code: "AI_CONFIG_CHANGED", error: (await usesEnglish())
-      ? "The AI settings changed. Review the updated plan before saving."
-      : "AI 设置已变化，请查看更新后的方案再确认。" };
+      ? "AI settings changed — review the updated plan before saving."
+      : "AI 设置刚改过，查看更新后的方案再确认吧。" };
   }
   onAccepted({ ok: true, tabCount: claimed.tabs.length });
   return runBatchSave(claimed);
@@ -1096,7 +1096,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
 
   try {
     if (!tabs.length) throw new Error("No web pages to add");
-    if (!single) await notify(en ? `Adding ${tabs.length} tabs` : `开始添加 ${tabs.length} 个标签页`);
+    if (!single) await notify(en ? `Saving ${tabs.length} tabs…` : `正在收藏 ${tabs.length} 个标签页…`);
 
     for (let start = 0; start < tabs.length; start += BATCH_SAVE_CHUNK_SIZE) {
       const slice = tabs.slice(start, start + BATCH_SAVE_CHUNK_SIZE);
@@ -1208,15 +1208,15 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
     await showActionFeedback(added > 0 ? `+${added}` : "✓", added > 0 ? "#2f9e44" : "#111111", title ? 5000 : 2600, title);
     const stayed = duplicated - movedCount;
     const parts = [];
-    if (added) parts.push(en ? `${added} added` : `新增 ${added} 篇`);
+    if (added) parts.push(en ? `${added} saved` : `新收藏 ${added} 篇`);
     if (movedCount) parts.push(en ? `${movedCount} moved` : `移动 ${movedCount} 篇`);
-    if (stayed) parts.push(en ? `${stayed} already added` : `${stayed} 篇已添加过`);
-    if (enriched) parts.push(en ? `${enriched} updated` : `更新 ${enriched} 篇信息`);
+    if (stayed) parts.push(en ? `${stayed} already saved` : `${stayed} 篇已收藏过`);
+    if (enriched) parts.push(en ? `${enriched} updated` : `更新 ${enriched} 篇资料`);
     if (fallbackAdded) parts.push(en
-      ? `Project unavailable. Saved ${fallbackAdded} new pages to Inbox.`
-      : `原项目已不可用，${fallbackAdded} 篇新网页已保存到等待整理。`);
+      ? `Original project gone — saved ${fallbackAdded} new pages to Inbox.`
+      : `原项目不在了，已把 ${fallbackAdded} 篇新网页存进「等待整理」。`);
     await notify(parts.join(en ? " · " : "，"), "", firstPage && source !== "panel" ? generation : undefined);
-    if (!single && degraded > 0) await notify(en ? `${degraded} saves have no cover or summary` : `有 ${degraded} 篇没有封面或摘要`, "skip");
+    if (!single && degraded > 0) await notify(en ? `${degraded} saved without cover or summary` : `有 ${degraded} 篇没抓到封面或摘要`, "skip");
 
     await stage({
       lastStage: "完成", lastAdded: added, lastDuplicated: duplicated,
@@ -1227,7 +1227,7 @@ async function runBatchSave({ tabs, source = "shortcut", notifySource = null, pr
   } catch (error) {
     await stage({ lastStage: "失败", lastError: String(error?.message || error), lastErrorAt: Date.now() });
     await showActionError();
-    await notify(en ? "Couldn’t finish saving. Try again." : "有网页未能保存，请重试", "skip");
+    await notify(en ? "Couldn’t save all pages. Try again." : "部分网页没存上，请重试", "skip");
     return { ok: false, added, duplicated };
   } finally {
     if (aiBatch) {

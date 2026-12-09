@@ -281,7 +281,7 @@ async function exercise({ context, id }, provider) {
   provider.setEmptySegments();
   const beforeEmpty = provider.calls.length;
   await action("confirm").click();
-  await detail.getByText("No useful points could be extracted", { exact: false }).waitFor();
+  await detail.getByText("Couldn’t pull clear highlights", { exact: false }).waitFor();
   assert.equal(await action("retry").count(), 0);
   assert.equal(provider.calls.length - beforeEmpty, 6);
   await library.keyboard.press("Escape");
@@ -310,7 +310,7 @@ async function exercise({ context, id }, provider) {
   await library.locator("#openAIReview").click();
   await library.locator("#aiReviewHistory").click();
   const row = library.locator('[data-ai-job="' + successful.id + '"]');
-  await row.getByText("Undo individual changes").click();
+  await row.getByText("Undo individually").click();
   await row.getByRole("button", { name: "Undo highlights" }).click();
   await eventually("highlights restored without changing the AI title", async () => {
     const saved = await item(recent.id);

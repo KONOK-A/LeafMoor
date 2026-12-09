@@ -29,7 +29,7 @@
         <p data-ai-copy="intro"></p>
       </div>
 
-      <p id="aiLoading" class="ai-note" role="status" data-ai-copy="loading">读取中…</p>
+      <p id="aiLoading" class="ai-note" role="status" data-ai-copy="loading">正在加载 AI 设置…</p>
       <div id="aiLoadError" class="ai-load-error" hidden>
         <p class="ai-note" id="aiLoadMessage" role="alert" data-ai-copy="loadError"></p>
         <button type="button" class="setting-action" id="aiRetryLoad" data-ai-copy="retry"></button>
@@ -50,7 +50,7 @@
                 <label class="ai-label" for="aiProviderTemplate" data-ai-copy="providerTemplate">服务商模板</label>
                 <select id="aiProviderTemplate" aria-describedby="aiProviderHint"></select>
                 <p id="aiProviderHint" class="ai-note"></p>
-                <a id="aiProviderDocs" target="_blank" rel="noopener noreferrer" class="ai-note" data-ai-copy="providerDocs" hidden>官方配置文档</a>
+                <a id="aiProviderDocs" target="_blank" rel="noopener noreferrer" class="ai-note" data-ai-copy="providerDocs" hidden>查看官方文档</a>
               </div>
               <div class="ai-field ai-field-wide">
                 <label class="ai-label" for="aiProfileKey" data-ai-copy="profileKey"></label>
@@ -131,8 +131,8 @@
             </div>
             <select id="aiSaveMode" aria-describedby="aiSaveModeHint">
               <option value="smart" data-ai-copy="saveModeSmart">智能整理</option>
-              <option value="write" data-ai-copy="saveModeWrite">仅拟写</option>
-              <option value="classify" data-ai-copy="saveModeClassify">仅分类</option>
+              <option value="write" data-ai-copy="saveModeWrite">只拟写</option>
+              <option value="classify" data-ai-copy="saveModeClassify">只分类</option>
             </select>
           </div>
           <div class="ai-row">
@@ -162,8 +162,8 @@
               <label class="ai-label" for="aiWritingLanguage" data-ai-copy="writingLanguageLabel"></label>
               <select id="aiWritingLanguage">
                 <option value="zh-CN" data-ai-copy="writingChinese">简体中文</option>
-                <option value="source" data-ai-copy="writingSource">原文语言</option>
-                <option value="en" data-ai-copy="writingEnglish">英语</option>
+                <option value="source" data-ai-copy="writingSource">跟随原文</option>
+                <option value="en" data-ai-copy="writingEnglish">English</option>
               </select>
             </div>
             <div class="ai-destination">

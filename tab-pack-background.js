@@ -63,7 +63,7 @@
   }
 
   async function unavailable() {
-    const result = await failure("This preview is no longer available. Start the save again.", "此预览已失效，请重新打包标签页。");
+    const result = await failure("This preview expired — start packing again.", "这次预览已失效，重新打包标签页吧。");
     return { ...result, expired: true };
   }
 
@@ -248,14 +248,14 @@
         project = projects.find(entry => entry.name === pack.dateName && !entry.archived);
         if (!project) {
           if (projects.some(entry => entry.name === pack.dateName)) {
-            return failure("The date project is archived. Choose another project or Inbox.", "日期项目已归档，请选择其他项目或等待整理。");
+            return failure("That date project is archived. Pick another project or Inbox.", "当天的日期项目已归档，请改选其他项目或「等待整理」。");
           }
           project = { id: crypto.randomUUID(), name: pack.dateName, createdAt: now, aiEligible: false };
           created = true;
         }
       } else if (selected !== "") {
         project = projects.find(entry => entry.id === selected && !entry.archived);
-        if (!project) return failure("This project is no longer available. Choose another project.", "该项目已不可用，请选择其他项目。");
+        if (!project) return failure("That project is gone. Pick another.", "刚才选的项目已经不在了，换一个吧。");
       }
 
       const title = typeof message.title === "string" ? message.title.trim() : "";
@@ -321,17 +321,17 @@
     const page = sender?.url?.split(/[?#]/, 1)[0];
     if (![chrome.runtime.getURL("library.html"), chrome.runtime.getURL("sidepanel.html")].includes(page) ||
         (sender.frameId != null && sender.frameId !== 0)) {
-      return failure("Tab packs can only be opened from LeafMoor.", "请在 LeafMoor 中打开标签包。");
+      return failure("Open tab packs from inside LeafMoor.", "请在 LeafMoor 里打开标签包。");
     }
     if (typeof id !== "string" || !Number.isInteger(windowId) || windowId < 0 ||
         (sender.tab?.windowId != null && sender.tab.windowId !== windowId)) {
-      return failure("Browser window is no longer available.", "浏览器窗口已不可用。");
+      return failure("That browser window was closed.", "原来的浏览器窗口已经关闭了。");
     }
     const stored = await localStore.get(STORAGE_KEY);
     const pack = (stored[STORAGE_KEY] || []).find(item => item.id === id && item.kind === "tabs");
-    if (!Array.isArray(pack?.tabs) || !pack.tabs.length) return failure("This tab pack is no longer available.", "该标签包已不可用。");
+    if (!Array.isArray(pack?.tabs) || !pack.tabs.length) return failure("That tab pack is no longer available.", "这个标签包已经不在了。");
     const existing = await chrome.tabs.query({ windowId }).catch(() => []);
-    if (!existing.length) return failure("Browser window is no longer available.", "浏览器窗口已不可用。");
+    if (!existing.length) return failure("That browser window was closed.", "原来的浏览器窗口已经关闭了。");
     const openUrls = new Set();
     for (const tab of existing) {
       const url = webUrl(tab.pendingUrl || tab.url);
@@ -378,7 +378,7 @@
   function handleMessage(message, sender, reply) {
     if (!Object.hasOwn(handlers, message.type)) return false;
     handlers[message.type](message, sender)
-      .catch(() => failure("Could not finish the tab pack action. Try again.", "标签包操作失败，请重试。"))
+      .catch(() => failure("Couldn’t finish that tab pack action. Try again.", "标签包操作失败，请重试。"))
       .then(reply);
     return true;
   }

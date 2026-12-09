@@ -1,31 +1,31 @@
 // The confirmation page only displays the snapshot belonging to this popup.
 (async () => {
   const en = {
-    heading: "Save window as a tab pack", name: "Pack name", project: "Project",
-    closeTabs: "Close the packed tabs after saving", save: "Save tab pack",
-    warning: "Closing tabs can discard unsaved input. Pinned tabs stay open.",
-    saveClose: "Save and close tabs", cancel: "Cancel", done: "Close", inbox: "Inbox",
-    expired: "This preview has expired. Open the tab pack menu again.",
-    unavailable: "Couldn’t save the tab pack. Please try again.",
-    projectUnavailable: "The selected project is no longer available. Choose another project.",
+    heading: "Save window as tab pack", name: "Pack name", project: "Project",
+    closeTabs: "Close packed tabs after saving", save: "Save tab pack",
+    warning: "Closing tabs can discard unsaved form input. Pinned tabs stay open.",
+    saveClose: "Save & close tabs", cancel: "Cancel", done: "Close", inbox: "Inbox",
+    expired: "This preview expired — open the tab pack menu again.",
+    unavailable: "Couldn’t save the tab pack. Try again.",
+    projectUnavailable: "That project is gone. Pick another.",
     chooseProject: "Choose a project",
     dateProject: date => `Date project · ${date}`,
     tabs: n => `${n} ${n === 1 ? "tab" : "tabs"} in this pack`,
-    saved: (title, n) => `Saved “${title}” with ${n} ${n === 1 ? "tab" : "tabs"}.`,
+    saved: (title, n) => `Saved “${title}” (${n} ${n === 1 ? "tab" : "tabs"}).`,
     closed: n => `${n} closed.`, closeFailed: n => `Couldn’t close ${n}.`
   };
   const zh = {
     heading: "打包本窗口标签页", name: "标签包名称", project: "所属项目",
-    closeTabs: "保存后关闭已打包的标签页", save: "保存标签包",
-    warning: "关闭标签页可能丢失未保存的输入。固定的标签页会保留。",
+    closeTabs: "保存后关闭这些标签页", save: "保存标签包",
+    warning: "关闭标签页会丢掉未提交的表单内容，固定标签页会保留。",
     saveClose: "保存并关闭标签页", cancel: "取消", done: "关闭", inbox: "等待整理",
-    expired: "这次预览已失效，请重新从右键菜单打包。",
+    expired: "这次预览已失效，重新从右键菜单打包吧。",
     unavailable: "标签包保存失败，请重试。",
-    projectUnavailable: "所选项目已不可用，请重新选择。",
+    projectUnavailable: "刚才选的项目已经不在了，换一个吧。",
     chooseProject: "选择项目",
     dateProject: date => `按日期归档 · ${date}`,
-    tabs: n => `将打包 ${n} 个标签页`, saved: (title, n) => `已保存「${title}」，共 ${n} 个标签页。`,
-    closed: n => `已关闭 ${n} 个。`, closeFailed: n => `其中 ${n} 个关闭失败。`
+    tabs: n => `将打包 ${n} 个标签页`, saved: (title, n) => `已保存「${title}」（共 ${n} 个标签页）。`,
+    closed: n => `已关闭 ${n} 个。`, closeFailed: n => `有 ${n} 个没能关闭。`
   };
   const token = location.hash.slice(1);
   const send = (type, fields = {}) => chrome.runtime.sendMessage({ type, token, ...fields });

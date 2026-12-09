@@ -1,8 +1,8 @@
 {
   "extensionName": { "message": "LeafMoor" },
-  "extensionDescription": { "message": "Save pages by project and pick up where you left off. Use AI to draft titles and summaries from text, images, and video captions." },
-  "actionTitle": { "message": "Open the LeafMoor side panel" },
-  "commandSavePage": { "message": "Add the current page to LeafMoor" },
-  "commandTranslatePage": { "message": "Translate the current page or restore the original" },
-  "commandSaveAllTabs": { "message": "Add every tab in the current window to LeafMoor" }
+  "extensionDescription": { "message": "Organize web pages by project and pick up where you left off. Optionally use AI for titles, summaries, and captioned video highlights." },
+  "actionTitle": { "message": "Open LeafMoor side panel" },
+  "commandSavePage": { "message": "Save current page to LeafMoor" },
+  "commandTranslatePage": { "message": "Translate current page or restore original" },
+  "commandSaveAllTabs": { "message": "Save all tabs in this window to LeafMoor" }
 }

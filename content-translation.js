@@ -36,11 +36,11 @@ async function togglePageTranslation() {
   window[stateKey] = run;
 
   try {
-    if (!("Translator" in self)) throw new Error("当前 Chrome 不支持本机网页翻译，请升级浏览器");
+    if (!("Translator" in self)) throw new Error("当前浏览器版本不支持本机翻译，升级浏览器后再试");
 
     const roots = [document.querySelector("article"), document.querySelector("main"), document.body].filter(Boolean);
     const root = roots.find((candidate) => candidate.querySelectorAll("p").length >= 3) || roots[0];
-    if (!root) throw new Error("没有识别到可翻译的正文");
+    if (!root) throw new Error("没找到可翻译的正文");
 
     const selector = "p, h1, h2, h3, h4, blockquote, figcaption";
     const excluded = "nav, header, footer, aside, form, pre, code, script, style, noscript, [contenteditable='true']";
@@ -53,12 +53,12 @@ async function togglePageTranslation() {
       const style = getComputedStyle(element);
       return rect.width > 40 && rect.height > 5 && style.display !== "none" && style.visibility !== "hidden";
     }).slice(0, 160);
-    if (!blocks.length) throw new Error("没有识别到可翻译的正文");
+    if (!blocks.length) throw new Error("没找到可翻译的正文");
 
     const sample = blocks.slice(0, 24).map((element) => element.innerText.trim()).join("\n").slice(0, 6000);
     const compactSample = sample.replace(/\s/g, "");
     const hanRatio = (compactSample.match(/[\u3400-\u9fff]/g) || []).length / Math.max(1, compactSample.length);
-    if (hanRatio > 0.35) throw new Error("当前网页正文已经是中文");
+    if (hanRatio > 0.35) throw new Error("这篇正文已经是中文了");
 
     let sourceLanguage = (root.lang || document.documentElement.lang || "").trim().toLowerCase().split(/[-_]/)[0];
     if (!sourceLanguage || sourceLanguage === "zh") {
@@ -76,18 +76,18 @@ async function togglePageTranslation() {
       }
     }
     if (!sourceLanguage || sourceLanguage === "und") sourceLanguage = "en";
-    if (sourceLanguage === "zh") throw new Error("当前网页正文已经是中文");
+    if (sourceLanguage === "zh") throw new Error("这篇正文已经是中文了");
 
     const options = { sourceLanguage, targetLanguage: "zh" };
     if (await Translator.availability(options) === "unavailable") {
-      throw new Error(`暂不支持从 ${sourceLanguage} 翻译为中文`);
+      throw new Error(`暂不支持将 ${sourceLanguage} 翻译为中文`);
     }
 
     const translator = await Translator.create({
       ...options,
       monitor(monitor) {
         monitor.addEventListener("downloadprogress", (event) => {
-          status(`首次使用，正在下载本机翻译模型… ${Math.round(event.loaded * 100)}%`);
+          status(`首次使用，正在下载本机语言包… ${Math.round(event.loaded * 100)}%`);
         });
       }
     });
@@ -149,13 +149,13 @@ async function togglePageTranslation() {
     run.active = false;
 
     if (run.cancelled) return { ok: true, removed: true };
-    if (!translatedCount) throw new Error("没有生成可显示的译文");
-    status(`已翻译 ${translatedCount} 段 · 再按 Alt+2 恢复原文`, true);
+    if (!translatedCount) throw new Error("没生成可显示的译文");
+    status(`已译完 ${translatedCount} 段 · 再按 Alt+2 恢复原文`, true);
     return { ok: true, translatedCount, sourceLanguage };
   } catch (error) {
     run.active = false;
-    status(error?.message || "网页翻译失败", true);
-    return { ok: false, error: error?.message || "网页翻译失败" };
+    status(error?.message || "翻译失败", true);
+    return { ok: false, error: error?.message || "翻译失败" };
   }
 }
 

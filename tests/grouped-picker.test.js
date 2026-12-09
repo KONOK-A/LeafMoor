@@ -128,7 +128,7 @@ test("recent double click saves once, while new projects honor the selected grou
   group.dispatchEvent(new window.Event("change"));
   query(".lon-primary").click();
   await tick();
-  assert.match(query(".lon-summary").textContent, /different group/);
+  assert.match(query(".lon-summary").textContent, /another group/);
   assert.deepEqual(picked, ["patterns"]);
   group.value = "dev";
   group.dispatchEvent(new window.Event("change"));
@@ -156,7 +156,7 @@ test("live updates keep the filter and focus, and the removed selection cannot f
   assert.equal(field.value, "Research");
   assert.equal(shadow().activeElement, field);
   assert.equal(query(".lon-primary").disabled, true);
-  assert.match(query(".lon-summary").textContent, /no longer available/);
+  assert.match(query(".lon-summary").textContent, /isn’t available anymore/);
   key(field, "Enter");
   await tick();
   assert.deepEqual(picked, []);

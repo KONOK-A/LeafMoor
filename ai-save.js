@@ -141,11 +141,11 @@
   function skippedNotice(count, en, intent) {
     if (!count) return undefined;
     if (intent === "write-only") {
-      return en ? `Pages saved. AI writing skipped for ${count}.` : `网页已保存。有 ${count} 篇未启动 AI 写作。`;
+      return en ? `Saved. Skipped AI drafting for ${count}.` : `网页已存好，有 ${count} 篇未启动 AI 拟写。`;
     }
     return en
-      ? `Pages saved. AI organization skipped for ${count}.`
-      : `网页已保存。有 ${count} 篇未启动 AI 整理。`;
+      ? `Saved. Skipped AI organizing for ${count}.`
+      : `网页已存好，有 ${count} 篇未启动 AI 整理。`;
   }
 
   function warm(item, tab, meta, generation) {

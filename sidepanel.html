@@ -159,7 +159,7 @@
   <body class="booting">
     <header>
       <div class="brand"><img class="brand-icon" src="icon128.png" width="29" height="29" alt="" />LeafMoor</div>
-      <button id="openLibrary" class="icon-button" type="button" data-i18n-title="openLibrary" data-i18n-aria-label="openLibrary" title="打开完整界面" aria-label="打开完整界面">
+      <button id="openLibrary" class="icon-button" type="button" data-i18n-title="openLibrary" data-i18n-aria-label="openLibrary" title="打开完整收藏库" aria-label="打开完整收藏库">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5h6.5V10m0-6.5L11 13M10 5H5.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2-2V14"/></svg>
       </button>
     </header>
@@ -250,7 +250,7 @@
            顺便带上实时秒数和久等时的建议；真内容画出来由 JS 移除。 -->
       <div id="bootTip" class="boot-tip" role="status" hidden>
         <span class="boot-dot"></span>
-        <span id="bootTipText" data-i18n="openingSaves">正在打开网页…</span>
+        <span id="bootTipText" data-i18n="openingSaves">正在打开收藏…</span>
         <span id="bootTipTime" class="boot-time"></span>
         <span id="bootTipHint" class="boot-hint"></span>
       </div>
@@ -262,12 +262,12 @@
         <div id="currentThumb" class="current-thumb"><img class="thumb-logo" src="icon128.png" alt="" /></div>
         <div class="current-copy">
           <p class="current-meta">
-            <span id="currentPageLabel" data-i18n="currentPage">当前页面</span>
+            <span id="currentPageLabel" data-i18n="currentPage">当前网页</span>
             <span id="currentSource"></span>
           </p>
           <h1 id="currentTitle" data-i18n="currentLoading">正在读取当前网页…</h1>
         </div>
-        <button id="saveCurrent" type="button" aria-label="添加" disabled><span aria-hidden="true">＋</span><span class="save-label" data-i18n="saveCurrent">添加</span><svg class="save-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
+        <button id="saveCurrent" type="button" aria-label="收藏" disabled><span aria-hidden="true">＋</span><span class="save-label" data-i18n="saveCurrent">收藏</span><svg class="save-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
       </section>
       <p id="status" role="status"></p>
       <p id="moveNotice" role="status"></p>
@@ -312,7 +312,7 @@
           <svg class="project-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
         </button>
         <button id="projectNavToggle" class="project-nav-toggle" type="button" hidden
-          aria-controls="projectInbox projectGroupSwitch" aria-expanded="true" aria-label="收起等待整理和分组">
+          aria-controls="projectInbox projectGroupSwitch" aria-expanded="true" aria-label="收起导航">
           <svg class="project-divider" viewBox="0 0 20 22" aria-hidden="true">
             <path d="M15 2v18"/><path d="m9 7-4 4 4 4"/>
           </svg>
@@ -323,8 +323,8 @@
 
       <section id="emptyState" class="empty" hidden>
         <img class="empty-icon" src="icon128.png" alt="" />
-        <h2 data-i18n="sideEmptyTitle">还没有添加的网页</h2>
-        <p data-i18n="sideEmptyHint">添加当前网页后，它会出现在这里。</p>
+        <h2 data-i18n="sideEmptyTitle">还没有收藏</h2>
+        <p data-i18n="sideEmptyHint">收藏当前网页后，它会出现在这里。</p>
       </section>
       <section id="items" class="items" aria-live="polite"></section>
       </div>
@@ -336,7 +336,7 @@
           <h2 id="itemActivityTitle" data-i18n="aiRecordItem">本篇 AI 记录</h2>
           <button id="closeItemActivity" class="ai-button" type="button" data-i18n="aiReviewClose" autofocus>关闭</button>
         </div>
-        <button id="itemFullActivity" class="ai-history-link" type="button" data-i18n="aiActivityFull">在收藏库查看本篇记录</button>
+        <button id="itemFullActivity" class="ai-history-link" type="button" data-i18n="aiActivityFull">在收藏库查看完整记录</button>
         <p id="itemActivityStatus" class="ai-review-status" role="status"></p>
       </div>
       <div id="itemActivityContent" class="ai-review-scroll"></div>

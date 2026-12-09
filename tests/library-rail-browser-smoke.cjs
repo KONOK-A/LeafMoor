@@ -27,7 +27,7 @@ async function checkSidebarWidth({ context, worker, id }) {
   const url = `chrome-extension://${id}/library.html?from=sidepanel&project=rail-project&filter=all`;
   await page.goto(url);
 
-  const divider = page.getByRole("separator", { name: "Resize project sidebar" });
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
   const card = page.locator(".card").first();
   const width = () => divider.getAttribute("aria-valuenow").then(Number);
   const savedWidth = () => page.evaluate(() => localStorage.getItem("leafMoorLibraryRailWidth"));

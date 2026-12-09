@@ -17,7 +17,7 @@
     localStore.get("leafMoorSettings").then((stored) => {
       english = stored?.leafMoorSettings?.language === "en";
       const opening = textOf("bootTipText");
-      if (english && opening) opening.textContent = "Opening your saves…";
+      if (english && opening) opening.textContent = "Opening saves…";
     }).catch(() => {});
   } catch {}
 
@@ -66,8 +66,8 @@
       if (ms > 6000) {
         const hint = textOf("bootTipHint");
         if (hint) hint.textContent = english
-          ? "This is taking longer than usual. Close and reopen the side panel; if it keeps happening, reload LeafMoor on the Extensions page."
-          : "加载比平时慢，可以先试试关掉侧栏再打开；一直这样就在扩展页点一下「重新加载」。";
+          ? "Taking longer than usual. Try closing and reopening the side panel, or reload LeafMoor on the Extensions page."
+          : "这次打开比平时慢，可以先关掉侧栏再打开；如果一直这样，去扩展页点一下「重新加载」。";
       }
     }
     // 兜底：万一页面脚本整个没跑起来（极端异常），也不能让用户永远盯着骨架屏。

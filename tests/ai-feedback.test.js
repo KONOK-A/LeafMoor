@@ -37,7 +37,7 @@ test("the star follows actual task status while preserving the clicked control",
     target: star, detail: 0, preventDefault() {}, stopPropagation() {}
   }, page, 3, report);
   writing.updateQuickActions(card, page, true, null, callbacks);
-  assert.equal(star.title, "Draft a summary and sort");
+  assert.equal(star.title, "Draft summary & sort");
   star.focus();
   const sending = run();
   assert.equal(star.dataset.aiPhase, "queued");
@@ -47,7 +47,7 @@ test("the star follows actual task status while preserving the clicked control",
   await sending;
   assert.deepEqual(sent.map(({ type, mode }) => ({ type, mode })), [{ type: "AI_QUICK_WRITE", mode: "smart" }]);
   writing.updateQuickActions(card, page, true, { id: "job", status: "running" }, callbacks);
-  assert.equal($(".ai-card-feedback").textContent, "Processing");
+  assert.equal($(".ai-card-feedback").textContent, "Working");
   await run();
   assert.equal(sent.length, 1);
   writing.updateQuickActions(card, page, true, {
@@ -78,7 +78,7 @@ test("the star follows actual task status while preserving the clicked control",
     id: "job", status: "written", updatedAt: Date.now() - 3500, changedFields: ["description"]
   }, callbacks);
   assert.ok($(".ai-card-feedback").hidden);
-  assert.equal(star.title, "Draft a summary and sort");
+  assert.equal(star.title, "Draft summary & sort");
 });
 
 test("the AI menu offers explicit per-operation overwrite and keeps its setting local", async (t) => {
@@ -139,7 +139,7 @@ test("a side panel notice links to the full record for a multi-page batch", asyn
   });
   notices.update({ id: "batch", total: 3, done: 1 });
   notices.update({ id: "batch", total: 3, done: 3, applied: 3, canUndoOperation: true });
-  assert.equal($(".ai-writing-action").textContent, "View result");
+  assert.equal($(".ai-writing-action").textContent, "View");
   $(".ai-writing-action").click();
   assert.deepEqual(calls, [undefined]);
 });
@@ -152,15 +152,15 @@ test("one notice counts active work in another batch and keeps both outcomes for
   const other = { itemId: "other", id: "other-job", batchId: "earlier", status: "running" };
   notices.update({ id: "batch", total: 1, done: 0, itemId: "page" });
   notices.updateItems([{ itemId: "page", id: "job", batchId: "batch", status: "running" }, other]);
-  assert.match($("#progress").textContent, /Writing page… · Processing one page/);
+  assert.match($("#progress").textContent, /Drafting… · 1 page running/);
   notices.update({ id: "batch", total: 1, done: 1, applied: 1, itemId: "page" });
   notices.updateItems([{
     itemId: "page", id: "job", batchId: "batch", status: "written", writingStatus: "written",
     classificationStatus: "no_match"
   }, other]);
   assert.match($("#message").textContent, /Updated · No matching project/);
-  assert.equal($("#progress").textContent, "Processing one page");
-  assert.equal($(".ai-writing-action").textContent, "View result");
+  assert.equal($("#progress").textContent, "1 page running");
+  assert.equal($(".ai-writing-action").textContent, "View");
 });
 
 test("whole-window work reports once when collection and AI both finish, without replay on reopen", (t) => {
@@ -177,7 +177,7 @@ test("whole-window work reports once when collection and AI both finish, without
   assert.equal($(".ai-writing-action"), null);
   notices.updateItems(rows, []);
   const action = $(".ai-writing-action");
-  assert.equal(action?.textContent, "View result");
+  assert.equal(action?.textContent, "View");
   notices.updateItems(rows, []);
   assert.equal($(".ai-writing-action"), action);
   action.click();
@@ -190,7 +190,7 @@ test("live combined progress replaces the enqueue acknowledgement in either even
   const report = () => notices.report("AI_QUICK_WRITE", { success: true, batchId: "b", queued: 1 }, { classify: true });
   report();
   notices.update({ id: "b", done: 0, total: 1, writeCount: 1, classifyCount: 1 });
-  assert.equal($("#progress").textContent, "Processing");
+  assert.equal($("#progress").textContent, "Working");
   assert.equal($("#message").textContent, "");
   report();
   assert.equal($("#message").textContent, "");

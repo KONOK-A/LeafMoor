@@ -76,7 +76,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
   try {
     const shadow = fixture.window.document.getElementById("leafmoor-folder-picker").shadowRoot;
     const confirm = shadow.querySelector(".lon-primary");
-    assert.equal(confirm.textContent, "Add to “Work”");
+    assert.equal(confirm.textContent, "Save to “Work”");
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual([...shadow.querySelectorAll(".lon-folder-thumb")].map((img) => img.src), [uploadedProjectCover, uploadedPageCover]);
     const selected = shadow.querySelector(".lon-folder.is-selected");
@@ -129,7 +129,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     assert.equal(enter.defaultPrevented, false, "键盘能够激活 AI 按钮，且不触发普通保存");
     choice.click();
     assert.equal(confirmation.open, true);
-    assert.match(confirmation.textContent, /最多.+1 次请求.+跳过 2 个重复标签页/);
+    assert.match(confirmation.textContent, /最多发 1 次模型请求，跳过 2 个重复标签页/);
     assert.deepEqual(ai.messages, [{ type: "GET_BATCH_PICKER", batchId }]);
     document.querySelector("#ai-batch-cancel").click();
     assert.equal(confirmation.open, false);
@@ -149,7 +149,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     assert.equal(document.documentElement.dataset.theme, "light", "显式浅色主题优先");
     assert.equal(document.getElementById("leafmoor-folder-picker"), null);
     assert.equal(document.querySelector("#ai-batch-confirm").open, true);
-    assert.match(document.querySelector("#ai-batch-details").textContent, /up to 1 request to.+skip 1 duplicate tab\./);
+    assert.match(document.querySelector("#ai-batch-details").textContent, /up to 1 request to.+skipping 1 duplicate tab\./);
     document.querySelector("#ai-batch-cancel").click();
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(explicitAI.messages.at(-1), { type: "CANCEL_BATCH_SAVE", batchId });
@@ -174,16 +174,16 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     const newProject = shadow.querySelector(".lon-new-input");
     const plain = shadow.querySelector(".lon-primary");
     const organize = shadow.querySelector(".lon-alternative");
-    assert.equal(plain.textContent, "Just add to “Work”");
-    assert.match(organize.textContent, /write and classify/);
-    assert.equal(chooseWrite.textContent, "Add to project and write");
+    assert.equal(plain.textContent, "Save to “Work” only");
+    assert.match(organize.textContent, /Draft & sort/);
+    assert.equal(chooseWrite.textContent, "Save to project & draft");
     organize.click();
     assert.match(document.querySelector("#ai-batch-details").textContent, /Clear matches move automatically/);
     document.querySelector("#ai-batch-cancel").click();
     chooseWrite.click();
     assert.equal(confirm.open, true);
-    assert.match(confirm.textContent, /Add to “Work” and write/);
-    assert.match(confirm.textContent, /up to 2 requests.+skip 1 duplicate tab/);
+    assert.match(confirm.textContent, /Save to “Work” & draft/);
+    assert.match(confirm.textContent, /up to 2 requests.+skipping 1 duplicate tab/);
     document.querySelector("#ai-batch-cancel").click();
     assert.equal(confirm.open, false);
     assert.deepEqual(writing.messages, [{ type: "GET_BATCH_PICKER", batchId }]);
@@ -192,7 +192,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
     newProject.value = "Fresh reading";
     newProject.dispatchEvent(new writing.window.Event("input", { bubbles: true }));
     chooseWrite.click();
-    assert.match(confirm.textContent, /Add to “Fresh reading” and write/);
+    assert.match(confirm.textContent, /Save to “Fresh reading” & draft/);
     assert.equal(writing.messages.length, 1, "确认写作前不新建项目");
     document.querySelector("#ai-batch-accept").click();
     await new Promise((resolve) => setImmediate(resolve));
@@ -209,7 +209,7 @@ async function openPicker(payload, prefersDark = false, confirmResult = { ok: tr
   try {
     const shadow = staleSingle.window.document.getElementById("leafmoor-folder-picker").shadowRoot;
     const save = shadow.querySelector(".lon-primary");
-    assert.equal(save.textContent, "Add to “Work” and draft");
+    assert.equal(save.textContent, "Save to “Work” & draft");
     save.click();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(save.hidden, true);

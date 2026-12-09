@@ -343,7 +343,7 @@ for (const view of ["library", "sidepanel"]) {
     const [first, second, ...rest] = ui.store.leafMoorItems;
     await ui.set({ leafMoorItems: [first, { ...second, url: "file:///saved.html" }, ...rest] });
     assert.equal(ui.$('[data-id="b"] .ai-quick-write').hidden, true);
-    assert.equal(ui.$(quick).getAttribute("aria-label"), "Draft a summary and sort");
+    assert.equal(ui.$(quick).getAttribute("aria-label"), "Draft summary & sort");
     assert.equal(ui.$(`${card} .ai-card-actions`), null);
     assert.equal(ui.$(`${card} .ai-undo-write`), null);
     assert.equal(ui.$(`${card} .ai-writing-badge`), null);
@@ -351,17 +351,17 @@ for (const view of ["library", "sidepanel"]) {
     ui.click(quick);
     assert.equal(ui.$(quick).getAttribute("aria-busy"), "true");
     assert.equal(ui.$(".lod-root")?.hidden ?? true, true);
-    await eventually(() => assert.equal(ui.$("#aiWritingProgress").textContent, "Writing page…"));
+    await eventually(() => assert.equal(ui.$("#aiWritingProgress").textContent, "Drafting…"));
     assert.deepEqual(ui.messages.find(({ type }) => type === "AI_QUICK_WRITE"), {
       type: "AI_QUICK_WRITE", itemId: "a", mode: "smart", expected: expectedEditorItem(first, 5)
     });
 
     batches[0] = writingBatch({ queued: 0, applied: 1, done: 1, canUndoWriting: true });
     await ui.set({ leafMoorItems: [{ ...first, description: "New AI summary", aiWriting: { description: quickWritingReceipt("Web source excerpt") } }, ...ui.store.leafMoorItems.slice(1)], leafMoorAIJobBatches: [...batches] });
-    await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated the title or summary"));
+    await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated title or summary"));
     assert.equal(ui.$("#aiWritingProgress").textContent, "");
     assert.equal(ui.$(quick).hidden, false);
-    assert.equal(ui.$(quick).getAttribute("aria-label"), "Draft a summary and sort");
+    assert.equal(ui.$(quick).getAttribute("aria-label"), "Draft summary & sort");
     ui.click(quick);
     await eventually(() => assert.equal(ui.messages.filter(({ type }) => type === "AI_QUICK_WRITE").length, 2));
     assert.equal(ui.$(".lod-root")?.hidden ?? true, true);
@@ -375,7 +375,7 @@ for (const view of ["library", "sidepanel"]) {
     ui.click(writingAction("restore", "description"));
     assert.equal(ui.$('[data-field="description"]').value, "Web source excerpt");
     ui.click(undo);
-    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /Undid 1 pages, skipped 0/));
+    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /Undid 1, skipped 0/));
     assert.deepEqual(ui.messages.find(({ type }) => type === "AI_UNDO_QUICK_WRITE"), {
       type: "AI_UNDO_QUICK_WRITE", itemId: "a", batchId: "write-batch", fields: ["title", "description"], includeFields: true
     });
@@ -432,7 +432,7 @@ for (const view of ["library", "sidepanel"]) {
     assert.equal(ui.$(".lod-ok").disabled, true);
     ui.click(option);
     ui.click(".lod-ok");
-    await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /already processing this page/));
+    await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /already working on this page/));
     assert.equal(requests().length, 1);
     assert.equal(requests()[0].itemId, "a");
     assert.equal(requests()[0].mode, "smart");
@@ -506,9 +506,9 @@ test("bulk writing previews the original search selection, cancels without enque
   await eventually(() => assert.ok(ui.$('[data-id="b"]')));
   ui.click("#selectMode");
   ui.click("#bulkSelectAll");
-  assert.equal(ui.$("#bulkAIWrite").textContent, "AI sorting");
+  assert.equal(ui.$("#bulkAIWrite").textContent, "AI organize");
   ui.click("#bulkAIWrite");
-  await eventually(() => assert.match(ui.$(".ai-bulk-budget")?.textContent || "", /Write 2.*Skip 1.*Up to 2 model requests/));
+  await eventually(() => assert.match(ui.$(".ai-bulk-budget")?.textContent || "", /Draft 2.*Skip 1.*Up to 2 model requests/));
   ui.click(".lod-cancel");
   await eventually(() => assert.equal(ui.$("#bulkAIWrite").disabled, false));
   assert.equal(ui.messages.some(({ type }) => type === "AI_ENQUEUE_QUICK_WRITE" || type === "AI_QUICK_WRITE"), false);
@@ -516,8 +516,8 @@ test("bulk writing previews the original search selection, cancels without enque
   ui.click("#bulkAIWrite");
   await eventually(() => assert.equal(ui.$(".lod-root").hidden, false));
   ui.click(".lod-ok");
-  await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /Skipped 2 before writing/));
-  await eventually(() => assert.equal(ui.$("#aiWritingProgress").textContent, "Writing 2/3 pages…"));
+  await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /Skipped 2\./));
+  await eventually(() => assert.equal(ui.$("#aiWritingProgress").textContent, "Drafting 2/3…"));
   assert.equal(ui.$("#aiReviewDialog").open, false);
   const preview = ui.messages.filter(({ type }) => type === "AI_PREVIEW_QUICK_WRITE").at(-1);
   assert.deepEqual(new Set(preview.itemIds), new Set(["a", "b", "pack"]));
@@ -529,7 +529,7 @@ test("bulk writing previews the original search selection, cancels without enque
 
   batches[0] = writingBatch({ queued: 0, applied: 1, skipped: 2, done: 3, total: 3, needsText: 1 });
   await ui.set({ leafMoorAIJobBatches: [...batches] });
-  await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated 1 page · Skipped 2 · 1 of these can use more page text"));
+  await eventually(() => assert.equal(ui.$("#aiWritingMessage").textContent, "Updated 1 page · 2 skipped · 1 could use more text"));
   assert.equal(ui.$("#aiWritingProgress").textContent, "");
 });
 
@@ -552,8 +552,8 @@ test("bulk confirmation offers one unchecked permission when only handwritten pa
   const option = '.lod-root:not([hidden]) input[data-field="overwriteHandwritten"]';
   await eventually(() => assert.equal(ui.$(option)?.checked, false));
   assert.ok(ui.$(".lod-panel").contains(ui.window.document.activeElement));
-  assert.equal(ui.$(".lod-title").textContent, "AI sorting");
-  assert.match(ui.$(".ai-bulk-budget").textContent, /Write 0.*No eligible pages/);
+  assert.equal(ui.$(".lod-title").textContent, "AI organize");
+  assert.match(ui.$(".ai-bulk-budget").textContent, /Draft 0.*No eligible pages/);
   assert.equal(ui.$(".lod-ok").disabled, true);
   ui.click(".lod-ok");
   assert.equal(ui.messages.some(({ type }) => type === "AI_ENQUEUE_QUICK_WRITE"), false);
@@ -562,7 +562,7 @@ test("bulk confirmation offers one unchecked permission when only handwritten pa
   ui.click(option);
   assert.equal(ui.$(".lod-root"), dialog);
   assert.equal(ui.$(".lod-ok").disabled, false);
-  assert.match(ui.$(".ai-bulk-budget").textContent, /Write 1.*Up to 1 model requests/);
+  assert.match(ui.$(".ai-bulk-budget").textContent, /Draft 1.*Up to 1 model requests/);
   ui.click(option);
   assert.equal(ui.$(".lod-ok").disabled, true);
   ui.click(option);
@@ -624,7 +624,7 @@ test("side panel reports a rejected quick write without increasing the card heig
   const card = '[data-id="a"]';
   await eventually(() => assert.equal(ui.$(`${card} .ai-quick-write`)?.hidden, false));
   ui.click(`${card} .ai-quick-write`);
-  await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /already processing this page/));
+  await eventually(() => assert.match(ui.$("#aiWritingMessage").textContent, /already working on this page/));
   assert.equal(ui.$("#aiWritingMessage").getAttribute("role"), "status");
   await eventually(() => assert.equal(ui.$(`${card} .ai-card-feedback`)?.hidden, true));
   assert.equal(ui.$(".lod-root")?.hidden ?? true, true);
@@ -764,21 +764,21 @@ test("reopened writing history exposes original pages and whole-batch undo with 
     }
   });
   await eventually(() => assert.match(ui.$("#aiReviewTitle").textContent, /AI activity/));
-  await eventually(() => assert.match(ui.$('[data-ai-job="needs-text"]')?.textContent || "", /Page b.*Text unchanged.*isn’t enough page content/));
-  assert.match(ui.$('[data-ai-job="updated"]').textContent, /The title was updated. Add page text to generate a summary./);
+  await eventually(() => assert.match(ui.$('[data-ai-job="needs-text"]')?.textContent || "", /Page b.*No changes.*Not enough page content/));
+  assert.match(ui.$('[data-ai-job="updated"]').textContent, /Title updated\. Add some page text to draft a summary\./);
   assert.ok(ui.$('[data-ai-job="routing"]'), "the shared history also includes sorting");
   assert.equal(ui.$("#aiWritingActivity").hidden, true);
   assert.equal(ui.$('[data-ai-focus="write-batch-undo-writing"]').disabled, false);
   ui.click('[data-ai-focus="write-batch-undo-writing"]');
-  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /Undid 1 pages, skipped 1/));
+  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /Undid 1, skipped 1/));
   assert.deepEqual(ui.messages.find(({ type }) => type === "AI_UNDO_QUICK_WRITE"), { type: "AI_UNDO_QUICK_WRITE", batchId: "write-batch" });
   await eventually(() => assert.equal(ui.$('[data-ai-focus="write-batch-undo-writing"]'), null));
   assert.equal(ui.$("#aiWritingActivity").hidden, true);
-  assert.match(ui.$('[data-ai-job="updated"]').textContent, /Writing undone/);
-  assert.doesNotMatch(ui.$('[data-ai-job="updated"]').textContent, /Updated the title or summary/);
+  assert.match(ui.$('[data-ai-job="updated"]').textContent, /Draft undone/);
+  assert.doesNotMatch(ui.$('[data-ai-job="updated"]').textContent, /Updated title or summary/);
 
   await ui.enable();
-  await eventually(() => assert.equal(ui.$('[data-ai-focus="needs-text-edit"]').textContent, "Add page text in editor"));
+  await eventually(() => assert.equal(ui.$('[data-ai-focus="needs-text-edit"]').textContent, "Add text in editor"));
   ui.click('[data-ai-focus="needs-text-edit"]');
   await eventually(() => assert.equal(ui.$(".lod-writing-consent")?.open, true));
   assert.ok(ui.$(".lod-writing-excerpt textarea"));
@@ -798,7 +798,7 @@ test("writing history retries an interrupted page only on explicit click", async
   assert.equal(ui.messages.filter(({ type }) => type === "AI_RETRY").length, 0);
   ui.click(retry);
   assert.equal(ui.messages.some(message => message.type === "AI_RETRY"), false);
-  assert.match(ui.$(".ai-retry-confirm").textContent, /previous result is unknown/);
+  assert.match(ui.$(".ai-retry-confirm").textContent, /last request didn’t return a clear result/);
   ui.click(".ai-retry-confirm .ai-primary");
   await eventually(() => {
     assert.match(ui.$("#aiReviewStatus").textContent, /queued/i);
@@ -835,8 +835,8 @@ for (const view of ["library", "sidepanel"]) {
     ui.click(`${card} .edit`);
     await eventually(() => assert.ok(ui.$(writingAction("compare"))));
     ui.click(writingAction("compare"));
-    assert.match(ui.$(".lod-writing-comparison").textContent, /CurrentPolished titleOriginal pageOriginal keyword/);
-    assert.match(ui.$(".lod-writing-comparison").textContent, /Original page\(Empty\)/);
+    assert.match(ui.$(".lod-writing-comparison").textContent, /CurrentPolished titleOriginalOriginal keyword/);
+    assert.match(ui.$(".lod-writing-comparison").textContent, /Original\(Empty\)/);
     changeInput(ui, '[data-field="description"]', "My unsaved summary");
     assert.equal(ui.$(writingAction("restore", "description")).disabled, true);
     ui.click(writingAction("restore", "title"));
@@ -881,7 +881,7 @@ for (const view of ["library", "sidepanel"]) {
     ui.click(writingAction("compare"));
     ui.click(writingAction("restore", "title"));
     ui.click(".lod-ok");
-    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /saved page changed/));
+    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /updated elsewhere/));
     const expected = { ...expectedEditorItem(before, "from-backup"), titleRevision: 1 };
     assert.deepEqual(ui.messages.filter(writingMessage), [{
       type: "AI_WRITE_ADOPT", itemId: "a", fields: [], expected,
@@ -889,7 +889,7 @@ for (const view of ["library", "sidepanel"]) {
     }]);
     assert.equal(ui.$(".lod-root").hidden, false);
     assert.equal(ui.$('[data-field="title"]').value, "Page title");
-    assert.match(ui.$(".lod-writing-comparison").textContent, /Original pagePage title/);
+    assert.match(ui.$(".lod-writing-comparison").textContent, /OriginalPage title/);
     assert.equal(ui.store.leafMoorItems[0], after);
   });
 
@@ -912,7 +912,7 @@ for (const view of ["library", "sidepanel"]) {
     await eventually(() => assert.ok(ui.$(writingAction("preview"))));
     assert.equal(ui.$(".lod-writing-consent").open, false);
     ui.click(writingAction("preview"));
-    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /no model request/i));
+    await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /nothing was sent/i));
     assert.equal(ui.$(".lod-writing-consent").open, true);
     changeInput(ui, ".lod-writing-excerpt textarea", excerpt);
     ui.click(writingAction("preview"));
@@ -1007,7 +1007,7 @@ test("drafts stay available after failures and adoption is local until save", as
   assert.equal(ui.$(".lod-writing-drafts strong"), null);
   assert.ok(ui.$(".lod-writing-drafts").textContent.includes(summary));
   ui.click(writingAction("preview"));
-  await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /previous draft is still available/));
+  await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /Kept your previous draft/));
   ui.click(writingAction("adopt-all"));
   assert.equal(ui.$('[data-field="title"]').value, "Draft title");
   assert.equal(ui.$('[data-field="description"]').value, summary);
@@ -1054,7 +1054,7 @@ test("a hand-edited draft is saved as manual text and still checks for concurren
   const [item, ...rest] = ui.store.leafMoorItems;
   await ui.set({ leafMoorItems: [{ ...item, description: "Summary saved elsewhere" }, ...rest] });
   ui.click(".lod-ok");
-  await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /saved page changed/));
+  await eventually(() => assert.match(ui.$(".lod-writing-status").textContent, /updated elsewhere/));
   const request = ui.messages.find(({ type }) => type === "AI_WRITE_ADOPT");
   assert.equal(request.expected.description, "Saved summary");
   assert.deepEqual(request.fields, []);
@@ -1110,11 +1110,11 @@ test("review history distinguishes writing updates, skips with reasons, and rout
   ui.click(".project-nav[data-project='unfiled']");
   await eventually(() => assert.equal(ui.$("#openAIReview").hidden, false));
   ui.click("#openAIReview");
-  await eventually(() => assert.match(ui.$("[data-ai-job='combined']")?.textContent || "", /Updated the title or summary/));
+  await eventually(() => assert.match(ui.$("[data-ai-job='combined']")?.textContent || "", /Updated title or summary/));
   assert.equal(ui.$("[data-ai-job='written']"), null);
   ui.click("#aiReviewHistory");
-  assert.match(ui.$("[data-ai-job='written']").textContent, /Text updated/);
-  assert.match(ui.$("[data-ai-job='skipped']").textContent, /Text unchanged.*isn’t enough page content/);
+  assert.match(ui.$("[data-ai-job='written']").textContent, /Copy updated/);
+  assert.match(ui.$("[data-ai-job='skipped']").textContent, /No changes.*Not enough page content/);
 });
 
 test("one organizer previews each mode, ignores stale replies and submits only the confirmed scope", async t => {
@@ -1200,7 +1200,7 @@ test("review preserves alternative targets, previews groups, and reports bulk an
   ui.click("#openAIReview");
   await eventually(() => assert.equal(ui.$("[data-ai-job='j1'] .ai-reason")?.textContent, jobs[0].reason));
   assert.equal(ui.$("[data-ai-job='j1'] img"), null);
-  assert.match(ui.$("[data-ai-job='j1']").textContent, /Based on page text/);
+  assert.match(ui.$("[data-ai-job='j1']").textContent, /From page text/);
   const select = ui.$("[data-ai-job='j1'] select");
   select.value = "design";
   select.dispatchEvent(new ui.window.Event("change"));
@@ -1226,15 +1226,15 @@ test("review preserves alternative targets, previews groups, and reports bulk an
   assert.equal(ui.$("[data-ai-job='j1'] select").value, "design");
   ui.click("#aiPreviewMoves");
   ui.click("[data-ai-focus='aiConfirmMoves']");
-  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /Moved 1, skipped 0, conflicts 1/));
+  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /Moved 1, skipped 0, 1 conflicts/));
   assert.deepEqual(ui.messages.find(({ type }) => type === "AI_APPLY_BULK").selections, [
     { jobId: "j1", projectId: "design" }, { jobId: "j2", projectId: "docs" }
   ]);
   ui.click("#aiReviewHistory");
   assert.match(ui.$("#aiReviewContent").textContent, /Newest first.*Undo/);
-  assert.match(ui.$("[data-ai-job='moved']").textContent, /Automatic sorting/);
+  assert.match(ui.$("[data-ai-job='moved']").textContent, /Automatic/);
   ui.click("[data-ai-focus='moved-aiUndo']");
-  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /changed\. No move was made/));
+  await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /nothing was moved/));
 });
 
 test("review labels destinations with their current group and submits project IDs", t => {
@@ -1304,7 +1304,7 @@ test("retained history and guarded undo stay accessible when sorting is disabled
   ui.click("#aiReviewHistory");
   assert.equal(ui.$("#aiSelectPages").hidden, true);
   assert.equal(ui.$("[data-ai-focus='no-projects-aiRetry']"), null);
-  assert.match(ui.$("[data-ai-job='no-projects']").textContent, /No projects participate/);
+  assert.match(ui.$("[data-ai-job='no-projects']").textContent, /No projects are enabled/);
   ui.click("[data-ai-focus='done-aiUndo']");
   await eventually(() => assert.match(ui.$("#aiReviewStatus").textContent, /Move undone/));
 });
@@ -1402,10 +1402,10 @@ test("review can stop an open batch before it schedules its next chunk", async (
   ui.click(".project-nav[data-project='unfiled']");
   await eventually(() => assert.equal(ui.$("#openAIReview").hidden, false));
   ui.click("#openAIReview");
-  await eventually(() => assert.match(ui.$(".ai-batch")?.textContent || "", /Processed 0 of about 6/));
+  await eventually(() => assert.match(ui.$(".ai-batch")?.textContent || "", /Done 0 of ~6/));
   ui.click("[data-ai-focus='batch-cancel']");
   await eventually(() => assert.equal(ui.$("[data-ai-focus='batch-cancel']"), null));
-  assert.match(ui.$("#aiReviewStatus").textContent, /Unsent work canceled/);
+  assert.match(ui.$("#aiReviewStatus").textContent, /Canceled unsent tasks/);
 });
 
 test("project edit validates optional keywords and saves the opt-out without a note", async (t) => {
@@ -1496,8 +1496,8 @@ test("one record shows separate writing and project outcomes, actual sources and
   ui.click("#openAIReview");
   await eventually(() => assert.ok(ui.$('[data-ai-job="joint"]')));
   const row = ui.$('[data-ai-job="joint"]');
-  assert.match(row.textContent, /Some text updated.*Review|Some text updated.*Suggested/i);
-  assert.match(row.textContent, /Add page text to generate a summary/);
+  assert.match(row.textContent, /Updated part of the copy.*To review|Updated part of the copy.*Review/i);
+  assert.match(row.textContent, /Add some page text to draft a summary/);
   assert.match(row.textContent, /Page text.*2 images.*Partial captions/);
   assert.ok(row.querySelector('[data-ai-focus="joint-aiApply"]'));
   assert.ok(row.querySelector('[data-ai-focus="joint-edit"]'));
@@ -1533,7 +1533,7 @@ test("side panel shows unfiled partial results and retires the classification pr
     classificationStatus: "no_match", needsAttention: true }];
   const ui = boot(t, "sidepanel", { jobs });
   await eventually(() => assert.ok(ui.$('[data-ai-focus="combined-manual-move"]')));
-  assert.match(ui.$("#aiCurrentReviewContent").textContent, /Updated the title or summary.*No matching project/);
+  assert.match(ui.$("#aiCurrentReviewContent").textContent, /Updated title or summary.*No matching project/);
   jobs[0] = { ...jobs[0], classificationStatus: "manual", needsAttention: false };
   await ui.set({ leafMoorAIJobs: [...jobs], leafMoorItems: ui.store.leafMoorItems.map(item =>
     item.id === "a" ? { ...item, projectId: "docs" } : item) });

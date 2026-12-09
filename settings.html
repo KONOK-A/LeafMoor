@@ -21,7 +21,7 @@
       <a class="settings-brand" id="settingsHome" href="library.html" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LeafMoor 首页" title="回到 LeafMoor 首页"><img class="logo" src="icon128.png" width="40" height="40" alt="" /><span class="brand-name">LeafMoor</span></a>
       <a class="settings-back" id="back" href="library.html">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12H4.5m0 0 5.75-5.75M4.5 12l5.75 5.75"/></svg>
-        <span data-i18n="back">返回 LeafMoor</span>
+        <span data-i18n="back">返回收藏库</span>
       </a>
     </header>
 
@@ -29,19 +29,19 @@
       <main class="settings-main">
         <div class="settings-title">
           <h1 data-i18n="settings">设置</h1>
-          <p data-i18n="titleSettings">外观、快捷键、数据与启动方式</p>
+          <p data-i18n="titleSettings">外观、收藏方式、快捷键与数据管理</p>
         </div>
         <section class="settings-group">
           <h2 data-i18n="appearance">外观</h2>
           <div class="setting-row">
-            <div class="setting-label"><strong id="languageLabel" data-i18n="language">语言</strong><span data-i18n="languageHint">选择 LeafMoor 的界面语言</span></div>
+            <div class="setting-label"><strong id="languageLabel" data-i18n="language">语言</strong><span data-i18n="languageHint">切换 LeafMoor 的界面语言</span></div>
             <div class="segmented" data-setting="language" role="group" aria-labelledby="languageLabel">
               <button type="button" data-value="zh-CN" data-i18n="chinese">中文</button>
               <button type="button" data-value="en" data-i18n="english">English</button>
             </div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong id="themeLabel" data-i18n="theme">主题</strong><span data-i18n="themeHint">选择「跟随系统」时，外观会随设备自动切换</span></div>
+            <div class="setting-label"><strong id="themeLabel" data-i18n="theme">主题</strong><span data-i18n="themeHint">选「跟随系统」时会随设备外观自动切换。</span></div>
             <div class="segmented" data-setting="theme" role="group" aria-labelledby="themeLabel">
               <button type="button" data-value="light">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
@@ -62,42 +62,42 @@
         <section class="settings-group">
           <h2 data-i18n="guideSettingsTitle">新手引导</h2>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="guideReplayTitle">重新查看新手引导</strong><span data-i18n="guideReplayHint">重看收藏、项目整理和 AI 拟写示例。</span></div>
+            <div class="setting-label"><strong data-i18n="guideReplayTitle">重看新手引导</strong><span data-i18n="guideReplayHint">快速回顾收藏、项目整理和 AI 拟写用法。</span></div>
             <button id="replayOnboarding" class="setting-action" type="button" data-i18n="guideReplayButton">打开引导</button>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="guideTips">情境提示</strong><span id="guideTipsHint" data-i18n="guideTipsHint">首次使用相关功能时给出简短提示。关闭后不再显示。</span></div>
+            <div class="setting-label"><strong data-i18n="guideTips">情境提示</strong><span id="guideTipsHint" data-i18n="guideTipsHint">首次用到某项功能时给一句简短提示，关闭后不再弹出。</span></div>
             <label class="switch"><input type="checkbox" data-setting="contextualTips" data-i18n-aria-label="guideTips" aria-label="情境提示" aria-describedby="guideTipsHint" /><span class="slider"></span></label>
           </div>
         </section>
 
         <section class="settings-group">
-          <h2 data-i18n="collection">添加与整理</h2>
+          <h2 data-i18n="collection">收藏与整理</h2>
           <div class="setting-row">
-            <div class="setting-label"><label for="defaultSort" data-i18n="defaultSort">默认排序</label><span data-i18n="defaultSortHint">打开 LeafMoor 时的默认排列方式</span></div>
+            <div class="setting-label"><label for="defaultSort" data-i18n="defaultSort">默认排序</label><span data-i18n="defaultSortHint">打开收藏库时的默认排列方式</span></div>
             <select id="defaultSort" class="setting-select" data-setting="defaultSort">
               <option value="newest" data-i18n="sortNewest">最近添加</option>
               <option value="oldest" data-i18n="sortOldest">最早添加</option>
               <option value="source" data-i18n="sortSource">按来源</option>
-              <option value="custom" data-i18n="sortCustomDragged">自定义顺序（拖拽卡片排的）</option>
+              <option value="custom" data-i18n="sortCustomDragged">自定义顺序（拖拽排列）</option>
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong id="askSingleLabel" data-i18n="askSingle">添加当前网页前，先选项目</strong><span id="askSingleHint" data-i18n="askSingleHint">默认关闭；打开后，按快捷键或右键添加当前网页时会先弹窗选择项目</span></div>
+            <div class="setting-label"><strong id="askSingleLabel" data-i18n="askSingle">收藏单页前先选项目</strong><span id="askSingleHint" data-i18n="askSingleHint">默认关闭。开启后，用快捷键或右键收藏当前页时会先弹窗选项目。</span></div>
             <label class="switch"><input type="checkbox" data-setting="askFolderOnSingle" aria-labelledby="askSingleLabel" aria-describedby="askSingleHint" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong id="askBatchLabel" data-i18n="askBatch">添加所有标签前，先选项目</strong><span id="askBatchHint" data-i18n="askBatchHint">按快捷键添加整窗标签时先弹窗让你挑项目；关掉后直接用上次用过的项目</span></div>
+            <div class="setting-label"><strong id="askBatchLabel" data-i18n="askBatch">收藏整窗标签前先选项目</strong><span id="askBatchHint" data-i18n="askBatchHint">收藏整窗标签时先弹窗选项目；关闭后直接放进上次用的项目。</span></div>
             <label class="switch"><input type="checkbox" data-setting="askFolderOnBatch" aria-labelledby="askBatchLabel" aria-describedby="askBatchHint" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="autoClean">已读网页自动清除</strong><span id="autoCleanHint" data-i18n="autoCleanHint">默认关闭。开启后会清除已读时间超过设定天数的网页。</span></div>
-            <label class="switch"><input type="checkbox" data-setting="autoCleanEnabled" data-i18n-aria-label="autoClean" aria-label="已读网页自动清除" aria-describedby="autoCleanHint" /><span class="slider"></span></label>
+            <div class="setting-label"><strong data-i18n="autoClean">自动清理已读网页</strong><span id="autoCleanHint" data-i18n="autoCleanHint">默认关闭。开启后，标为已读超过设定天数的网页会自动清除。</span></div>
+            <label class="switch"><input type="checkbox" data-setting="autoCleanEnabled" data-i18n-aria-label="autoClean" aria-label="自动清理已读网页" aria-describedby="autoCleanHint" /><span class="slider"></span></label>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="autoCleanDaysLabel">已读网页自动清除天数</strong><span data-i18n="autoCleanDaysHint">从标为已读当天起算，默认 30 天，可设为 30–180 天。</span></div>
+            <div class="setting-label"><strong data-i18n="autoCleanDaysLabel">已读保留天数</strong><span data-i18n="autoCleanDaysHint">从标为已读那天算起，默认 30 天，可在 30–180 天间设置。</span></div>
             <div class="setting-days">
-              <input class="setting-number" type="number" min="30" max="180" step="1" data-setting="autoCleanDays" data-i18n-aria-label="autoCleanDaysLabel" aria-label="已读网页自动清除天数" />
+              <input class="setting-number" type="number" min="30" max="180" step="1" data-setting="autoCleanDays" data-i18n-aria-label="autoCleanDaysLabel" aria-label="已读保留天数" />
               <span data-i18n="unitDays">天</span>
             </div>
           </div>
@@ -108,62 +108,60 @@
           <div class="setting-row">
             <div class="setting-label">
               <strong data-ai-copy="entryLabel">标题、摘要与分类</strong>
-              <span id="aiSettingsSummary" aria-live="polite">读取中…</span>
+              <span id="aiSettingsSummary" aria-live="polite">加载中…</span>
             </div>
             <a id="openAiSettings" class="setting-action" href="ai-settings.html">
               <span data-ai-copy="openSettings">打开 AI 设置</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h15m0 0-5.75-5.75M19.5 12l-5.75 5.75"/></svg>
             </a>
           </div>
-          <p class="setting-note" data-ai-copy="writingDisclosure">正文可来自打开的网页、已保存的 GitHub 或 X 原文、公开页面。可在网站规则中排除域名。</p>
+          <p class="setting-note" data-ai-copy="writingDisclosure">AI 可读取已打开的网页、本地保存的 GitHub / X 原文或公开页面；不想发送的网站可在网站规则中排除。</p>
         </section>
 
         <section class="settings-group">
           <h2 data-i18n="shortcuts">快捷键</h2>
-          <p class="setting-note" data-i18n="shortcutsNote">这些是全局快捷键，用于在任意网页上添加或翻译。Chrome 不允许扩展在内部修改快捷键，请在 Chrome 的快捷键页面设置。</p>
+          <p class="setting-note" data-i18n="shortcutsNote">这些全局快捷键可在任意网页使用。受浏览器限制，需到扩展快捷键页修改。</p>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="cmdSavePage">添加当前网页</strong><span id="cmdSave" data-i18n="loading">读取中…</span></div>
+            <div class="setting-label"><strong data-i18n="cmdSavePage">收藏当前网页</strong><span id="cmdSave" data-i18n="loading">加载中…</span></div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="cmdTranslatePage">翻译当前网页</strong><span id="cmdTranslate" data-i18n="loading">读取中…</span></div>
+            <div class="setting-label"><strong data-i18n="cmdTranslatePage">翻译当前网页</strong><span id="cmdTranslate" data-i18n="loading">加载中…</span></div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="cmdSaveAllTabs">添加当前窗口所有标签</strong><span id="cmdSaveAll" data-i18n="loading">读取中…</span></div>
+            <div class="setting-label"><strong data-i18n="cmdSaveAllTabs">收藏本窗口所有标签</strong><span id="cmdSaveAll" data-i18n="loading">加载中…</span></div>
           </div>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="inLibrary">在 LeafMoor 内</strong><span data-i18n="searchFocusHint">按 ⌘ / Ctrl + K 聚焦搜索框</span></div>
+            <div class="setting-label"><strong data-i18n="inLibrary">收藏库内</strong><span data-i18n="searchFocusHint">按 ⌘ / Ctrl + K 快速搜索</span></div>
           </div>
           <div class="setting-row">
-            <button id="openShortcuts" class="setting-action" type="button" data-i18n="manageShortcuts">在 Chrome 中管理快捷键</button>
+            <button id="openShortcuts" class="setting-action" type="button" data-i18n="manageShortcuts">打开浏览器快捷键设置</button>
           </div>
-          <!-- 自检信息平时折叠：只在排查快捷键问题时才展开，首页不再堆一排「读取中…」 -->
+          <!-- 自检信息平时折叠：只在排查快捷键问题时才展开，首页不再堆一排「加载中…」 -->
           <details class="settings-diagnostics">
-            <summary data-i18n="diagSummary">自检信息（快捷键没反应时再展开排查）</summary>
+            <summary data-i18n="diagSummary">排查信息（快捷键失灵时再展开）</summary>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="lastShortcut">最近一次快捷键触发</strong><span id="diagShortcut" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="lastShortcut">上次快捷键触发</strong><span id="diagShortcut" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="lastSaveAll">最近一次「添加所有标签」</strong><span id="diagRun" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="lastSaveAll">上次「收藏所有标签」</strong><span id="diagRun" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="lastStage">最近一次执行进度</strong><span id="diagStage" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="lastStage">上次执行进度</strong><span id="diagStage" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="lastCoverSource">最近一次抓取来源</strong><span id="diagCover" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="lastCoverSource">上次抓取来源</strong><span id="diagCover" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="panelSpeedLabel">侧栏打开耗时</strong><span id="diagPanelSpeed" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="panelSpeedLabel">侧栏打开耗时</strong><span id="diagPanelSpeed" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row">
-              <div class="setting-label"><strong data-i18n="panelLocateLabel">侧栏「滚到正在读」</strong><span id="diagLocate" data-i18n="loading">读取中…</span></div>
+              <div class="setting-label"><strong data-i18n="panelLocateLabel">侧栏定位到「正在读」</strong><span id="diagLocate" data-i18n="loading">加载中…</span></div>
             </div>
             <div class="setting-row" id="diagErrorRow" hidden>
-              <div class="setting-label"><strong data-i18n="lastErrorLabel">最近一次错误</strong><span id="diagError"></span></div>
+              <div class="setting-label"><strong data-i18n="lastErrorLabel">上次错误</strong><span id="diagError"></span></div>
             </div>
             <p class="setting-note" id="diagHint" data-i18n="diagHint">
-              自检方法：让这个设置页保持打开，切到任意网页按下快捷键，上面「最近一次快捷键触发」会立刻变成「刚刚」。
-              如果按了之后仍是「还没触发过」，说明这个按键被 macOS 或其他软件抢先拦截了（快捷键没能到达扩展），
-              去上面的快捷键页面换一个组合键即可。右键点击网页也能找到「添加本窗口所有标签页」，不受快捷键影响。
+              排查方法：保持本页打开，切到任意网页按快捷键，上方「上次快捷键触发」会立刻变成「刚刚」。如果仍是「还没触发过」，说明按键被系统或其他软件占用了，去上方快捷键页换一个组合键即可。网页右键菜单里的「收藏本窗口所有标签页」不受快捷键影响。
             </p>
           </details>
         </section>
@@ -171,15 +169,15 @@
         <section class="settings-group">
           <h2 data-i18n="data">数据</h2>
           <div class="setting-row">
-            <div class="setting-label"><strong data-i18n="backupRestore">备份与恢复</strong><span data-i18n="backupHint">把收藏数据导出成文件，或在另一台设备导入</span></div>
+            <div class="setting-label"><strong data-i18n="backupRestore">备份与恢复</strong><span data-i18n="backupHint">导出或导入 JSON 备份，包含网页、标签包、项目与分组</span></div>
             <div class="data-actions">
-              <button id="exportBtn" class="setting-action" type="button" data-i18n="export">导出收藏</button>
-              <button id="importBtn" class="setting-action" type="button" data-i18n="import">导入收藏</button>
+              <button id="exportBtn" class="setting-action" type="button" data-i18n="export">导出备份</button>
+              <button id="importBtn" class="setting-action" type="button" data-i18n="import">导入备份</button>
               <input id="importFile" type="file" accept="application/json,.json" hidden />
             </div>
           </div>
           <div class="setting-row danger-row">
-            <div class="setting-label"><strong data-i18n="wipe">清空所有收藏</strong><span data-i18n="wipeHint">删除全部收藏数据，且无法撤销</span></div>
+            <div class="setting-label"><strong data-i18n="wipe">清空全部收藏</strong><span data-i18n="wipeHint">删除全部收藏内容，操作无法撤销</span></div>
             <button id="wipeBtn" class="setting-action danger" type="button" data-i18n="wipeAction">清空</button>
           </div>
         </section>

@@ -314,7 +314,7 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.equal(model.requests.length, 0);
   const connect = ai.locator("#aiProfileForm button[type=submit]");
   await connect.waitFor();
-  assert.match(await connect.innerText(), /connect and enable|连接并启用/i);
+  assert.match(await connect.innerText(), /connect & enable|连接并启用/i);
   const template = ai.locator("#aiProviderTemplate");
   assert.equal(await template.inputValue(), "deepseek");
   await template.selectOption("");
@@ -396,7 +396,7 @@ async function smoke({ context, worker, id }, articles, model) {
   assert.equal((await item("combined")).title, newerTitle);
   await library.locator(".lod-ok").click();
   await eventually("stale restore feedback", async () =>
-    /reopen|重新打开/i.test(await library.locator(".lod-writing-status").innerText()));
+    /reopen|重开/i.test(await library.locator(".lod-writing-status").innerText()));
   assert.equal((await item("combined")).title, newerTitle);
   await library.locator(".lod-cancel").click();
   await edit(combined.id);
@@ -487,7 +487,7 @@ async function smoke({ context, worker, id }, articles, model) {
     if (key === "sparsePrivate") {
       await writingAction("preview").click();
       await eventually("insufficient input is identified before any model call", async () =>
-        /no model request|未向模型发送请求/i.test(await status.innerText()));
+        /nothing was sent|没发请求/i.test(await status.innerText()));
       assert.equal(attempts().length, 1);
       assert.equal(seen(key).length, 0);
       const excerptDetails = library.locator("details.lod-writing-consent");
@@ -553,7 +553,7 @@ async function smoke({ context, worker, id }, articles, model) {
   const manualBatch = await openWindowPicker(manualBatchPage);
   await manualBatch.locator(".lon-folder").filter({ hasText: manualProject }).click();
   await manualBatch.locator(".lon-writing").click();
-  assert.match(await manualBatch.locator("#ai-batch-details").innerText(), /up to 1 request\b.*skip 1 duplicate/is);
+  assert.match(await manualBatch.locator("#ai-batch-details").innerText(), /up to 1 request\b.*skipping 1 duplicate/is);
   assert.equal(seen("batchManual").length, 0);
   await manualBatch.locator("#ai-batch-accept").click();
   await waitJob("batchManual", ({ status }) => status === "written");
@@ -641,7 +641,7 @@ async function smokeCombinedRetry({ open, origin, configureAI, saveFixture, item
   await find("#aiReviewPending").click();
   await find(`[data-ai-focus="${written.batchId}-retry"]`).click();
   await find(".ai-bulk-budget").waitFor();
-  assert.match(await find(".ai-bulk-budget").innerText(), /up to 1 model request|最多调用模型\s*1\s*次/i);
+  assert.match(await find(".ai-bulk-budget").innerText(), /up to 1 model request|最多请求模型\s*1\s*次/i);
   assert.equal(seen("smartRetry").length, 1);
   await find(".lod-ok").click();
   await waitJob("smartRetry", job => job.status === "applied");
@@ -796,7 +796,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   const cardOverride = await openOverride();
   await cardOverride.check();
   assert.equal(seen("quickPanel").length, singleBefore);
-  await panel.locator(".ai-quick-menu").getByRole("button", { name: /Draft title and summary only|仅拟写标题和摘要/ }).click();
+  await panel.locator(".ai-quick-menu").getByRole("button", { name: /Draft title & summary only|只拟写标题和摘要/ }).click();
   await waitFields("quickPanel", draft("quickPanel"));
   assert.equal(await editor(panel).isVisible(), false);
   assert.equal(seen("quickPanel").length, singleBefore + 1);
@@ -941,7 +941,7 @@ async function smokeQuickWriting({ open, origin, panel, articles, model, saveFix
   assert.equal(await includeHandwritten.isChecked(), false);
   assert.equal(await confirmation.locator(".lod-ok").isDisabled(), true);
   await includeHandwritten.check();
-  assert.match(await confirmation.locator(".ai-bulk-budget").innerText(), /up to 2 model requests|最多调用模型\s*2\s*次/i);
+  assert.match(await confirmation.locator(".ai-bulk-budget").innerText(), /up to 2 model requests|最多请求模型\s*2\s*次/i);
   assert.equal(model.requests.length, batchBefore);
   const laterTitle = "A handwritten title saved during the request";
   const laterSummary = "A handwritten summary saved after the result appeared.";
@@ -1134,7 +1134,7 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   await edit((await saved("xWindow")).id);
   await writingAction("preview").click();
   await eventually("unauthorized local X snapshot is not sent", async () =>
-    /no model request|未请求模型/i.test(await library.locator(".lod-writing > .lod-writing-status").innerText()));
+    /nothing was sent|没发请求/i.test(await library.locator(".lod-writing > .lod-writing-status").innerText()));
   assert.equal(count(), baseline);
   await closeEditor();
   await ai.evaluate(() => new Promise((resolve, reject) => {
@@ -1197,7 +1197,7 @@ async function smokeXPosts({ context, open, library, ai, model, configureAI, cur
   await library.locator("#bulkAIWrite").click();
   const confirmation = library.locator(".lod-root");
   await eventually("a single batch confirmation lists three posts", async () =>
-    await confirmation.isVisible() && /up to 3 model requests|最多调用模型\s*3\s*次/i.test(await confirmation.locator(".ai-bulk-budget").innerText()));
+    await confirmation.isVisible() && /up to 3 model requests|最多请求模型\s*3\s*次/i.test(await confirmation.locator(".ai-bulk-budget").innerText()));
   assert.equal(count(), beforeBatch);
   assert.equal((await item("xAutoHistory")).xPost, undefined);
   await confirmation.locator(".lod-ok").click();

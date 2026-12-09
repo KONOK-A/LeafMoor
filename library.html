@@ -29,7 +29,7 @@
       <div class="workspace">
         <div class="library-rail">
           <header class="library-tools">
-            <a class="brand" id="homeBrand" href="#" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LeafMoor 首页" title="回到首页"><img class="brand-icon" src="icon128.png" width="40" height="40" alt="" />LeafMoor</a>
+            <a class="brand" id="homeBrand" href="#" data-i18n-aria-label="home" data-i18n-title="home" aria-label="LeafMoor 首页" title="LeafMoor 首页"><img class="brand-icon" src="icon128.png" width="40" height="40" alt="" />LeafMoor</a>
             <label class="search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15.5 15.5 21 21"/></svg>
               <input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="搜索收藏" autocomplete="off" />
@@ -48,7 +48,7 @@
               </span>
               <span class="inbox-body">
                 <strong class="inbox-title" data-i18n="inbox">等待整理</strong>
-                <small class="inbox-hint" data-i18n="noInbox">还没有要整理的</small>
+                <small class="inbox-hint" data-i18n="noInbox">暂时清空了</small>
               </span>
               <span class="inbox-count" id="unfiledCount">0</span>
             </button>
@@ -75,7 +75,7 @@
                     <path class="unfold-all" d="m6 9 6-5 6 5M6 15l6 5 6-5"/>
                   </svg>
                 </button>
-                <button id="findProject" type="button" aria-expanded="false" aria-controls="projectSearchBar" data-i18n-title="groupFind" data-i18n-aria-label="groupFind" title="查找项目或分组" aria-label="查找项目或分组">
+                <button id="findProject" type="button" aria-expanded="false" aria-controls="projectSearchBar" data-i18n-title="groupFind" data-i18n-aria-label="groupFind" title="搜索项目或分组" aria-label="搜索项目或分组">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
                 </button>
                 <button id="newGroup" type="button" data-i18n-title="newGroup" data-i18n-aria-label="newGroup" title="新建分组" aria-label="新建分组">
@@ -84,8 +84,8 @@
               </div>
               <div id="projectSearchBar" class="project-tools project-search" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
-                <input id="projectSearch" type="search" autocomplete="off" aria-controls="projectList" data-i18n-placeholder="groupFind" data-i18n-aria-label="groupFind" placeholder="查找项目或分组" aria-label="查找项目或分组" />
-                <button id="closeProjectSearch" type="button" data-i18n-title="groupFindClose" data-i18n-aria-label="groupFindClose" title="关闭项目搜索" aria-label="关闭项目搜索">
+                <input id="projectSearch" type="search" autocomplete="off" aria-controls="projectList" data-i18n-placeholder="groupFind" data-i18n-aria-label="groupFind" placeholder="搜索项目或分组" aria-label="搜索项目或分组" />
+                <button id="closeProjectSearch" type="button" data-i18n-title="groupFindClose" data-i18n-aria-label="groupFindClose" title="关闭搜索" aria-label="关闭搜索">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
                 </button>
               </div>
@@ -125,7 +125,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
               </button>
               <button type="button" class="reading-details" aria-haspopup="dialog">
-                <span data-i18n="viewReadingDetails">查看详情</span>
+                <span data-i18n="viewReadingDetails">看详情</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg>
               </button>
               <button type="button" class="reading-more" aria-expanded="false" aria-haspopup="menu" data-i18n-aria-label="moreActions" data-i18n-title="moreActions">
@@ -135,7 +135,7 @@
           </section>
           <header class="collection-heading">
             <h1 id="collectionTitle" tabindex="-1"></h1>
-            <p id="countText">正在读取你的网页…</p>
+            <p id="countText">正在读取收藏…</p>
             <button id="restoreReading" type="button" data-i18n="expandReading" hidden>展开正在读</button>
           </header>
           <section class="collection-bar">
@@ -175,22 +175,22 @@
           <section id="emptyState" class="empty" hidden>
             <img class="empty-icon" src="icon128.png" alt="" />
             <h2 data-i18n="quiet">这里还很安静</h2>
-            <p data-i18n="quietHint">打开一个有价值的网页，点击浏览器工具栏中的 LeafMoor 图标即可添加。</p>
+            <p data-i18n="quietHint">逛到好网页时，点浏览器工具栏的 LeafMoor 图标就能收进来。</p>
           </section>
           <div id="bulkBar" class="bulk-bar" inert>
             <div id="bulkContextTip" class="context-tip-slot" hidden></div>
             <span id="bulkCount" class="bulk-count" data-i18n="selectCount">已选 0 篇</span>
             <div class="bulk-actions">
               <button id="bulkSelectAll" type="button" data-i18n="selectAll">全选</button>
-              <button id="bulkRead" type="button" data-i18n="markDone">标完成</button>
-              <button id="bulkUnread" type="button" data-i18n="markUnread">标未读</button>
+              <button id="bulkRead" type="button" data-i18n="markDone">标为已读</button>
+              <button id="bulkUnread" type="button" data-i18n="markUnread">标为未读</button>
               <button id="bulkOpenWindow" type="button" data-i18n="openInNewWindow">在新窗口打开</button>
               <button id="bulkRestorePacks" type="button" data-i18n="bulkRestoreTabPacks" hidden>恢复所选标签包</button>
               <button id="bulkAIWrite" type="button" data-i18n="aiReview" aria-haspopup="dialog" hidden>AI 整理</button>
-              <button id="bulkRefresh" type="button" data-i18n="refreshBookmarks" aria-haspopup="dialog" hidden>刷新收藏信息</button>
+              <button id="bulkRefresh" type="button" data-i18n="refreshBookmarks" aria-haspopup="dialog" hidden>刷新网页资料</button>
               <button id="bulkFillXPost" type="button" data-i18n="xPostFill" data-i18n-title="xPostFillHelp" hidden>补全 X 原文</button>
-              <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移动到项目" aria-haspopup="dialog">
-                <span data-i18n="moveTo">移动到…</span>
+              <button id="bulkProject" class="bulk-project" type="button" data-i18n-aria-label="moveTo" aria-label="移到项目" aria-haspopup="dialog">
+                <span data-i18n="moveTo">移到…</span>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
               </button>
               <button id="bulkDelete" type="button" class="danger" data-i18n="delete">删除</button>
@@ -244,7 +244,7 @@
     <template id="boardTemplate">
       <article class="board-card">
         <div class="board-cover" data-count="0"></div>
-        <button class="board-edit" type="button" data-i18n-title="editProjectAria" data-i18n-aria-label="editProjectAria" title="编辑类目简介" aria-label="编辑类目简介">
+        <button class="board-edit" type="button" data-i18n-title="editProjectAria" data-i18n-aria-label="editProjectAria" title="编辑项目简介" aria-label="编辑项目简介">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15.8 12.4-12.4a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L8.2 20 3 21zM14.6 5.2l4.2 4.2M4 15.8 8.2 20"/></svg>
         </button>
         <div class="board-body">
@@ -302,13 +302,13 @@
         <div class="ai-record-tabs">
           <button id="aiReviewRunning" class="ai-button" type="button" data-i18n="aiActivityRunning" aria-pressed="false">进行中</button>
           <button id="aiReviewPending" class="ai-button" type="button" data-i18n="aiReviewPending" aria-pressed="false">待处理</button>
-          <button id="aiReviewHistory" class="ai-button" type="button" data-i18n="aiActivityPast" aria-pressed="false">历史记录</button>
+          <button id="aiReviewHistory" class="ai-button" type="button" data-i18n="aiActivityPast" aria-pressed="false">历史</button>
         </div>
         <div class="ai-actions">
           <button id="aiAllRecords" class="ai-button" type="button" data-i18n="aiRecordsAll" hidden>全部记录</button>
-          <button id="aiPreviewMoves" class="ai-button" type="button" data-i18n="aiPreviewMoves" hidden>预览批量应用</button>
-          <button id="aiSelectPages" class="ai-button" type="button" data-i18n="aiSelectPages" hidden>选择待整理网页</button>
-          <button id="aiReviewSettings" class="ai-button" type="button" data-i18n="aiActivitySettings" hidden>配置 AI</button>
+          <button id="aiPreviewMoves" class="ai-button" type="button" data-i18n="aiPreviewMoves" hidden>预览批量移动</button>
+          <button id="aiSelectPages" class="ai-button" type="button" data-i18n="aiSelectPages" hidden>挑选待整理网页</button>
+          <button id="aiReviewSettings" class="ai-button" type="button" data-i18n="aiActivitySettings" hidden>去配置 AI</button>
         </div>
         <p id="aiReviewStatus" class="ai-review-status" role="status"></p>
       </div>

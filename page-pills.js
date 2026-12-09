@@ -5,8 +5,8 @@
     if (stored.leafMoorTipSaved || settings?.contextualTips === false ||
         (stored[COLLECTION_GENERATION_KEY] ?? 0) !== generation) return;
     return settings?.language === "en"
-      ? { text: "Click the LeafMoor icon in your browser toolbar to open the side panel.", dismiss: "Dismiss tip" }
-      : { text: "点击浏览器工具栏里的 LeafMoor 图标，即可打开侧栏查看收藏。", dismiss: "关闭提示" };
+      ? { text: "Click the LeafMoor icon in the toolbar to view your saves in the side panel.", dismiss: "Dismiss" }
+      : { text: "点浏览器工具栏里的 LeafMoor 图标，就能在侧栏查看收藏。", dismiss: "关闭" };
   }
 
   // Serialized by chrome.scripting. Keep it independent of the worker's scope.

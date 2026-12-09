@@ -47,7 +47,7 @@ async function exerciseSidebarProjects({ context, worker }, panel, site, languag
   assert.equal((await saved())[0].projectId, null);
   await row.locator(".open-item").click({ button: "right" });
   await panel.locator("#projectFilters").evaluate(el => el.dispatchEvent(new Event("scroll")));
-  await panel.getByRole("menuitem", { name: language === "en" ? "Move to…" : "移动到…" }).click();
+  await panel.getByRole("menuitem", { name: language === "en" ? "Move to…" : "移到…" }).click();
   await option("p1").waitFor();
   await panel.keyboard.press("Escape");
   assert.equal((await saved())[0].projectId, null, "cancel leaves the bookmark in Inbox");
@@ -218,7 +218,7 @@ async function exerciseReadingSpot(page, worker, items, language) {
   await page.locator("#bulkDone").click();
   assert.ok(await currentCard.isVisible());
   await spot.locator(".reading-more").click();
-  await page.getByRole("menuitem", { name: language === "en" ? "Collapse reading preview" : "收起正在读" }).click();
+  await page.getByRole("menuitem", { name: language === "en" ? "Hide reading card" : "收起正在读" }).click();
   assert.ok(await spot.isHidden() && await currentCard.isVisible());
   await page.locator("#restoreReading").click();
   assert.ok(await spot.isVisible() && await currentCard.isVisible());
@@ -445,7 +445,7 @@ async function exercise({ context, worker, id }, site, language, theme) {
   const rect = await dialog.boundingBox();
   assert.ok(Math.abs(rect.x + rect.width / 2 - 960) <= 12 && Math.abs(rect.y + rect.height / 2 - 410) <= 2);
   assert.equal(await dialog.locator(".detail-summary").textContent().then(s => s.trim()), items[0].description.trim());
-  assert.equal(await dialog.locator(".detail-label").innerText(), language === "en" ? "Overview" : "网页简介");
+  assert.equal(await dialog.locator(".detail-label").innerText(), language === "en" ? "Summary" : "网页简介");
   assert.ok(await dialog.locator(".detail-cover").isVisible());
   await page.setViewportSize({ width: 360, height: 600 });
   const fits = await dialog.evaluate(el => {

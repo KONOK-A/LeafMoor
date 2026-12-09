@@ -114,7 +114,7 @@ test("library treats tab packs as saved items and keeps page and pack bulk actio
   click(card().querySelector(".cover-link"), { ctrlKey: true });
   assert.equal($(".tab-pack-preview"), null);
   const previewButton = card().querySelector(".view-tab-pack");
-  assert.equal(previewButton.textContent, "View contents");
+  assert.equal(previewButton.textContent, "View tabs");
   click(previewButton);
   const preview = $(".tab-pack-preview[open]");
   assert.equal(preview.querySelector("h2").textContent, pack.title);
@@ -256,13 +256,13 @@ test("side panel restores, searches, renames, moves, and deletes a localized tab
   click($(".folder-menu-item"));
   await tick();
   assert.deepEqual(restoreCalls, [{ type: "RESTORE_TAB_PACK", id: "pack", windowId: 9 }]);
-  assert.equal($("#status").textContent, "已打开 1 个标签页 · 跳过 1 个 · 失败 1 个");
+  assert.equal($("#status").textContent, "已打开 1 个 · 跳过 1 个 · 失败 1 个");
   assert.notEqual(store.leafMoorCurrentItem, "pack");
   assert.deepEqual(openedTabs, []);
   setRestoreResult({ ok: false, error: "windowUnavailable" });
   click(card().querySelector(".restore-tab-pack"));
   await tick();
-  assert.match($("#status").textContent, /无法恢复标签包/);
+  assert.match($("#status").textContent, /标签包恢复失败/);
 
   click(card().querySelector(".edit"));
   await tick();

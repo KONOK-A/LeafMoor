@@ -316,7 +316,7 @@ async function smoke({ context, worker, id }, model) {
   await ai.locator("#aiProfileKey").fill(rejectedToken);
   await ai.locator("#aiProfileForm button[type=submit]").click();
   await eventually("failed connection leaves the working profile active", async () =>
-    /rejected authorization|拒绝授权/i.test(await ai.locator("#aiProfileNotice").innerText()));
+    /authorization failed|密钥验证失败/i.test(await ai.locator("#aiProfileNotice").innerText()));
   assert.deepEqual((await send(ai, "AI_CONFIG_GET")).config, tested.config);
   await ai.locator("#aiCancelEdit").click();
   // Exercise the existing classification-only preference on a connected profile.
@@ -377,7 +377,7 @@ async function smoke({ context, worker, id }, model) {
   const batch = await pendingBatch;
   const beforeConfirm = model.requests.length;
   await batch.locator(".lon-alternative").click();
-  assert.match(await batch.locator("#ai-batch-details").innerText(), /up to 1 request\b.*skip 2 duplicate/s);
+  assert.match(await batch.locator("#ai-batch-details").innerText(), /up to 1 request\b.*skipping 2 duplicate/s);
   assert.equal(model.requests.length, beforeConfirm);
   assert.equal(await item("batch"), undefined);
   await batch.locator("#ai-batch-cancel").click();
@@ -401,7 +401,7 @@ async function smoke({ context, worker, id }, model) {
   await library.locator("#bulkAIWrite").click();
   await library.locator('.ai-bulk-modes [value="classify"]').check();
   await eventually("classification-only budget", async () =>
-    /Write 0.*Sort 1.*Up to 1 model requests/s.test(await library.locator(".ai-bulk-budget").innerText()));
+    /Draft 0.*Sort 1.*Up to 1 model requests/s.test(await library.locator(".ai-bulk-budget").innerText()));
   assert.equal(model.forFixture("historic").length, 0);
   await library.locator(".lod-ok").click();
   const historicJob = await waitJob("historic", "suggested");
@@ -411,7 +411,7 @@ async function smoke({ context, worker, id }, model) {
   await library.locator("#aiReviewPending").click();
   await library.locator("#aiPreviewMoves").click();
   assert.match(await library.locator(".ai-move-preview").innerText(), /野鸟观察/);
-  await library.getByRole("button", { name: "Confirm moves", exact: true }).click();
+  await library.getByRole("button", { name: "Move pages", exact: true }).click();
   await waitJob("historic", "applied");
   assert.equal((await item("historic")).projectId, ids.birds);
   await library.locator("#aiReviewHistory").click();

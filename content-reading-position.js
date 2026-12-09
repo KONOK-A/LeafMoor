@@ -162,7 +162,7 @@
       </style>
       <div class="box" role="status">
         <img class="mark" src="${iconUrl}" alt="" />
-        <button class="resume" type="button">${en ? "Continue from last position" : "继续上次位置"}</button>
+        <button class="resume" type="button">${en ? "Pick up where you left off" : "回到上次阅读位置"}</button>
         <button class="close" type="button" aria-label="${en ? "Dismiss" : "关闭"}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9-9 9"/></svg></button>
       </div>`;
     shadow.querySelector(".resume").addEventListener("click", continueFromSavedPosition);

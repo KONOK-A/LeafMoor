@@ -267,7 +267,7 @@ const check = (label, ok, extra = "") => {
   check("通知全部发到按键那一刻的活动标签页", pills.every((p) => p.tabId === 1));
   const notices = pills.flatMap((p) => p.items.map((item) => item.text));
   check("旧收藏库的整窗收藏不重复提示侧栏", pills.every(({ items }) => items.every((item) => !item.guide)));
-  check("开始、结束和缺少元数据提示仅包含状态与计数", notices.length === 3 && notices[0].includes("12 个标签页") && notices[1].includes("新增 11 篇") && notices[1].includes("移动 1 篇") && notices[2].includes("3 篇"), notices.join(" | "));
+  check("开始、结束和缺少元数据提示仅包含状态与计数", notices.length === 3 && notices[0].includes("12 个标签页") && notices[1].includes("新收藏 11 篇") && notices[1].includes("移动 1 篇") && notices[2].includes("3 篇"), notices.join(" | "));
   check("网页通知不带项目名、其他标签页标题或网址", notices.every((notice) => !notice.includes("工作") && tabs.every((tab) => !notice.includes(tab.title) && !notice.includes(tab.url))), notices.join(" | "));
   check("收藏库新增 11 条、按标签页顺序排列", addedItems.length === 11 && items[0].title === "文章一", `最上面是「${items[0].title}」`);
   check("卡死的页面降级为新收藏（没有丢）", items.some((i) => i.title === "卡死页面"));
@@ -318,7 +318,7 @@ const check = (label, ok, extra = "") => {
   check("直接收藏、不再弹浮层、也不再开窗口", windowsCreated.length === createdBefore && direct.pending !== true, JSON.stringify(direct));
   check("仍然全部放进上次用过的项目", store.leafMoorItems.length === 12 && store.leafMoorItems.every((i) => i.projectId === FOLDER_ID), `${store.leafMoorItems.filter((i) => i.projectId === FOLDER_ID).length}/12`);
   const batchGuides = pills.slice(pillsBefore5).flatMap(({ items }) => items.filter((item) => item.guide));
-  check("首次整窗收藏只在成功总结上提示一次", batchGuides.length === 1 && /新增 12 篇/.test(batchGuides[0].text) &&
+  check("首次整窗收藏只在成功总结上提示一次", batchGuides.length === 1 && /新收藏 12 篇/.test(batchGuides[0].text) &&
     /工具栏.*侧栏/.test(batchGuides[0].guide.text) && store.leafMoorTipSaved === true);
 
   // ── 第 6 步：无选择器的批量重复收藏只能补元数据 ──
@@ -334,7 +334,7 @@ const check = (label, ok, extra = "") => {
   check("诊断里没有搬家", diag6.lastMoved === 0, `lastMoved=${diag6.lastMoved}`);
 
   const pills6 = pills.slice(pillsBefore6).map((p) => p.items[0]);
-  check("一次总结报告重复数量，避免逐篇通知", pills6.filter((p) => p.text.includes("12 篇已添加过")).length === 1);
+  check("一次总结报告重复数量，避免逐篇通知", pills6.filter((p) => p.text.includes("12 篇已收藏过")).length === 1);
 
   // 项目确认前失效时保留批次，确认后失效时保存剩余网页。
   console.log("\n── 第 7 步：项目失效时重选或保留确认后的收藏 ──");
@@ -360,7 +360,7 @@ const check = (label, ok, extra = "") => {
     store.leafMoorItems.find((item) => item.url === DUP_URL).projectId === "other-project");
   check("也不会再把它记成「上次用过的项目」", !store[LAST_PROJECT_KEY], JSON.stringify(store[LAST_PROJECT_KEY]));
   check("告知用户新收藏进入等待整理", pills.some(({ items }) =>
-    items.some(({ text }) => text.includes("原项目已不可用，11 篇新网页已保存到等待整理。"))));
+    items.some(({ text }) => text.includes("原项目不在了，已把 11 篇新网页存进「等待整理」。"))));
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);
   if (failures) process.exitCode = 1;

@@ -73,7 +73,7 @@ async function readFolderCovers(folders) {
   if (!response?.ok) {
     stopListening();
     document.documentElement.lang = response?.language || "zh-CN";
-    status.textContent = response?.error || "无法读取待收藏的网页，请重新发起收藏。";
+    status.textContent = response?.error || (response?.language === "en" ? "Couldn’t load the pages to save. Try starting again." : "读不到待收藏的网页，重新发起一次吧。");
     closeButton.textContent = response?.language === "en" ? "Close" : "关闭";
     closeButton.hidden = false;
     closeButton.addEventListener("click", close);
@@ -91,7 +91,7 @@ async function readFolderCovers(folders) {
     try { await send("CANCEL_BATCH_SAVE"); } finally { close(); }
   };
   const en = payload.language === "en";
-  const failure = en ? "Couldn’t confirm the save. Try again." : "没能确认收藏，请重试。";
+  const failure = en ? "Couldn’t save. Try again." : "收藏没成功，请重试。";
   let alternative;
   let writing;
   if (payload.ai) {
@@ -104,15 +104,15 @@ async function readFolderCovers(folders) {
     const title = document.querySelector("#ai-batch-title");
     const details = document.querySelector("#ai-batch-details");
     const organizeLabel = drafts
-      ? (en ? "AI write and classify each page" : "AI 逐页拟写并分类")
-      : (en ? "Organize each page with AI" : "AI 逐页整理");
-    const writeLabel = en ? "Add to project and write" : "添加到项目并写作";
+      ? (en ? "Draft & sort each page with AI" : "AI 逐页拟写并归类")
+      : (en ? "Sort each page with AI" : "AI 逐页整理");
+    const writeLabel = en ? "Save to project & draft" : "存到项目并拟写";
     let usage = en
-      ? `This will send up to ${maxRequests} request${maxRequests === 1 ? "" : "s"} to your configured AI service. AI will skip ${duplicateSkips} duplicate tab${duplicateSkips === 1 ? "" : "s"}.`
-      : `这次最多向你配置的 AI 服务发送 ${maxRequests} 次请求，跳过 ${duplicateSkips} 个重复标签页。`;
+      ? `Sends up to ${maxRequests} request${maxRequests === 1 ? "" : "s"} to your AI model, skipping ${duplicateSkips} duplicate tab${duplicateSkips === 1 ? "" : "s"}.`
+      : `最多发 ${maxRequests} 次模型请求，跳过 ${duplicateSkips} 个重复标签页。`;
     if (payload.ai.maxVision) usage += en
       ? ` Up to ${payload.ai.maxVision} pages may use images.`
-      : `最多 ${payload.ai.maxVision} 篇可能使用图片。`;
+      : `最多 ${payload.ai.maxVision} 篇会用到图片。`;
     let submit;
     let submitting = false;
     cancel.textContent = en ? "Cancel" : "取消";
@@ -154,29 +154,29 @@ async function readFolderCovers(folders) {
     const open = (destination, action = () => send("CONFIRM_BATCH_SAVE", { mode: "ai" })) => {
       submit = action;
       if (destination) {
-        title.textContent = en ? `Add to “${destination}” and write` : `添加到「${destination}」并写作`;
+        title.textContent = en ? `Save to “${destination}” & draft` : `存到「${destination}」并拟写`;
         details.textContent = en
-          ? `AI will draft titles and summaries for eligible new pages in the chosen project. ${usage}`
-          : `新增网页将留在你选的项目，AI 会为符合条件的网页撰写标题和摘要。${usage}`;
-        accept.textContent = en ? "Add and write" : "添加并写作";
+          ? `New pages stay in the project you picked, and AI drafts titles and summaries for eligible ones. ${usage}`
+          : `新网页会留在你选的项目里，AI 负责为它们拟写标题和摘要。${usage}`;
+        accept.textContent = en ? "Save & draft" : "收藏并拟写";
       } else if (maxRequests === 0) {
         submit = () => send("CONFIRM_BATCH_SAVE", { mode: "plain" });
-        title.textContent = en ? "Add pages" : "添加网页";
+        title.textContent = en ? "Save pages" : "收藏网页";
         details.textContent = en
-          ? "No pages can be sent to AI with the current settings. You can still save them to Inbox."
-          : "按当前设置，没有可发送给 AI 的网页。可以直接收藏到等待整理。";
-        accept.textContent = en ? "Just add" : "仅添加";
+          ? "With your current AI settings, none of these pages will be sent to AI. You can still save them to Inbox."
+          : "按当前设置，这些网页都不会发给 AI，但仍可直接存进「等待整理」。";
+        accept.textContent = en ? "Save anyway" : "直接收藏";
       } else {
         title.textContent = organizeLabel;
-        const intro = en ? "New pages go to Inbox first." : "新增网页会先存入等待整理。";
+        const intro = en ? "New pages go to Inbox first." : "新网页会先放进「等待整理」。";
         const scope = drafts
-          ? (en ? " AI will draft titles and summaries for eligible pages." : "AI 会为符合条件的网页拟写标题和摘要。")
+          ? (en ? " AI drafts titles and summaries for eligible pages." : "AI 会为符合条件的网页拟写标题和摘要。")
           : "";
         const movement = autoMove
-          ? (en ? " Clear matches move automatically. Other matches are suggested." : "明确匹配的网页会自动移入项目，其余匹配只给建议。")
-          : (en ? " AI suggests projects for you to confirm." : "AI 只推荐项目，由你确认是否移入。");
+          ? (en ? " Clear matches move automatically; everything else is suggested." : "匹配明确的会自动归入项目，其余只给建议。")
+          : (en ? " AI suggests projects for you to confirm." : "AI 只推荐项目，等你确认后再移入。");
         details.textContent = `${intro}${scope}${movement}${en ? " " : ""}${usage}`;
-        accept.textContent = en ? "Add and organize" : "添加并整理";
+        accept.textContent = en ? "Save & organize" : "收藏并整理";
       }
       error.textContent = "";
       accept.hidden = false;
@@ -209,8 +209,8 @@ async function readFolderCovers(folders) {
       if (result?.error === "invalidGroup") {
         void syncProjects();
         return { ok: false, error: en
-          ? "This group is no longer available. Choose another group."
-          : "该分组已不可用，请重新选择。" };
+          ? "That group is gone. Pick another."
+          : "这个分组已经不在了，换一个吧。" };
       }
       return result?.project || result;
     },

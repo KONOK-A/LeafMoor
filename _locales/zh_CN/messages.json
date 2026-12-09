@@ -1,8 +1,8 @@
 {
   "extensionName": { "message": "LeafMoor" },
-  "extensionDescription": { "message": "按项目收藏和管理网页，随时继续阅读。可用 AI 整理图文、拟写标题和摘要，或根据视频字幕提炼要点。" },
+  "extensionDescription": { "message": "按项目收藏网页，随时接着读。支持可选 AI 拟标题、写摘要，也能从视频字幕提炼要点。" },
   "actionTitle": { "message": "打开 LeafMoor 侧栏" },
-  "commandSavePage": { "message": "将当前网页添加到 LeafMoor" },
+  "commandSavePage": { "message": "收藏当前网页到 LeafMoor" },
   "commandTranslatePage": { "message": "翻译当前网页或恢复原文" },
-  "commandSaveAllTabs": { "message": "将当前窗口所有标签页添加到 LeafMoor" }
+  "commandSaveAllTabs": { "message": "收藏本窗口所有标签页到 LeafMoor" }
 }

@@ -3,18 +3,18 @@
   const hints = {
     library: {
       key: "leafMoorTipLibrary",
-      zh: "单击卡片查看详情，双击打开原网页。",
-      en: "Click a card for details. Double-click to open the page."
+      zh: "单击卡片看详情，双击打开原网页。",
+      en: "Click a card for details; double-click to open the page."
     },
     bulk: {
       key: "leafMoorTipBulk",
-      zh: "继续勾选网页，就能一起移动、标为已读或刷新收藏信息。",
+      zh: "继续勾选网页，就能一起移动、标为已读或刷新资料。",
       en: "Select more pages to move, mark as read, or refresh together."
     },
     video: {
       key: "leafMoorTipVideo",
-      zh: "已找到可用字幕。深入总结可提取视频要点和跳转时间点。",
-      en: "Captions are available. Summarize in depth for highlights with clickable timestamps."
+      zh: "读到了视频字幕，点「深入总结」可以提炼带时间点的要点。",
+      en: "Captions found — summarize in depth for highlights with clickable timestamps."
     }
   };
   const store = globalThis.LeafMoorStorage?.local ?? chrome.storage.local;

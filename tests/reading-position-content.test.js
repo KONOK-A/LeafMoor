@@ -40,7 +40,7 @@ const tick = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
   listener({ type: "LEAFMOOR_READING_POSITION_INIT", itemId: "a", y: 820, language: "zh-CN" });
   const host = window.document.querySelector("#leafmoor-reading-position");
   check("有历史位置时显示轻量提示", !!host);
-  check("提示只说继续上次位置", host?.shadowRoot?.querySelector(".resume")?.textContent === "继续上次位置");
+  check("提示只说回到上次阅读位置", host?.shadowRoot?.querySelector(".resume")?.textContent === "回到上次阅读位置");
   check("提示固定在网页右侧垂直居中并留出呼吸距离", /right:28px;top:50%;transform:translateY\(-50%\)/.test(host?.shadowRoot?.querySelector("style")?.textContent || ""));
   check("提示使用完整药丸轮廓", /border-radius:999px/.test(host?.shadowRoot?.querySelector("style")?.textContent || ""));
   check("提示使用当前 LeafMoor 图标", host?.shadowRoot?.querySelector(".mark")?.getAttribute("src") === "chrome-extension://leafmoor/icon128.png");

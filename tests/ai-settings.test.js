@@ -177,7 +177,7 @@ test("first visit opens a provider-and-key form and can retry a failed connectio
   assert.equal($("aiProfileDetails").open, false);
   assert.equal($("aiConnectAuto").checked, false);
   assert.equal($("aiProfileKey").required, true);
-  assert.equal(window.document.querySelector("#aiProfileForm button[type=submit]").textContent, "Connect and enable");
+  assert.equal(window.document.querySelector("#aiProfileForm button[type=submit]").textContent, "Connect & enable");
   assert.deepEqual(state.requests.map(({ type }) => type), ["AI_CONFIG_GET"]);
 
   $("aiProfileKey").value = "fixture-key";
@@ -186,7 +186,7 @@ test("first visit opens a provider-and-key form and can retry a failed connectio
   assert.equal($("aiProfileForm").hidden, false);
   assert.equal(state.current.enabled, false);
   assert.equal(state.current.profiles.length, 0);
-  assert.match($("aiProfileNotice").textContent, /rejected authorization/);
+  assert.match($("aiProfileNotice").textContent, /Authorization failed/);
 
   state.testError = null;
   await submit("aiProfileForm");
@@ -195,7 +195,7 @@ test("first visit opens a provider-and-key form and can retry a failed connectio
   assert.equal(state.current.enabled, true);
   assert.equal($("aiProfileForm").hidden, true);
   assert.equal($("aiProfileKey").value, "");
-  assert.equal($("aiMode").textContent, "On demand");
+  assert.equal($("aiMode").textContent, "Manual only");
   assert.equal($("aiAutoOnSave").checked, false);
 });
 
@@ -290,7 +290,7 @@ test("connects multiple profiles and can switch back to an already tested model 
 
   state.testError = "AUTH_ERROR";
   await click(button("profile-2", "test"));
-  assert.match($("aiProfileNotice").textContent, /rejected authorization/);
+  assert.match($("aiProfileNotice").textContent, /Authorization failed/);
   assert.equal(state.current.activeId, "profile-2");
   state.testError = null;
 
@@ -298,7 +298,7 @@ test("connects multiple profiles and can switch back to an already tested model 
   assert.deepEqual(state.requests.at(-1), { type: "AI_CONFIG_UPDATE", expectedRevision: 2,
     config: { activeId: "profile-1", enabled: true } });
   assert.match($("aiDestination").textContent, /http:\/\/127\.0\.0\.1:11434\/v1/);
-  assert.equal($("aiMode").textContent, "On demand");
+  assert.equal($("aiMode").textContent, "Manual only");
   assert.equal($("aiEnabled").checked, true);
 });
 
@@ -307,7 +307,7 @@ test("an existing untested profile can be tested and enabled with its saved key"
     model: "older", tested: false, hasKey: true, thinkingMode: "default" };
   const { $, state, button, click } = await open(t, { config: { profiles: [profile] } });
   assert.equal($("aiProfileForm").hidden, true);
-  assert.equal(button(profile.id, "test").textContent, "Test and enable");
+  assert.equal(button(profile.id, "test").textContent, "Test & enable");
   assert.equal(button(profile.id, "activate"), null);
   await click(button(profile.id, "test"));
   assert.deepEqual(state.requests.at(-1), {
@@ -340,7 +340,7 @@ test("the optional vision picker verifies once and adds a separate model using t
   assert.equal(state.requests.at(-1).type, "AI_CONFIG_UPDATE");
   await choose("add");
   assert.equal($("aiProfileForm").hidden, false);
-  assert.equal($("aiEditHeading").textContent, "Vision model profile");
+  assert.equal($("aiEditHeading").textContent, "Vision model");
   $("aiProfileName").value = "Separate image model";
   $("aiProfileModel").value = "image-fixture";
   $("aiProfileEndpoint").value = "https://vision.example.org/v1";
@@ -353,7 +353,7 @@ test("the optional vision picker verifies once and adds a separate model using t
 
 test("automation is explicit during setup and the on-demand switch preserves advanced choices", async (t) => {
   const { $, state, submit, click } = await open(t, { language: "zh-CN" });
-  assert.match($("aiConnectAutoHint").textContent, /所选模型.*网页内容.*计费/);
+  assert.match($("aiConnectAutoHint").textContent, /网页内容.*模型.*费用/);
   await click($("aiConnectAuto"));
   $("aiProfileKey").value = "fixture-key";
   await submit("aiProfileForm");
@@ -362,7 +362,7 @@ test("automation is explicit during setup and the on-demand switch preserves adv
   assert.equal($("aiSaveMode").value, "smart");
   assert.equal($("aiAutoApply").checked, true);
   await click($("aiAutoOnSave"));
-  assert.equal($("aiMode").textContent, "仅手动使用");
+  assert.equal($("aiMode").textContent, "仅手动触发");
   assert.equal($("aiSaveMode").value, "smart");
   assert.equal($("aiAutoApply").checked, true);
   assert.equal($("aiSaveMode").disabled, true);
@@ -378,7 +378,7 @@ test("automation is explicit during setup and the on-demand switch preserves adv
   assert.equal($("aiAutoApply").disabled, false);
   assert.equal($("aiSaveModeRow").hidden, false);
   assert.equal($("aiAutoApply").closest(".ai-row").hidden, false);
-  assert.match($("aiMode").textContent, /仅建议.*自动生成标题和摘要/);
+  assert.match($("aiMode").textContent, /仅建议.*自动拟写/);
 });
 
 test("resuming automatic mode preserves an existing independent writing-only preference", async (t) => {
@@ -404,10 +404,10 @@ test("automatic processing uses a single mode choice and keeps draft language in
   assert.equal(mode.value, "classify");
   assert.equal(mode.disabled, true);
   assert.equal(mode.getAttribute("aria-describedby"), "aiSaveModeHint");
-  assert.match($("aiSaveModeHint").textContent, /drafts titles and summaries.*keeps your edits/);
+  assert.match($("aiSaveModeHint").textContent, /drafts titles and summaries.*keeping your own edits/);
   assert.equal(language.closest("details").id, "aiAdvanced");
   assert.deepEqual(Array.from(language.options, ({ value, textContent }) => [value, textContent]),
-    [["zh-CN", "Simplified Chinese"], ["source", "Source language"], ["en", "English"]]);
+    [["zh-CN", "Simplified Chinese"], ["source", "Match source"], ["en", "English"]]);
   assert.equal(language.value, "zh-CN");
   await click($("aiEnabled"));
   assert.equal(mode.disabled, false);
@@ -434,7 +434,7 @@ test("an old settings tab refreshes its writing controls after a conflicting lan
   const profile = { id: "chosen", name: "Local", endpoint: "https://api.example.com/v1", model: "fixture", tested: true };
   const older = await open(t, { language: "zh-CN", config: { enabled: true, activeId: profile.id, profiles: [profile] } });
   const newer = await open(t, { sharedConfig: older.state.current });
-  assert.match(older.$("aiSaveModeHint").textContent, /拟写标题和摘要.*手写内容会保留/);
+  assert.match(older.$("aiSaveModeHint").textContent, /拟写标题和摘要.*保留你的手写内容/);
   newer.$("aiSaveMode").value = "smart";
   newer.$("aiSaveMode").dispatchEvent(new newer.window.Event("change"));
   await settle();
@@ -446,7 +446,7 @@ test("an old settings tab refreshes its writing controls after a conflicting lan
   assert.equal(older.state.requests.at(-1).type, "AI_CONFIG_GET");
   assert.equal(language.value, "zh-CN");
   assert.equal(older.$("aiSaveMode").value, "smart");
-  assert.match(older.$("aiModeNotice").textContent, /其他标签页更改/);
+  assert.match(older.$("aiModeNotice").textContent, /其他标签页改过设置/);
 });
 
 test("reports settings failures in Chinese, supports retry, and saves both privacy lists together", async (t) => {
@@ -457,7 +457,7 @@ test("reports settings failures in Chinese, supports retry, and saves both priva
   assert.equal(window.document.documentElement.lang, "zh-CN");
   assert.match($("aiExcludedDomainsHint").textContent, /跳过.*子域名.*隐身窗口/);
   assert.equal($("aiControls").hidden, true);
-  assert.match($("aiLoadError").textContent, /无法读取/);
+  assert.match($("aiLoadError").textContent, /读不到/);
   state.readError = null;
   await click($("aiRetryLoad"));
   assert.equal($("aiControls").hidden, false);
@@ -499,7 +499,7 @@ test("ordinary edits omit saved keys and require an explicit action to remove th
   $("aiProfileEndpoint").value = "";
   state.testError = "AUTH_ERROR";
   await click($("aiClearKey"));
-  assert.equal(primary.textContent, "Clear key and disconnect");
+  assert.equal(primary.textContent, "Clear key & disconnect");
   await submit("aiProfileForm");
   assert.equal(state.requests.at(-1).type, "AI_PROFILE_SAVE");
   assert.deepEqual(state.requests.at(-1).profile, {
@@ -508,7 +508,7 @@ test("ordinary edits omit saved keys and require an explicit action to remove th
   assert.equal(state.current.profiles[0].hasKey, false);
   assert.equal(state.current.profiles[0].tested, false);
   assert.equal(state.current.activeId, null);
-  assert.match($("aiProfileNotice").textContent, /Key cleared/);
+  assert.match($("aiProfileNotice").textContent, /Cleared key/);
 
   state.confirm = false;
   await click(button("remote", "delete"));
@@ -516,8 +516,8 @@ test("ordinary edits omit saved keys and require an explicit action to remove th
   state.confirm = true;
   await click(button("remote", "delete"));
   assert.deepEqual(state.requests.at(-1), { type: "AI_PROFILE_DELETE", id: "remote", expectedRevision: 2 });
-  assert.equal($("aiMode").textContent, "Model required");
-  assert.equal($("aiDestination").textContent, "Select a model to see where requests will go.");
+  assert.equal($("aiMode").textContent, "Select a model");
+  assert.equal($("aiDestination").textContent, "Pick a model to see where requests are sent.");
 });
 
 test("renaming a tested profile saves locally while AI is off, and only the explicit selection enables it", async (t) => {
@@ -530,7 +530,7 @@ test("renaming a tested profile saves locally while AI is off, and only the expl
   assert.equal(primary.textContent, "Save name");
   $("aiProfileModel").value = "fixture-v2";
   $("aiProfileModel").dispatchEvent(new window.Event("input", { bubbles: true }));
-  assert.equal(primary.textContent, "Connect and enable");
+  assert.equal(primary.textContent, "Connect & enable");
   $("aiProfileModel").value = profile.model;
   $("aiProfileModel").dispatchEvent(new window.Event("input", { bubbles: true }));
   assert.equal(primary.textContent, "Save name");
@@ -566,7 +566,7 @@ test("a stale settings tab cannot undo another tab's exclusion or restore a revo
   assert.deepEqual(older.state.current.bodyDomains, []);
   assert.equal(older.$("aiExcludedDomains").value, "existing.example.com\nblocked.example.com");
   assert.equal(older.$("aiBodyDomains").value, "");
-  assert.match(older.$("aiSitesNotice").textContent, /unsaved edits were cleared/i);
+  assert.match(older.$("aiSitesNotice").textContent, /cleared unsaved edits/i);
 
   older.$("aiExcludedDomains").value += "\nfrom-older.example.com";
   await older.submit("aiSitesForm");
@@ -593,8 +593,8 @@ test("a profile conflict clears a drafted key and blocks edits until the latest 
   older.state.readError = null;
   await older.click(older.$("aiRetryLoad"));
   assert.equal(older.$("aiControls").hidden, false);
-  assert.match(older.$("aiProfiles").textContent, /Model newer/);
-  assert.match(older.$("aiProfileNotice").textContent, /unsaved edits were cleared/i);
+  assert.match(older.$("aiProfiles").textContent, /Model: newer/);
+  assert.match(older.$("aiProfileNotice").textContent, /cleared unsaved edits/i);
 });
 
 test("general settings shows readiness and opens AI settings, and export excludes internal AI data", async (t) => {
@@ -621,8 +621,8 @@ test("general settings shows readiness and opens AI settings, and export exclude
   });
   assert.equal($("openAiSettings").getAttribute("href"), "ai-settings.html");
   assert.equal($("aiSettingsHeading").textContent, "AI assistant");
-  assert.match($("aiSettingsHeading").closest("section").textContent, /open pages, saved GitHub or X text, or public pages.*exclude sites/);
-  assert.equal($("aiSettingsSummary").textContent, "Off. “Local” is ready");
+  assert.match($("aiSettingsHeading").closest("section").textContent, /open tabs, saved GitHub\/X posts, or public pages.*Exclude/);
+  assert.equal($("aiSettingsSummary").textContent, "Off · “Local” ready");
   assert.deepEqual(state.requests, [{ type: "AI_SETTINGS_STATUS" }]);
   await click($("exportBtn"));
   const payload = JSON.parse(await backup.text());

@@ -25,11 +25,11 @@
       const english = chrome.i18n.getUILanguage().startsWith("en");
       const dialog = document.createElement("dialog");
       const title = document.createElement("strong");
-      title.textContent = english ? "LeafMoor could not open your collection" : "LeafMoor 暂时无法打开收藏库";
+      title.textContent = english ? "Couldn’t open your library" : "暂时打不开收藏库";
       const hint = document.createElement("p");
       hint.textContent = english
-        ? "Storage setup did not finish. Close other extension pages and retry. Keep the extension installed to preserve local data."
-        : "本地数据初始化未完成。请关闭其他扩展页面后重试。请保留已安装的扩展，以免丢失本地数据。";
+        ? "Local storage didn’t finish initializing. Close other LeafMoor tabs and try again. Don’t uninstall the extension, or your local saves will be lost."
+        : "本地数据还没初始化完。先关掉其他 LeafMoor 标签页再重试；请不要卸载扩展，以免丢失本地收藏。";
       const retry = document.createElement("button");
       retry.textContent = english ? "Retry" : "重试";
       retry.onclick = () => location.reload();

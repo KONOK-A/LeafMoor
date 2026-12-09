@@ -2,32 +2,32 @@
   const mounts = new WeakMap();
   const activeStates = new Set(["queued", "sent", "applying"]);
   const copy = {
-    start: ["深入总结", "Summarize in depth"],
+    start: ["深入总结", "Summarize video"],
     inspect: ["正在读取字幕…", "Reading captions…"],
-    confirm: ["开始总结", "Start summary"],
+    confirm: ["开始总结", "Start"],
     cancel: ["取消", "Cancel"],
-    retry: ["重试剩余步骤", "Retry remaining steps"],
-    undo: ["撤销深入总结", "Undo deep summary"],
+    retry: ["继续未完成步骤", "Resume remaining steps"],
+    undo: ["撤销视频要点", "Undo highlights"],
     points: ["视频要点", "Video highlights"],
-    overwrite: ["本次允许覆盖手写标题和摘要", "Allow overwriting handwritten titles and summaries this time"],
-    full: ["根据可用字幕整理", "Based on available captions"],
-    partial: ["仅有部分字幕，以下要点来自可读取的片段。", "These highlights cover the caption segments available."],
-    sampled: ["字幕较长，以下要点来自全片抽样。", "The captions were sampled across the video."],
-    queued: ["等待处理", "Waiting to run"],
+    overwrite: ["这次允许覆盖手写标题和摘要", "Allow overwriting my title & summary this time"],
+    full: ["整理自完整字幕", "Based on full captions"],
+    partial: ["只读到了部分字幕，要点仅覆盖这部分片段。", "Only part of the captions was available."],
+    sampled: ["视频较长，要点按全片抽样整理。", "Long video — highlights sampled across the transcript."],
+    queued: ["排队中…", "Queued…"],
     applying: ["正在保存要点…", "Saving highlights…"],
-    written: ["视频要点已保存。", "Video highlights saved."],
-    undone: ["已撤销深入总结。", "Deep summary undone."],
-    interrupted: ["请求已中断，服务商可能已经计费。", "The request was interrupted and may have been billed."],
-    canceled: ["已取消。发出的请求可能计费。", "Canceled. A sent request may still be billed."],
-    noCaptions: ["没有读到可用字幕。可在原视频打开字幕或文字记录后重试。", "No captions were available. Open captions or the transcript in the video and try again."],
-    noNotes: ["字幕中没有提取到可用要点。换一份字幕后可重新总结。", "No useful points could be extracted from these captions. Try another caption track before starting a new summary."],
-    busy: ["另一条视频正在深入总结。", "Another video is being summarized."],
-    limit: ["本次剩余请求额度不足。", "This run has insufficient requests remaining."],
-    seekFailed: ["暂时无法跳转到该时间点。", "Could not jump to that timestamp."],
-    saveFirst: ["请先保存编辑内容。", "Save your edits first."],
-    editorCommit: ["深入总结会直接保存要点和可更新的文案。关闭编辑窗口不会取消已启动的总结。",
-      "Deep summaries save highlights and eligible text immediately. Closing the editor does not cancel a running summary."],
-    failed: ["深入总结失败。", "Could not complete the deep summary."]
+    written: ["视频要点已存好。", "Highlights saved."],
+    undone: ["已撤销视频要点。", "Highlights undone."],
+    interrupted: ["总结中断了，已发出的请求可能计费。", "Interrupted — sent requests may still be billed."],
+    canceled: ["已取消，之前发出的请求可能计费。", "Canceled. Requests already sent may still be billed."],
+    noCaptions: ["没读到可用字幕。打开原视频开启字幕或文稿后再试。", "No captions found. Open the video with captions or transcript enabled, then retry."],
+    noNotes: ["这段字幕里没提炼出有效要点，换条字幕轨道再试吧。", "Couldn’t pull clear highlights from these captions. Try another track."],
+    busy: ["另一条视频正在总结中。", "Another video is already being summarized."],
+    limit: ["这次剩余请求次数不够了。", "Not enough requests left in this run."],
+    seekFailed: ["暂时没法跳到这个时间点。", "Couldn’t jump to that timestamp."],
+    saveFirst: ["请先保存编辑框里的改动。", "Save your edits first."],
+    editorCommit: ["总结完会自动保存要点和可更新的文案；关掉编辑窗口也不会中断。",
+      "Saves highlights and eligible text automatically when done. Closing the editor won’t stop it."],
+    failed: ["总结没成功，请重试。", "Couldn’t finish summarizing."]
   };
 
   const english = () => document.documentElement.lang.toLowerCase().startsWith("en");
@@ -209,8 +209,8 @@
       if (!mounted()) return;
       controls.replaceChildren();
       const confirmation = make("div", "lod-deep-confirm");
-      const estimate = english() ? `Up to ${requests} model requests. Your provider may charge for them.`
-        : `最多发送 ${requests} 次模型请求，服务商可能计费。`;
+      const estimate = english() ? `Up to ${requests} model requests (provider charges may apply).`
+        : `最多发 ${requests} 次模型请求，服务商可能计费。`;
       confirmation.append(make("p", "lod-deep-coverage", estimate));
       if (coverage && coverage !== "full") confirmation.append(make("p", "lod-deep-coverage", t(coverage)));
       if (editor) confirmation.append(make("p", "lod-deep-coverage", t("editorCommit")));

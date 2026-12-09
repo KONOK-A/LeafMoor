@@ -184,7 +184,7 @@ const check = (label, ok, extra = "") => {
   const saved = store.leafMoorItems.find((i) => i.url === PAGE_URL);
   check("这一篇被直接收藏了", !!saved, saved ? saved.title : "没找到");
   check("关闭后收进「等待整理」（不带项目）", saved && (saved.projectId || null) === null, `projectId=${JSON.stringify(saved?.projectId)}`);
-  check("只弹了一条结果提示", pills.length === 1 && String(pills[0].items[0].text).includes("已添加网页"), pills.map((p) => p.items[0].text).join(" | "));
+  check("只弹了一条结果提示", pills.length === 1 && String(pills[0].items[0].text).includes("已收藏"), pills.map((p) => p.items[0].text).join(" | "));
 
   // ── 第 2 步：打开开关 → 先弹浮层，此刻不收藏 ──────────────────
   console.log("\n── 第 2 步：打开「收藏单篇前先选项目」──");
@@ -299,7 +299,7 @@ const check = (label, ok, extra = "") => {
   failPicker = false;
   check("窗口打开失败后返回明确的错误", failed?.ok === false && failed?.pending === false && !!failed.error);
   check("没有遗留未显示的待处理记录", windowsCreated.length === windowsBeforeFailure && !session[PENDING_KEY]);
-  check("网页有通用的重试提示", pills.some((p) => p.items[0].text === "没能打开项目选择窗口，请重试"));
+  check("网页有通用的重试提示", pills.some((p) => p.items[0].text === "没能打开项目选择框，请重试"));
 
   // ── 第 9 步：在全屏收藏库按 Alt+1，要有页内文字反馈 ─────────
   console.log("\n── 第 9 步：全屏收藏库里的快捷键反馈 ──");
@@ -312,7 +312,7 @@ const check = (label, ok, extra = "") => {
   });
   const libraryNotice = runtimeNotices.at(-1);
   check("给全屏收藏库发送页内提示", runtimeNotices.length === noticesBefore + 1 && libraryNotice?.type === "SHOW_LIBRARY_NOTICE", JSON.stringify(libraryNotice));
-  check("提示说清要先打开想添加的网页", /打开想添加的网页/.test(libraryNotice?.message || "") && /Alt\+1/.test(libraryNotice?.message || ""), libraryNotice?.message);
+  check("提示说清要先切到想收藏的网页", /切到想收藏的网页/.test(libraryNotice?.message || "") && /Alt\+1/.test(libraryNotice?.message || ""), libraryNotice?.message);
   check("全屏页用收藏成功通知同款药丸变体", /showToast\([^\n]+3200,\s*"pill"\)/.test(librarySource));
   const pillRule = /\.toast\.pill-toast\s*\{[\s\S]*?\}/.exec(libraryCss)?.[0] || "";
   check("药丸复用右上角位置与圆角样式", /top:\s*18px/.test(pillRule) && /right:\s*18px/.test(pillRule) && /border-radius:\s*999px/.test(pillRule), pillRule.replace(/\s+/g, " ").slice(0, 180));
@@ -330,7 +330,7 @@ const check = (label, ok, extra = "") => {
   await sandbox.quickSave(tab, "menu");
   const firstNotice = pills.at(-1).items[0];
   check("首次保存保留成功反馈，并用当前语言说明工具栏入口",
-    firstNotice.text === "Page added" && /browser toolbar/.test(firstNotice.guide?.text) && firstNotice.guide.dismiss === "Dismiss tip");
+    firstNotice.text === "Saved" && /toolbar/.test(firstNotice.guide?.text) && firstNotice.guide.dismiss === "Dismiss");
   check("提示只携带通用文字，看到后记为已提示",
     !JSON.stringify(firstNotice).includes(PAGE_URL) && !JSON.stringify(firstNotice).includes(tab.title) && store.leafMoorTipSaved === true);
   store.leafMoorItems = [];
@@ -349,7 +349,7 @@ const check = (label, ok, extra = "") => {
     store.leafMoorItems = [];
     tab.incognito = incognito;
     await sandbox.quickSave(tab, source);
-    check(label, pills.at(-1).items[0].text === "已添加网页" && !pills.at(-1).items[0].guide && !store.leafMoorTipSaved);
+    check(label, pills.at(-1).items[0].text === "已收藏" && !pills.at(-1).items[0].guide && !store.leafMoorTipSaved);
   }
   delete tab.incognito;
 
@@ -361,7 +361,7 @@ const check = (label, ok, extra = "") => {
   await sendFromPage({ type: "CONFIRM_BATCH_SAVE", projectId: FOLDER_ID });
   await waitForDone();
   const guidedResult = pills.at(-1).items[0];
-  check("项目选择器确认并成功保存后才提示侧栏", guidedResult.text === "新增 1 篇" &&
+  check("项目选择器确认并成功保存后才提示侧栏", guidedResult.text === "新收藏 1 篇" &&
     /工具栏.*侧栏/.test(guidedResult.guide?.text) && store.leafMoorTipSaved === true);
 
   console.log(failures === 0 ? "\n全部检查通过 🎉" : `\n有 ${failures} 项失败`);

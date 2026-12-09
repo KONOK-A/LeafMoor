@@ -249,19 +249,19 @@ function slowConclusion(seg) {
   const [key, label] = worst;
   const ms = seg[key];
   if (document.documentElement.lang === "en") {
-    if (key === "page") return "Most time was spent preparing the page — Chrome was opening the side panel or loading its files; the number of saves isn’t the cause.";
-    if (key === "cache") return `The local snapshot took ${ms} ms to read, so it will be skipped for the rest of this session.`;
-    if (key === "data") return `Reading local storage took ${ms} ms. The cached first screen was shown while it finished.`;
-    if (key === "paint") return `Painting the first screen took ${ms} ms. Remaining cards are being rendered in batches.`;
-    if (key === "migrate") return `Migrating old covers took ${ms} ms. This should only happen once after upgrading.`;
+    if (key === "page") return "Most time went to opening the side panel and loading its files — not the number of saves.";
+    if (key === "cache") return `Reading the local cache took ${ms} ms, so it’ll be skipped for the rest of this session.`;
+    if (key === "data") return `Reading storage took ${ms} ms (the cached screen stayed visible meanwhile).`;
+    if (key === "paint") return `Rendering the first screen took ${ms} ms — the remaining cards load in batches.`;
+    if (key === "migrate") return `Migrating old covers took ${ms} ms (one-time after an upgrade).`;
     return `Finishing up took ${ms} ms.`;
   }
-  if (key === "page") return "「准备页面」占了大头 → 是 Chrome 打开侧边栏 / 加载页面文件慢，跟添加的网页数量无关。";
-  if (key === "cache") return `「读本地缓存」占了大头（${ms} 毫秒）→ 侧栏的秒开快照读取慢，接下来本次会话会直接跳过它，不再反复卡。`;
-  if (key === "data") return `「读取网页数据」占了大头（${ms} 毫秒）→ 本地存储冷的时候这一次读取会慢，列表已先用缓存画出来了。`;
-  if (key === "paint") return `「画第一屏」占了大头（${ms} 毫秒）→ 卡片太多，一次画不完（已分批，剩下的后台续画）。`;
-  if (key === "migrate") return `「整理旧封面」占了大头（${ms} 毫秒）→ 升级后第一次打开会搬一次封面，之后不会再有。`;
-  return `其余收尾花了 ${ms} 毫秒。`;
+  if (key === "page") return "主要耗时在打开侧栏和加载页面文件，和收藏数量无关。";
+  if (key === "cache") return `读取秒开缓存花了 ${ms} 毫秒，本次会话会先跳过它，不再反复拖慢。`;
+  if (key === "data") return `读取本地数据花了 ${ms} 毫秒（期间已先用缓存画出列表）。`;
+  if (key === "paint") return `首屏渲染花了 ${ms} 毫秒，其余卡片会分批继续画出。`;
+  if (key === "migrate") return `迁移旧封面花了 ${ms} 毫秒，升级后只会出现这一次。`;
+  return `收尾花了 ${ms} 毫秒。`;
 }
 
 // 把「慢在哪一步」直接写在侧栏顶部：不用去设置页翻，也不用盯着转瞬即逝的提示。
@@ -274,17 +274,17 @@ function showSlowBanner({ total, firstPaint, seg, slow }) {
     .filter(([key]) => (seg[key] || 0) > 80)
     .map(([key, label]) => `${label} ${seg[key]} ${english ? "ms" : "毫秒"}`);
   const headline = firstPaint < total
-    ? (english ? `First screen in ${(firstPaint / 1000).toFixed(1)} s; latest data ready in ${(total / 1000).toFixed(1)} s` : `首屏 ${(firstPaint / 1000).toFixed(1)} 秒可见，最新数据校准完成共 ${(total / 1000).toFixed(1)} 秒`)
-    : (english ? `Opened in ${(total / 1000).toFixed(1)} s` : `这次打开用了 ${(total / 1000).toFixed(1)} 秒`);
-  const lines = [`${headline}${english ? ": " : "："}${parts.length ? parts.join(" · ") : (english ? "every stage was under 80 ms" : "各段都不到 80 毫秒")}`];
-  if (slow.length) lines.push(english ? `Slowest files: ${slow.map((entry) => `${entry.name} ${entry.ms} ms`).join(", ")}` : `最慢的文件：${slow.map((entry) => `${entry.name} ${entry.ms} 毫秒`).join("、")}`);
+    ? (english ? `First paint ${(firstPaint / 1000).toFixed(1)} s · full sync ${(total / 1000).toFixed(1)} s` : `首屏 ${(firstPaint / 1000).toFixed(1)} 秒可见，数据同步共 ${(total / 1000).toFixed(1)} 秒`)
+    : (english ? `Opened in ${(total / 1000).toFixed(1)} s` : `本次打开耗时 ${(total / 1000).toFixed(1)} 秒`);
+  const lines = [`${headline}${english ? ": " : "："}${parts.length ? parts.join(" · ") : (english ? "all stages under 80 ms" : "各阶段均低于 80 毫秒")}`];
+  if (slow.length) lines.push(english ? `Slowest files: ${slow.map((entry) => `${entry.name} ${entry.ms} ms`).join(", ")}` : `较慢文件：${slow.map((entry) => `${entry.name} ${entry.ms} 毫秒`).join("、")}`);
   const conclusion = slowConclusion(seg);
   if (conclusion) lines.push(conclusion);
   // 数据体积异常大单独说一句：这是「读数据慢」最常见的原因。
   if ((seg.bytes || 0) > 300000) {
     lines.push(english
-      ? `Save data is ${Math.round(seg.bytes / 1024)} KB (normally only tens of KB). Large embedded content may be slowing it down.`
-      : `网页数据 ${Math.round(seg.bytes / 1024)} KB（正常几十 KB）→ 里面有体积大的内容，建议删掉带大图的旧网页。`);
+      ? `Storage is ${Math.round(seg.bytes / 1024)} KB (usually tens of KB) — large embedded images may be slowing reads.`
+      : `收藏数据偏大（${Math.round(seg.bytes / 1024)} KB，正常仅几十 KB），建议清理带大图的旧收藏。`);
   }
   banner.textContent = lines.join("\n");
   banner.hidden = false;
